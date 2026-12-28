@@ -81,20 +81,20 @@ pub fn base(g: &Gfx, c: &Cfg, q: R, rad: f32) {
 pub const CARD: f32 = 0.075;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum P { Launcher, AppMenu, Dash, Music, Tools, Calc, Notes, Spaces, Zones, ZoneEdit, Goxlr, Modos, ModoEdit, ModoWeb, Control, Look, Ink, InkW, Walls, Tray, Notifs, Calendar }
+pub enum P { Launcher, AppMenu, Dash, Music, Tools, Calc, Notes, Spaces, Zones, ZoneEdit, Goxlr, Modos, ModoEdit, ModoWeb, Control, Look, Ink, InkW, Walls, Update, Tray, Notifs, Calendar }
 impl P {
     pub fn host(self) -> Isl {
         match self {
             P::Launcher | P::AppMenu => Isl::Apps,
             P::Dash | P::Music | P::Tools | P::Calc | P::Notes | P::Spaces | P::Zones | P::ZoneEdit | P::Goxlr | P::Modos | P::ModoEdit | P::ModoWeb => Isl::Hub,
-            P::Control | P::Look | P::Ink | P::InkW | P::Walls | P::Tray => Isl::Status,
+            P::Control | P::Look | P::Ink | P::InkW | P::Walls | P::Update | P::Tray => Isl::Status,
             P::Notifs | P::Calendar => Isl::Clock,
         }
     }
     pub fn parent(self) -> Option<P> {
-        match self { P::Music | P::Tools | P::Modos => Some(P::Dash), P::ModoEdit => Some(P::Modos), P::ModoWeb => Some(P::ModoEdit), P::Calc | P::Notes | P::Spaces | P::Zones | P::Goxlr => Some(P::Tools), P::ZoneEdit => Some(P::Zones), P::Look | P::Walls => Some(P::Control), P::Ink => Some(P::Look), P::InkW => Some(P::Walls), P::Calendar => Some(P::Notifs), _ => None }
+        match self { P::Music | P::Tools | P::Modos => Some(P::Dash), P::ModoEdit => Some(P::Modos), P::ModoWeb => Some(P::ModoEdit), P::Calc | P::Notes | P::Spaces | P::Zones | P::Goxlr => Some(P::Tools), P::ZoneEdit => Some(P::Zones), P::Look | P::Walls => Some(P::Control), P::Ink | P::Update => Some(P::Look), P::InkW => Some(P::Walls), P::Calendar => Some(P::Notifs), _ => None }
     }
-    pub const ALL: [P; 22] = [P::Launcher, P::AppMenu, P::Dash, P::Music, P::Tools, P::Calc, P::Notes, P::Spaces, P::Zones, P::ZoneEdit, P::Goxlr, P::Modos, P::ModoEdit, P::ModoWeb, P::Control, P::Look, P::Ink, P::InkW, P::Walls, P::Tray, P::Notifs, P::Calendar];
+    pub const ALL: [P; 23] = [P::Launcher, P::AppMenu, P::Dash, P::Music, P::Tools, P::Calc, P::Notes, P::Spaces, P::Zones, P::ZoneEdit, P::Goxlr, P::Modos, P::ModoEdit, P::ModoWeb, P::Control, P::Look, P::Ink, P::InkW, P::Walls, P::Update, P::Tray, P::Notifs, P::Calendar];
 }
 
 /// Todo lo que se puede pulsar.
@@ -114,13 +114,15 @@ pub enum A {
     /// GoXLR: unir o separar una entrada y una salida, y guardarlo en su perfil.
     Route(u8, u8), RouteSave,
     /// Modos: poner o quitar uno, editarlo, crear, borrar, icono, apps (guardar las de ahora o ninguna) y opción de una fila.
-    Modo(usize), ModoEdit(usize), ModoNew, ModoDel, ModoIcon(u8), ModoApps(bool), ModoSet(u8, i8),
+    Modo(usize), ModoList, ModoEdit(usize), ModoNew, ModoDel, ModoIcon(u8), ModoApps(bool), ModoSet(u8, i8),
     /// Páginas de una ventana de navegador: escribir una (ventana, puesto), darla por buena y quitarla.
     WebEdit(u8, u8), WebOk, WebDel(u8, u8),
     /// Menú del clic derecho en un buscador: hacer una fila y cerrarlo.
     Ctx(u8), CtxX,
     /// Portapapeles: fijar, borrar, vaciar lo no fijado y guardar o no lo que se copia.
     ClipPin(u64), ClipDel(u64), ClipWipe, Clips,
+    /// Versión nueva: buscarla, descargarla e instalarla, y si se busca sola cada día.
+    UpdLook, UpdGo, UpdAuto,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -194,7 +196,7 @@ impl<'a> Ui<'a> {
     pub fn app_icon(&self, key: &str, cx: f32, cy: f32, size: f32) {
         let q = r(cx - size / 2.0, cy - size / 2.0, size, size);
         let own: Option<(&'static [&'static str], Col)> = match key { "calc" => Some((ic::CALCULATOR, WHITE)), "web" => Some((ic::GLOBE, WHITE)), "ajustes" => Some((ic::SETTINGS, WHITE)), "reloj" => Some((ic::TIMER, ORANGE)), "campana" => Some((ic::BELL, self.acc)), "archivo" => Some((ic::FILE_TEXT, WHITE)), "" => Some((ic::APP_WINDOW, DIM)),
-            "o_power" => Some((ic::POWER, RED)), "o_again" => Some((ic::REFRESH_CW, ORANGE)), "o_x" => Some((ic::X, WHITE)), "o_moon" => Some((ic::MOON, WHITE)), "o_lock" => Some((ic::LOCK, WHITE)), "o_leaf" => Some((ic::LEAF, GREEN)), "o_vol" => Some((ic::VOLUME_2, WHITE)), "o_mute" => Some((ic::VOLUME_X, WHITE)), "o_todo" => Some((ic::LIST_CHECKS, GREEN)), "c_text" => Some((ic::FILE_TEXT, WHITE)), "c_link" => Some((ic::LINK, self.acc)), "c_image" => Some((ic::IMAGE, WHITE)), _ => None };
+            "o_power" => Some((ic::POWER, RED)), "o_again" => Some((ic::REFRESH_CW, ORANGE)), "o_x" => Some((ic::X, WHITE)), "o_down" => Some((ic::ARROW_DOWN, GREEN)), "o_moon" => Some((ic::MOON, WHITE)), "o_lock" => Some((ic::LOCK, WHITE)), "o_leaf" => Some((ic::LEAF, GREEN)), "o_vol" => Some((ic::VOLUME_2, WHITE)), "o_mute" => Some((ic::VOLUME_X, WHITE)), "o_todo" => Some((ic::LIST_CHECKS, GREEN)), "c_text" => Some((ic::FILE_TEXT, WHITE)), "c_link" => Some((ic::LINK, self.acc)), "c_image" => Some((ic::IMAGE, WHITE)), _ => None };
         let own = own.or_else(|| Some((crate::modos::ICONS[key.strip_prefix("modo")?.parse::<usize>().ok()? % 8], WHITE)));
         if let Some((i, c)) = own { self.g.rect(q, size * 0.28, wa(0.10)); return self.g.icon(i, cx, cy, size * 0.55, c) }
         match self.a.icons.get(key) {
@@ -518,7 +520,7 @@ pub fn shown_apps(st: &State, max: usize) -> Vec<usize> {
     v
 }
 fn union(a: R, b: R) -> R { let (x, y) = (a.x.min(b.x), a.y.min(b.y)); r(x, y, (a.x + a.w).max(b.x + b.w) - x, (a.y + a.h).max(b.y + b.h) - y) }
-fn status_icons(st: &State) -> usize { 2 + !st.tray.is_empty() as usize + headphones(st) as usize }
+fn status_icons(st: &State) -> usize { 2 + st.tray.iter().any(|t| t.shown()) as usize + headphones(st) as usize }
 pub fn headphones(st: &State) -> bool { let n = st.out_name.to_lowercase(); ["auricular", "headphone", "headset", "casco", "buds", "airpods", "earphone"].iter().any(|k| n.contains(k)) }
 fn clock_txt(st: &State) -> (String, String) { (format!("{}:{:02}", st.now.h, st.now.min), format!("{} {}", DIAS[st.now.date.wd()], st.now.date.d)) }
 fn clock_w(g: &Gfx, st: &State) -> f32 { let (a, b) = clock_txt(st); g.measure(&a, 14.0, 600) + 9.0 + g.measure(&b, 14.0, 400) }
@@ -601,7 +603,7 @@ fn pill(u: &mut Ui, id: Isl, v: V, w: f32) {
                     let dw = if on { 12.0 } else { 4.0 };
                     g.rect(r(x + 18.0 - dw / 2.0, 34.5, dw, 3.0), 1.5, if on { u.acc } else { wa(0.55) });
                 }
-                if h > 0.4 && u.live && lift.is_none() && u.i.hold.is_none() { if app.wins.len() > 1 { u.i.peek = Some((k, u.ox + x + 18.0)) } else { u.i.tip = Some((match app.wins.as_slice() { [w] if !w.1.is_empty() => w.1.clone(), _ => app.name.clone() }, u.ox + x + 18.0)) } }
+                if h > 0.4 && u.live && lift.is_none() && u.i.hold.is_none() { if app.wins.is_empty() { u.i.tip = Some((app.name.clone(), u.ox + x + 18.0)) } else { u.i.peek = Some((k, u.ox + x + 18.0)) } }
                 x = slot + 36.0;
             }
             if u.live && calm { u.i.slots.clear() }
@@ -644,7 +646,7 @@ fn pill(u: &mut Ui, id: Isl, v: V, w: f32) {
         Isl::Status => {
             let h = u.hit(r(0.0, 0.0, w, BAR), A::Open(P::Control));
             let mut x = 7.0;
-            if !st.tray.is_empty() { u.ghost(x + 15.0, c, 15.0, if st.cfg.top { ic::CHEVRON_DOWN } else { ic::CHEVRON_UP }, WHITE.a(0.8), A::Open(P::Tray)); x += 30.0 }
+            if st.tray.iter().any(|t| t.shown()) { u.ghost(x + 15.0, c, 15.0, if st.cfg.top { ic::CHEVRON_DOWN } else { ic::CHEVRON_UP }, WHITE.a(0.8), A::Open(P::Tray)); x += 30.0 }
             let col = WHITE.a(0.9 + 0.1 * h);
             g.icon(net_icon(st), x + 15.0, c, 17.0, col); x += 30.0;
             g.icon(vol_icon(st.vol, st.mute), x + 15.0, c, 17.0, col); x += 30.0;
@@ -703,7 +705,7 @@ fn toast(u: &mut Ui, w: f32, h: f32) {
             g.text(&t.body.replace('\n', " "), r(68.0, 44.0, w - 90.0, 18.0), 12.5, 400, wa(0.8), 0);
             u.round_btn(w - 28.0, 28.0, 14.0, ic::X, A::ToastX);
             let y = h - 46.0;
-            if t.kind == ToastKind::Notif { let bw = (w - 32.0) / 2.0; u.label_btn(r(12.0, y, bw, 34.0), "Abrir", A::ToastGo); u.label_btn(r(20.0 + bw, y, bw, 34.0), "Descartar", A::ToastX) } else { u.label_btn(r(12.0, y, w - 24.0, 34.0), "Vale", A::ToastX) }
+            if t.kind == ToastKind::Notif { let bw = (w - 32.0) / 2.0; u.label_btn(r(12.0, y, bw, 34.0), "Abrir", A::ToastGo); u.label_btn(r(20.0 + bw, y, bw, 34.0), "Descartar", A::ToastX) } else if t.kind == ToastKind::Update { let bw = (w - 32.0) / 2.0; u.label_btn(r(12.0, y, bw, 34.0), "Actualizar", A::UpdGo); u.label_btn(r(20.0 + bw, y, bw, 34.0), "Luego", A::ToastX) } else { u.label_btn(r(12.0, y, w - 24.0, 34.0), "Vale", A::ToastX) }
         }
     }
 }

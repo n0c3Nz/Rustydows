@@ -114,25 +114,54 @@ pub fn size(st: &State, edit: bool) -> (f32, f32) {
 }
 fn on_acc(u: &Ui) -> Col { if u.acc.luma() > 0.45 { INK } else { WHITE } }
 
-/// Fila de botones del panel del día.
+/// El modo que enseña el Panel del día: el que está puesto o, si no hay ninguno, el último que se usó.
+fn shown(c: &Cfg) -> usize { c.modo.unwrap_or(c.modo_last).min(c.modos.len().saturating_sub(1)) }
+/// Fila del Panel del día: el modo, una flecha para elegir otro y el lápiz.
 pub fn strip(u: &mut Ui, q: R) {
     let (g, st) = (u.g, u.st);
-    let n = st.cfg.modos.len();
-    let w = (q.w - 48.0) / n.max(1) as f32;
-    for (k, m) in st.cfg.modos.iter().enumerate() {
-        let b = r(q.x + k as f32 * w, q.y, w - 6.0, q.h);
-        let on = st.cfg.modo == Some(k);
-        let hv = u.hit(b, A::Modo(k));
-        g.rect(b, 15.0, if on { u.acc.mix(WHITE, 0.14 * hv) } else { wa(CARD + 0.07 * hv) });
-        let c = if on { on_acc(u) } else { WHITE };
-        // Con muchos modos solo cabe el icono
-        let tw = g.measure(&m.name, 13.0, 600);
-        if tw + 31.0 < b.w { let x = b.cx() - (tw + 23.0) / 2.0; g.icon(ICONS[m.icon as usize % 8], x + 8.0, b.cy(), 15.0, c); g.text(&m.name, r(x + 23.0, b.y, tw + 4.0, b.h), 13.0, 600, c, 0) }
-        else { g.icon(ICONS[m.icon as usize % 8], b.cx(), b.cy(), 16.0, c) }
-    }
+    let k = shown(&st.cfg);
+    let Some(m) = st.cfg.modos.get(k) else { return };
+    let on = st.cfg.modo == Some(k);
+    let c = if on { on_acc(u) } else { WHITE };
+    let b = r(q.x, q.y, q.w - 96.0, q.h);
+    let hv = u.hit(b, A::Modo(k));
+    g.rect(b, 15.0, if on { u.acc.mix(WHITE, 0.14 * hv) } else { wa(CARD + 0.07 * hv) });
+    g.icon(ICONS[m.icon as usize % 8], b.x + 21.0, b.cy(), 16.0, c);
+    g.text(&m.name, r(b.x + 40.0, b.y, b.w - 140.0, b.h), 13.5, 600, c, 0);
+    g.text(if on { "Activado" } else { "Desactivado" }, r(b.x, b.y, b.w - 16.0, b.h), 12.0, 500, c.a(0.66), 2);
+    let b = r(q.x + q.w - 90.0, q.y, 42.0, q.h);
+    u.btn(b, 15.0, if st.modo_open { CARD + 0.10 } else { CARD }, A::ModoList);
+    g.icon(if st.modo_open { ic::CHEVRON_UP } else { ic::CHEVRON_DOWN }, b.cx(), b.cy(), 16.0, WHITE);
     let b = r(q.x + q.w - 42.0, q.y, 42.0, q.h);
     u.btn(b, 15.0, CARD, A::Open(P::Modos));
     g.icon(ic::PENCIL, b.cx(), b.cy(), 14.0, WHITE);
+}
+/// Con la lista desplegada, lo de debajo no se ilumina al pasar por encima. Devuelve dónde estaba el ratón.
+pub fn below(u: &mut Ui) -> (f32, f32) { let m = u.i.mouse; if u.st.modo_open && u.live { u.i.mouse = (-1.0, -1.0) } m }
+/// La lista desplegada, encima del Panel del día de `w` por `h`.
+pub fn drop(u: &mut Ui, mouse: (f32, f32), w: f32, h: f32) {
+    let (g, st) = (u.g, u.st);
+    if u.live { u.i.mouse = mouse }
+    if !st.modo_open { return }
+    // Un clic en cualquier otro sitio la cierra
+    u.hit(r(0.0, 0.0, w, h), A::ModoList);
+    let row = 48.0f32.min((h - 118.0 - 24.0) / st.cfg.modos.len().max(1) as f32);
+    let q = r(PAD, 118.0, w - 2.0 * PAD, st.cfg.modos.len() as f32 * row + 12.0);
+    for s in 1..6 { g.rect(q.inset(-(s as f32) * 1.5).off(0.0, 2.0), 18.0 + s as f32, Col(0.0, 0.0, 0.0, 0.09)) }
+    g.rect(q, 18.0, tone(&st.cfg).a(1.0).mix(WHITE, 0.10));
+    g.stroke(q.inset(0.5), 17.5, 1.0, wa(0.10));
+    u.hit(q, A::None);
+    for (k, m) in st.cfg.modos.iter().enumerate() {
+        let b = r(q.x + 6.0, q.y + 6.0 + k as f32 * row, q.w - 12.0, row);
+        let on = st.cfg.modo == Some(k);
+        let hv = u.hit(b, A::Modo(k));
+        g.rect(b.inset(1.0), 13.0, wa(0.10 * hv));
+        g.disc(b.x + 24.0, b.cy(), 15.0, if on { u.acc } else { wa(0.10) });
+        g.icon(ICONS[m.icon as usize % 8], b.x + 24.0, b.cy(), 15.0, if on { on_acc(u) } else { WHITE });
+        g.text(&m.name, r(b.x + 50.0, b.cy() - 18.0, b.w - 90.0, 18.0), 13.5, 600, WHITE, 0);
+        g.text(&if on { "Activado. Pulsa para quitarlo".to_string() } else { summary(st, m) }, r(b.x + 50.0, b.cy() + 1.0, b.w - 90.0, 16.0), 11.5, 400, DIM, 0);
+        if on { g.icon(ic::CHECK, b.x + b.w - 20.0, b.cy(), 15.0, u.acc) }
+    }
 }
 
 pub fn list(u: &mut Ui, w: f32, h: f32) {
@@ -397,6 +426,15 @@ mod tests {
         // Un modo guardado con la versión anterior
         let m: Modo = serde_json::from_str(r#"{"name":"x","layout":1}"#).unwrap();
         assert_eq!(m.layouts(&st.screens), [("A".to_string(), 1)]);
+    }
+    #[test] fn modo_del_panel() {
+        let mut c = Cfg::default();
+        assert_eq!(shown(&c), 0);
+        c.modo_last = 2; assert_eq!(shown(&c), 2);
+        c.modo = Some(1); assert_eq!(shown(&c), 1);
+        // Tras borrar modos nunca apunta fuera
+        c.modo = None; c.modos.truncate(1); assert_eq!(shown(&c), 0);
+        c.modos.clear(); assert_eq!(shown(&c), 0);
     }
     #[test] fn opciones() {
         let mut v = None;

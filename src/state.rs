@@ -187,15 +187,20 @@ pub struct Cfg {
     pub wall: Wall,
     pub pins: Option<Vec<Pin>>, pub todos: Vec<Todo>, pub events: Vec<Event>, pub spaces: Vec<Space>,
     /// Modos, el que está puesto, lo que puso y lo que había antes.
-    pub modos: Vec<crate::modos::Modo>, pub modo: Option<usize>, pub modo_put: crate::modos::Set, pub modo_before: crate::modos::Set,
+    pub modos: Vec<crate::modos::Modo>, pub modo: Option<usize>,
+    /// El último que se puso: es el que ofrece el Panel del día cuando no hay ninguno.
+    pub modo_last: usize,
+    pub modo_put: crate::modos::Set, pub modo_before: crate::modos::Set,
     /// Guardar lo que se copia.
     pub clips: bool,
+    /// Buscar versiones nuevas cada día, cuándo se miró (segundos desde 1970) y con qué versión se abrió por última vez.
+    pub updates: bool, pub upd_at: u64, pub ver: String,
     /// Efecto con la música, su intensidad y si toma el color de la carátula.
     pub beat: u8, pub beat_amt: f32, pub beat_art: bool,
 }
 impl Default for Cfg {
     fn default() -> Self {
-        Cfg { accent: 0, opacity: 0.985, anim: 0, top: false, design: 0, order: vec![Isl::Apps, Isl::Hub, Isl::Timer, Isl::Status, Isl::Clock], all_monitors: true, popups: true, win_key: true, win_panels: true, timer_min: 25, layouts: crate::zones::defaults(), zone_of: HashMap::new(), zone_gap: 8, zones_always: false, zone_all: false, only_ours: true, tone: 0, hue: 0.62, glass: false, edge: 0, fx: [0; 4], melt: 1, frame: Ink::default(), fxink: Ink::default(), air: 0, air_amt: 0.5, airink: Ink::default(), wall: Wall::default(), pins: None, todos: vec![], events: vec![], spaces: vec![], modos: crate::modos::defaults(), modo: None, modo_put: Default::default(), modo_before: Default::default(), clips: true, beat: 0, beat_amt: 0.5, beat_art: true }
+        Cfg { accent: 0, opacity: 0.985, anim: 0, top: false, design: 0, order: vec![Isl::Apps, Isl::Hub, Isl::Timer, Isl::Status, Isl::Clock], all_monitors: true, popups: true, win_key: true, win_panels: true, timer_min: 25, layouts: crate::zones::defaults(), zone_of: HashMap::new(), zone_gap: 8, zones_always: false, zone_all: false, only_ours: true, tone: 0, hue: 0.62, glass: false, edge: 0, fx: [0; 4], melt: 1, frame: Ink::default(), fxink: Ink::default(), air: 0, air_amt: 0.5, airink: Ink::default(), wall: Wall::default(), pins: None, todos: vec![], events: vec![], spaces: vec![], modos: crate::modos::defaults(), modo: None, modo_last: 0, updates: true, upd_at: 0, ver: String::new(), modo_put: Default::default(), modo_before: Default::default(), clips: true, beat: 0, beat_amt: 0.5, beat_art: true }
     }
 }
 
@@ -272,7 +277,7 @@ pub struct Notif { pub id: u32, pub app: String, pub aumid: String, pub title: S
 #[derive(Clone, Default, Debug)]
 pub struct Entry { pub name: String, pub kind: &'static str, pub icon: String, pub launch: String }
 #[derive(Clone, Copy, PartialEq, Debug, Hash, Eq)]
-pub enum ToastKind { Info, Code, Resume, Notif }
+pub enum ToastKind { Info, Code, Resume, Notif, Update }
 #[derive(Clone, Debug)]
 pub struct Toast { pub kind: ToastKind, pub icon: String, pub app: String, pub title: String, pub body: String, pub copied: bool, pub until: Instant }
 #[derive(Clone, Default)]
@@ -319,6 +324,10 @@ pub struct State {
     pub calc: String, pub tape: Vec<(String, String)>, pub cal_day: Date, pub cal_month: Date, pub notes: Vec<Note>, pub note_i: usize, pub saved: bool,
     /// Menú del clic derecho en un buscador.
     pub ctx: Option<crate::menu::Ctx>,
+    /// Lista de modos desplegada en el Panel del día.
+    pub modo_open: bool,
+    /// Versión nueva y por dónde va.
+    pub upd: crate::actualiza::Upd,
     pub ask: Option<u8>, pub menu_app: String, pub tray: Vec<TrayIcon>, pub busy: Option<String>, pub autostart: bool,
     /// Pantallas, de izquierda a derecha, y en cuál se aplican las plantillas (ninguna: en todas). Proporción de esa pantalla; plantilla que se está editando.
     pub screens: Vec<Screen>, pub zone_to: Option<usize>, pub aspect: f32, pub zed: Option<(Option<usize>, Zone)>, pub zone_ed: Edit, pub can_undo: bool,
@@ -338,6 +347,10 @@ pub struct State {
 }
 #[derive(Clone, Default, Debug)]
 pub struct TrayIcon { pub hwnd: isize, pub uid: u32, pub guid: u128, pub cb: u32, pub ver: u32, pub tip: String, pub icon: String, pub hidden: bool }
+impl TrayIcon {
+    /// Los que se enseñan. El volumen, la red y la batería del Explorador llegan sin mensaje al que mandar los clics, y ya están en el centro de control.
+    pub fn shown(&self) -> bool { !self.hidden && !self.icon.is_empty() && !(self.cb == 0 && (self.guid as u32) >> 8 == 0x7820AE) }
+}
 
 /// Una pantalla: su nombre para Windows, su número, si es la principal, su proporción y la plantilla que tiene.
 #[derive(Clone, Default, Debug)]
@@ -351,7 +364,7 @@ impl State {
         State { cfg, ink: 0, mode: 0, found: vec![], found_seq: 0, gx: None, gx_seq: 0, gx_dirty: false, gx_note: None, med: None, modo_ed: Edit::default(), web_at: None, web_ed: Edit::default(), gx_want: None, uso: Default::default(), sure: None, orders: vec![], off: None, clips: vec![], now: Now::default(), apps: vec![], active: 0, media: None, art_col: [0.35, 0.22, 0.16], levels: [0.2; 4], vol: 0.0, mute: false, out_name: String::new(), sys: Sys::default(),
             timer: Timer { total: t, left: t as f64, end: None }, notifs: vec![], toast: None, osd: Osd::default(), search: Edit::default(), todo_ed: Edit::default(), cal_ed: Edit::default(), note_ed: Edit::default(),
             focus: None, results: vec![], sel: 0, all_apps: vec![], files: vec![], calc: String::new(), tape: vec![], cal_day: Date::default(), cal_month: Date::default(), notes: vec![], note_i: 0, saved: true,
-            ctx: None, ask: None, menu_app: String::new(), tray: vec![], busy: None, autostart: false, screens: vec![], zone_to: None, aspect: 1.78, zed: None, zone_ed: Edit::default(), can_undo: false }
+            ctx: None, modo_open: false, upd: Default::default(), ask: None, menu_app: String::new(), tray: vec![], busy: None, autostart: false, screens: vec![], zone_to: None, aspect: 1.78, zed: None, zone_ed: Edit::default(), can_undo: false }
     }
     pub fn edit(&mut self, f: Field) -> &mut Edit { match f { Field::Search => &mut self.search, Field::Todo => &mut self.todo_ed, Field::Cal => &mut self.cal_ed, Field::Note => &mut self.note_ed, Field::Zone => &mut self.zone_ed, Field::Modo => &mut self.modo_ed, Field::Web => &mut self.web_ed } }
     pub fn edit_ref(&self, f: Field) -> &Edit { match f { Field::Search => &self.search, Field::Todo => &self.todo_ed, Field::Cal => &self.cal_ed, Field::Note => &self.note_ed, Field::Zone => &self.zone_ed, Field::Modo => &self.modo_ed, Field::Web => &self.web_ed } }

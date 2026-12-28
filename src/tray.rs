@@ -46,7 +46,11 @@ fn u32at(b: &[u8], o: usize) -> u32 { b.get(o..o + 4).map_or(0, |s| u32::from_le
 unsafe extern "system" fn proc(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT { unsafe {
     if m == WM_COPYDATA {
         if let Some(c) = (lp.0 as *const COPYDATASTRUCT).as_ref() {
-            if !c.lpData.is_null() && c.dwData == 1 { parse(std::slice::from_raw_parts(c.lpData as *const u8, c.cbData as usize)) }
+            if !c.lpData.is_null() && c.dwData == 1 {
+                let ok = parse(std::slice::from_raw_parts(c.lpData as *const u8, c.cbData as usize));
+                let r = forward(m, wp, lp);
+                return ok.map_or(r, |ok| LRESULT(ok as isize))
+            }
             if c.dwData == 3 && c.cbData >= 8 { let p = POS.load(Ordering::Relaxed); let b = std::slice::from_raw_parts(c.lpData as *const u8, c.cbData as usize); return LRESULT(if u32at(b, 4) == 1 { p as isize } else { (24 << 16) | 24 }) }
         }
         return forward(m, wp, lp);
@@ -62,12 +66,31 @@ unsafe fn forward(m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT { unsafe {
     LRESULT(r as isize)
 } }
 
+/// De qué icono se trata: por su GUID si lo tiene o, si no, por su ventana y su número.
+type Key = (u128, isize, u32);
+fn key(t: &TrayIcon) -> Key { if t.guid != 0 { (t.guid, 0, 0) } else { (0, t.hwnd, t.uid) } }
+/// Los iconos de los que ya se sabe a dónde mandar los clics.
+static KNOWN: std::sync::Mutex<Vec<Key>> = std::sync::Mutex::new(vec![]);
+/// Lo que se contesta a la app. La barra original ya tiene sus iconos, así que ella diría que sí a un cambio en uno que aquí
+/// aún no se conoce y la app no volvería a presentarse: con un «no» lo añade entero, con el mensaje al que van los clics.
+fn answer(known: &mut Vec<Key>, msg: u32, flags: u32, t: &TrayIcon) -> Option<bool> {
+    let k = key(t);
+    let have = known.contains(&k);
+    match msg {
+        0 | 1 if flags & NIF_MESSAGE.0 != 0 => { if !have { known.push(k) } Some(true) }
+        0 => Some(true),
+        1 | 4 => (!have).then_some(false),
+        2 => { known.retain(|x| *x != k); have.then_some(true) }
+        _ => None,
+    }
+}
+pub fn forget(t: &TrayIcon) { if let Ok(mut k) = KNOWN.lock() { let i = key(t); k.retain(|x| *x != i) } }
 /// NOTIFYICONDATA de 32 bits tal como viaja entre procesos.
-unsafe fn parse(b: &[u8]) { unsafe {
-    if u32at(b, 0) != 0x34753423 { return }
+unsafe fn parse(b: &[u8]) -> Option<bool> { unsafe {
+    if u32at(b, 0) != 0x34753423 { return None }
     let msg = u32at(b, 4);
     let n = &b[8..];
-    if n.len() < 24 { return }
+    if n.len() < 24 { return None }
     let flags = u32at(n, 12);
     let ws = |o: usize, len: usize| { let v: Vec<u16> = n.get(o..o + len * 2).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|c| *c != 0).collect(); String::from_utf16_lossy(&v) };
     let mut t = TrayIcon { hwnd: u32at(n, 4) as i32 as isize, uid: u32at(n, 8), cb: u32at(n, 16), ..Default::default() };
@@ -77,7 +100,9 @@ unsafe fn parse(b: &[u8]) { unsafe {
     if msg == NIM_SETVERSION.0 { t.ver = u32at(n, 800) }
     let mut px = None;
     if flags & NIF_ICON.0 != 0 { px = pixels(HICON(u32at(n, 20) as i32 as isize as _)); t.icon = format!("tray:{}", SEQ.fetch_add(1, Ordering::Relaxed)) }
+    let r = KNOWN.lock().ok().and_then(|mut k| answer(&mut k, msg, flags, &t));
     post(Msg::Tray(Op { msg, flags, icon: t, px }));
+    r
 } }
 
 unsafe fn pixels(i: HICON) -> Option<Px> { unsafe {
@@ -111,3 +136,22 @@ pub fn click(t: &TrayIcon, x: i32, y: i32, right: bool, double: bool) { unsafe {
     else if double { send(WM_LBUTTONDBLCLK); send(WM_LBUTTONUP) }
     else { send(WM_LBUTTONDOWN); send(WM_LBUTTONUP); if t.ver >= 3 { send(NIN_SELECT) } }
 } }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn respuestas_a_las_apps() {
+        let t = TrayIcon { hwnd: 5, uid: 1, ..Default::default() };
+        let mut k = vec![];
+        // Un cambio en un icono que aún no se conoce: que se presente entero
+        assert_eq!(answer(&mut k, 1, 0xae, &t), Some(false));
+        assert_eq!(answer(&mut k, 0, 7, &t), Some(true));
+        assert_eq!(answer(&mut k, 1, 2, &t), None);
+        assert_eq!(answer(&mut k, 2, 0, &t), Some(true));
+        assert_eq!(answer(&mut k, 1, 2, &t), Some(false));
+        // Con GUID da igual desde qué ventana hable
+        let (a, b) = (TrayIcon { guid: 9, hwnd: 1, ..Default::default() }, TrayIcon { guid: 9, hwnd: 2, ..Default::default() });
+        assert_eq!(answer(&mut k, 0, 0x27, &a), Some(true));
+        assert_eq!(answer(&mut k, 1, 0x22, &b), None);
+    }
+}

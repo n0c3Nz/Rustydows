@@ -10,6 +10,7 @@ use crate::melt::Melt;
 use crate::walls::{Gallery, Remote};
 use crate::overlay::Overlay;
 use crate::busca;
+use crate::actualiza::Step;
 use crate::goxlr;
 use crate::menu::{self, Do};
 use crate::modos;
@@ -20,7 +21,7 @@ use crate::prof::span;
 use crate::centro::{Center, Face};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 use crate::zones::{self, Dir, I4};
-use crate::{hook, uso, media, notif, shell, sysinfo, taskbar, tray};
+use crate::{actualiza, hook, uso, media, notif, shell, sysinfo, taskbar, tray};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -76,6 +77,7 @@ pub struct App {
     music: bool, beat_at: Instant, heard: Option<String>,
 }
 
+fn epoch() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
 fn boot_min() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 60).saturating_sub(unsafe { GetTickCount64() } / 60000) }
 fn now() -> Now { let t = unsafe { GetLocalTime() }; Now { date: Date::new(t.wYear as i32, t.wMonth as u8, t.wDay as u8), h: t.wHour as u8, min: t.wMinute as u8, s: t.wSecond as u8 } }
 
@@ -116,6 +118,11 @@ impl App {
         app.snap();
         app.wall_sync();
         if !app.prev_session.is_empty() { app.toast(ToastKind::Resume, "", "", "¿Seguir donde lo dejaste?", "", 45) }
+        // Recién actualizada: se dice, y se borra el instalador
+        if !keep {
+            let old = std::mem::replace(&mut app.st.cfg.ver, actualiza::VER.into());
+            if old != actualiza::VER { app.dirty_cfg = true; actualiza::tidy(); if !old.is_empty() && app.st.toast.is_none() { app.toast(ToastKind::Info, "o_down", "Rustydows", &format!("Ya tienes la {}", actualiza::VER), "Tus ajustes siguen como estaban", 12) } }
+        }
         unsafe { SetTimer(Some(main), T_TICK, 1000, None); }
         Ok(app)
     }
@@ -277,6 +284,18 @@ impl App {
                 Msg::Busy(b) => { self.st.busy = b; self.dirty() }
                 Msg::Windows => unsafe { SetTimer(Some(self.main), T_WIN, 60, None); },
                 Msg::Foreground(w) => self.foreground(w),
+                Msg::Rel(r, asked) => {
+                    let had = self.st.upd.rel.is_some();
+                    match r {
+                        Ok(Some(l)) => { self.st.upd.rel = Some(l); self.st.upd.step = Step::Found; self.st.upd.tell = !asked }
+                        Ok(None) => { self.st.upd.rel = None; self.st.upd.step = Step::Latest }
+                        // Si nadie lo ha pedido, no se molesta con un fallo de conexión
+                        Err(e) => if asked { self.st.upd.step = if had { Step::Found } else { Step::Fail(e) } }
+                    }
+                    self.dirty();
+                }
+                Msg::Down(p) => { self.st.upd.step = Step::Down(p); self.dirty() }
+                Msg::Got(r) => { self.upd_got(r); self.dirty() }
                 Msg::Gx(n, x, ok) => {
                     if ok.is_some() { self.st.gx_note = ok }
                     if ok == Some(true) { self.st.gx_dirty = false }
@@ -315,7 +334,7 @@ impl App {
             'q' => self.mid_toggle(Face::Find),
             'h' => self.mid_toggle(Face::Keys),
             '1'..='9' => self.act(0, A::Space(c as usize - '1' as usize), false),
-            _ => { let p = match c { 'N' => P::Notes, 'T' => P::Dash, 'D' => P::Calendar, 'M' => P::Notifs, 'Z' => P::Zones, 'X' => P::Goxlr, 'O' => P::Modos, 'n' => P::Notifs, 'a' => P::Control, 's' => P::Launcher, 'b' if self.st.tray.is_empty() => P::Control, 'b' => P::Tray, 'w' => P::Dash, _ => P::Calc }; if self.panel_is(&[p]) { self.close_panel(true) } else { let b = self.cursor_bar(); self.open_panel_on(b, p) } }
+            _ => { let p = match c { 'N' => P::Notes, 'T' => P::Dash, 'D' => P::Calendar, 'M' => P::Notifs, 'Z' => P::Zones, 'X' => P::Goxlr, 'O' => P::Modos, 'n' => P::Notifs, 'a' => P::Control, 's' => P::Launcher, 'b' if !self.st.tray.iter().any(|t| t.shown()) => P::Control, 'b' => P::Tray, 'w' => P::Dash, _ => P::Calc }; if self.panel_is(&[p]) { self.close_panel(true) } else { let b = self.cursor_bar(); self.open_panel_on(b, p) } }
         }
     }
     fn cursor_bar(&self) -> usize { unsafe { let p = shell::cursor(); let m = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST); self.bars.iter().position(|b| b.hmon == m).unwrap_or(0) } }
@@ -367,6 +386,42 @@ impl App {
     fn toast(&mut self, kind: ToastKind, icon: &str, app: &str, title: &str, body: &str, secs: u64) { self.st.toast = Some(Toast { kind, icon: icon.into(), app: app.into(), title: title.into(), body: body.into(), copied: false, until: Instant::now() + Duration::from_secs(secs) }); self.dirty() }
     fn osd(&mut self, icon: Option<String>, value: f32, muted: bool, bright: bool) { self.st.osd = Osd { icon, value, muted, bright, until: Some(Instant::now() + Duration::from_millis(1500)) }; self.dirty() }
 
+    // ── Versiones nuevas ──
+    fn upd_look(&mut self, asked: bool) {
+        if self.st.upd.busy() { return }
+        if asked { self.st.upd.step = Step::Looking }
+        self.st.cfg.upd_at = epoch(); self.dirty_cfg = true;
+        actualiza::look(asked);
+        self.dirty();
+    }
+    /// Cada tres segundos: si toca mirar, mira; si hay algo que decir y no se está jugando, lo dice.
+    fn upd_tick(&mut self) -> bool {
+        // La copia de pruebas no sale a internet por su cuenta
+        let own = !self.keep || cfg!(debug_assertions) && std::env::var("RUSTY_ACTUALIZA").is_ok();
+        if own && self.st.cfg.updates && self.ticks > 60 / if self.keep { 20 } else { 1 } && epoch().abs_diff(self.st.cfg.upd_at) > 86_400 { self.upd_look(false) }
+        if !self.st.upd.tell || self.st.toast.is_some() || self.bars.iter().all(|b| b.bar.hide.to != 0.0) || self.panel_is(&[P::Update]) { return false }
+        self.st.upd.tell = false;
+        if let Some(l) = &self.st.upd.rel { let t = format!("Versión {} lista", l.ver); self.toast(ToastKind::Update, "o_down", "Rustydows", &t, "Se instala sola y tus ajustes se conservan", 60) }
+        true
+    }
+    fn upd_got(&mut self, r: std::result::Result<std::path::PathBuf, String>) {
+        let r = r.and_then(|p| {
+            self.dirty_cfg = false; save("ajustes.json", &self.st.cfg);
+            if self.dirty_note { self.save_note() }
+            self.save_session();
+            actualiza::backup();
+            actualiza::install(&p)
+        });
+        self.st.upd.step = match r {
+            Ok(mut c) => {
+                // Si todo va bien, el instalador cierra esta barra. Si acaba y seguimos aquí, es que no ha podido
+                let _ = std::thread::Builder::new().name("instala".into()).spawn(move || { let _ = c.wait(); std::thread::sleep(Duration::from_secs(3)); post(Msg::Got(Err("El instalador no ha podido cambiar el programa.".into()))) });
+                Step::Installing
+            }
+            Err(e) => Step::Fail(e),
+        };
+    }
+
     fn tray_op(&mut self, o: tray::Op) {
         let i = self.st.tray.iter().position(|t| if o.icon.guid != 0 && t.guid != 0 { t.guid == o.icon.guid } else { t.hwnd == o.icon.hwnd && t.uid == o.icon.uid });
         match o.msg {
@@ -375,7 +430,7 @@ impl App {
                 let n = o.icon;
                 match i {
                     Some(i) => { let t = &mut self.st.tray[i]; t.hwnd = n.hwnd; if o.flags & 1 != 0 { t.cb = n.cb } if !n.icon.is_empty() { let old = std::mem::replace(&mut t.icon, n.icon); self.a.icons.remove(&old); } if o.flags & 4 != 0 { t.tip = n.tip } if o.flags & 8 != 0 { t.hidden = n.hidden } }
-                    None if !n.icon.is_empty() && !n.hidden => self.st.tray.push(n),
+                    None if !n.icon.is_empty() => self.st.tray.push(n),
                     _ => {}
                 }
             }
@@ -444,7 +499,7 @@ impl App {
         if !self.keep { taskbar::hide(false); if self.ticks % 5 == 0 { tray::raise(); self.rebook(); if self.st.cfg.wall.on != 0 { self.wall_sync() } if self.st.cfg.only_ours && taskbar::snap_on() { self.snap() } } }
         let act = self.st.active; self.shots.place(act);
         if self.ticks % 30 == 0 { self.mute.retain(|_, t| t.elapsed().as_secs() < 3) }
-        if self.ticks % 3 == 0 { if let Some(a) = &mut self.audio { if a.refresh() { (self.st.vol, self.st.mute) = a.get(); self.st.out_name = a.name.clone(); ch = true } } let k = self.st.tray.len(); self.st.tray.retain(|t| unsafe { IsWindow(Some(shell::h(t.hwnd))).as_bool() }); ch |= k != self.st.tray.len() }
+        if self.ticks % 3 == 0 { if let Some(a) = &mut self.audio { if a.refresh() { (self.st.vol, self.st.mute) = a.get(); self.st.out_name = a.name.clone(); ch = true } } let k = self.st.tray.len(); self.st.tray.retain(|t| { let ok = unsafe { IsWindow(Some(shell::h(t.hwnd))).as_bool() }; if !ok { tray::forget(t) } ok }); ch |= k != self.st.tray.len(); ch |= self.upd_tick() }
         // Temporizador
         if let Some(e) = self.st.timer.end { ch = true; if Instant::now() >= e { let m = self.st.timer.total; let d = self.st.cfg.timer_min * 60; self.st.timer = Timer { total: d, left: d as f64, end: None }; unsafe { let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK); } self.toast(ToastKind::Info, "reloj", "Temporizador", "Se acabó el tiempo", &format!("Han pasado {}", ordenes::span(m)), 60) } }
         // Apagado programado: avisa un minuto antes. Si el PC estaba dormido a esa hora, ya no se apaga
@@ -478,7 +533,7 @@ impl App {
     pub fn open_panel_on(&mut self, b: usize, p: P) {
         if self.bars.is_empty() { return }
         self.web_done();
-        self.st.ctx = None;
+        self.st.ctx = None; self.st.modo_open = false;
         // Al volver de editar una plantilla se sigue en la misma pantalla
         let back = self.panel_is(&[P::Zones, P::ZoneEdit]) && self.bars.get(b).is_some_and(|b| b.bar.panel.is_some());
         self.screens();
@@ -516,7 +571,7 @@ impl App {
     pub fn close_panel(&mut self, back: bool) {
         let Some((b, _)) = self.open_panel() else { return };
         self.web_done();
-        self.st.ctx = None;
+        self.st.ctx = None; self.st.modo_open = false;
         self.bars[b].bar.panel = None;
         self.shelf(); self.beat();
         self.gx_watch();
@@ -702,7 +757,7 @@ impl App {
         let (x, y) = (px as f32 / w.k, py as f32 / w.k);
         w.need = true;
         if let Some(p) = w.bar.panel {
-            self.st.ctx = None;
+            self.st.ctx = None; self.st.modo_open = false;
             if matches!(p, P::Control | P::Music) || p.host() != Isl::Status && w.bar.at(x, y).is_some_and(|h| h.1 == A::Open(P::Control)) { let v = (self.st.vol + delta * 0.02).clamp(0.0, 1.0); if let Some(a) = &self.audio { a.set(v) } return }
             let s = w.bar.i.scroll.entry(p).or_default();
             s.0 = (s.0 - delta * 88.0).clamp(0.0, s.2);
@@ -736,6 +791,7 @@ impl App {
         let (ctrl, shift) = unsafe { (GetKeyState(VK_CONTROL.0 as i32) < 0, GetKeyState(VK_SHIFT.0 as i32) < 0) };
         self.dirty();
         if let Some(done) = self.ctx_key(b, vk, shift) { return done }
+        if self.st.modo_open && vk == VK_ESCAPE { self.st.modo_open = false; return true }
         if vk == VK_ESCAPE { match p { P::Launcher if !self.st.search.text.is_empty() => { self.st.search.set(""); self.st.results.clear() } P::Calendar if !self.st.cal_ed.text.is_empty() => self.st.cal_ed.set(""), P::ModoWeb if self.st.web_at.is_some() => { self.st.web_at = None; self.st.focus = None } _ => self.close_panel(true) } return true }
         if p == P::Launcher && !self.st.results.is_empty() {
             let n = self.st.results.len();
@@ -891,6 +947,9 @@ impl App {
             A::NotifGo(k) => if let Some(n) = self.st.notifs.get(k).cloned() { self.close_panel(false); self.open_app(&n.aumid); self.act(b, A::NotifX(n.id), false) },
             A::ToastGo => { let n = self.st.notifs.iter().find(|n| n.id == self.toast_id).cloned(); self.st.toast = None; if let Some(n) = n { self.open_app(&n.aumid); self.act(b, A::NotifX(n.id), false) } }
             A::ToastX => self.st.toast = None,
+            A::UpdLook => self.upd_look(true),
+            A::UpdAuto => { self.st.cfg.updates ^= true; self.dirty_cfg = true }
+            A::UpdGo => if let Some(l) = self.st.upd.rel.clone().filter(|_| !self.st.upd.busy()) { self.st.toast = None; self.st.upd.step = Step::Down(0.0); actualiza::fetch(l); if !self.panel_is(&[P::Update]) { self.open_panel_on(b, P::Update) } }
             A::ToastCopy => if let Some(t) = &mut self.st.toast { porta::copy(&t.title, true); t.copied = true; t.until = Instant::now() + Duration::from_secs(2) },
             A::ResumeYes => { self.st.toast = None; let s = std::mem::take(&mut self.prev_session); shell::restore(s, vec![]) }
             A::ResumeNo => self.st.toast = None,
@@ -928,7 +987,8 @@ impl App {
             // La primera pulsación pregunta
             A::ClipWipe => if self.st.ask == Some(9) { self.st.ask = None; let gone = self.st.clips.iter().filter(|c| !c.pin).map(|c| c.id).collect(); self.st.clips.retain(|c| c.pin); self.clip_save(gone); self.clip_show() } else { self.st.ask = Some(9) },
             A::Clips => { self.st.cfg.clips ^= true; cfg(self) }
-            A::Modo(k) => { let to = if self.st.cfg.modo == Some(k) { None } else { Some(k) }; self.modo(to) }
+            A::ModoList => self.st.modo_open = !self.st.modo_open,
+            A::Modo(k) => { self.st.modo_open = false; let to = if self.st.cfg.modo == Some(k) { None } else { Some(k) }; self.modo(to) }
             A::ModoEdit(k) => if let Some(m) = self.st.cfg.modos.get(k) { let n = m.name.clone(); self.st.med = Some(k); self.st.modo_ed.set(&n); goxlr::send(goxlr::Cmd::Peek); self.open_panel_on(b, P::ModoEdit) },
             A::ModoNew => if self.st.cfg.modos.len() < modos::MAX {
                 let k = self.st.cfg.modos.len();
@@ -939,6 +999,7 @@ impl App {
                 if self.st.cfg.modo == Some(k) { self.modo(None) }
                 self.st.cfg.modos.remove(k);
                 self.st.cfg.modo = self.st.cfg.modo.map(|m| if m > k { m - 1 } else { m });
+                if self.st.cfg.modo_last > k { self.st.cfg.modo_last -= 1 }
                 cfg(self); self.open_panel_on(b, P::Modos)
             },
             A::ModoIcon(i) => if let Some(m) = self.st.med.and_then(|k| self.st.cfg.modos.get_mut(k)) { m.icon = i; cfg(self) },
@@ -1030,6 +1091,7 @@ impl App {
     fn modo(&mut self, to: Option<usize>) {
         let new = to.and_then(|k| self.st.cfg.modos.get(k)).cloned();
         self.screens();
+        if let (Some(k), true) = (to, new.is_some()) { self.st.cfg.modo_last = k }
         if new.is_none() && self.st.cfg.modo.is_none() { return }
         let c = &self.st.cfg;
         let now = modos::Set { gx: self.st.gx.as_ref().map(|x| x.profile.clone()), wall: Some(c.wall.on), air: Some(c.air), popups: Some(c.popups), beat: Some(c.beat) };
@@ -1581,6 +1643,7 @@ impl App {
             Orden::Silencio(on) => { if let Some(a) = &self.audio { a.mute(on) } self.st.mute = on; let v = self.st.vol; self.osd(None, v, on, false) }
             Orden::Modo(k) => self.act(0, A::Modo(k), false),
             Orden::SinModo => self.modo(None),
+            Orden::Actualizar => { let b = self.cursor_bar(); self.open_panel_on(b, P::Update); self.upd_look(true) }
             Orden::Tarea(t) => { say(self, "o_todo", &t, "Está en tus tareas"); self.st.cfg.todos.insert(0, Todo { text: t, done: false }); self.dirty_cfg = true }
             Orden::Evento(t) => { let (_, n, d) = Orden::Evento(t.clone()).show(&self.st); self.st.cal_ed.set(&t); self.act(0, A::EvAdd, false); say(self, "campana", &n, &d) }
         }

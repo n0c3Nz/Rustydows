@@ -41,13 +41,13 @@ Rustydows ocupa el sitio de la barra de Windows mientras está abierta. Cada isl
 ## Salir, actualizar y desinstalar
 
 - **Salir:** Centro de control > Aspecto > «Cerrar Rustydows y volver a la barra de Windows».
-- **Actualizar:** abre el instalador nuevo; conserva tus ajustes.
+- **Actualizar:** cuando salga una versión nueva te avisa en la barra; pulsa «Actualizar» y se descarga, se comprueba, se instala y se vuelve a abrir con tus ajustes. También en Aspecto > Actualizaciones. La 1.0.0 no avisa: para pasar de ella, abre una vez el instalador nuevo.
 - **Desinstalar:** Ajustes de Windows > Aplicaciones > Aplicaciones instaladas > Rustydows. Tus ajustes, notas y tareas se quedan en `%USERPROFILE%\Rustydows`; borra esa carpeta si no los quieres.
 - **Si algo falla:** un vigilante devuelve la barra de Windows aunque Rustydows se cierre de golpe. Para forzarlo, ejecuta `rustydows.exe --restaurar`.
 
 ## Privacidad
 
-Rustydows no tiene cuentas, anuncios ni telemetría, y no se conecta a internet por su cuenta: lo que buscas en la web se abre en tu navegador cuando pulsas Intro. El historial del portapapeles se guarda cifrado con tu cuenta de Windows y se puede apagar en Aspecto. Para sus atajos, como Win + Q, escucha las teclas del sistema, pero no registra lo que tecleas. Para ordenar los resultados del buscador recuerda en tu PC qué abres más.
+Rustydows no tiene cuentas, anuncios ni telemetría, y no manda ningún dato tuyo. Por su cuenta solo pregunta a GitHub una vez al día si hay versión nueva, y se puede apagar en Aspecto > Actualizaciones. Lo que buscas en la web se abre en tu navegador cuando pulsas Intro. El historial del portapapeles se guarda cifrado con tu cuenta de Windows y se puede apagar en Aspecto. Para sus atajos, como Win + Q, escucha las teclas del sistema, pero no registra lo que tecleas. Para ordenar los resultados del buscador recuerda en tu PC qué abres más.
 
 ## Compilar
 

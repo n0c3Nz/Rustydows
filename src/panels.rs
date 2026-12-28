@@ -25,7 +25,8 @@ pub fn size(p: P, st: &State) -> (f32, f32) {
         P::Ink => (380.0, 54.0 + 104.0 + 50.0 + 62.0 + if st.ink == 1 { 5.0 } else { 6.0 } * 56.0 + 6.0),
         P::InkW => (380.0, 54.0 + 212.0 + 3.0 * 56.0 + 6.0),
         P::Walls => (560.0, 660.0),
-        P::Tray => { let n = st.tray.len().max(1); (24.0 + 46.0 * n.min(6) as f32, 24.0 + 46.0 * n.div_ceil(6) as f32) }
+        P::Update => crate::actualiza::size(st),
+        P::Tray => { let n = st.tray.iter().filter(|t| t.shown()).count().max(1); (24.0 + 46.0 * n.min(6) as f32, 24.0 + 46.0 * n.div_ceil(6) as f32) }
         P::Notifs => (400.0, 76.0 + 76.0 * st.notifs.len().clamp(1, 5) as f32 + 142.0),
         P::Calendar => (760.0, 486.0),
     }
@@ -34,7 +35,8 @@ pub fn menu_app(st: &State) -> Option<&AppItem> { st.apps.iter().find(|a| a.key 
 
 pub fn draw(u: &mut Ui, p: P, w: f32, h: f32) {
     match p {
-        P::Launcher => launcher(u, w, h), P::AppMenu => app_menu(u, w), P::Dash => dash(u, w), P::Music => music(u, w, h), P::Tools => tools(u, w), P::Calc => calculator(u, w),
+        P::Launcher => launcher(u, w, h), P::AppMenu => app_menu(u, w), P::Dash => { let m = crate::modos::below(u); dash(u, w); crate::modos::drop(u, m, w, h) } P::Music => music(u, w, h), P::Tools => tools(u, w), P::Calc => calculator(u, w),
+        P::Update => crate::actualiza::panel(u, w, h),
         P::Notes => notes(u, w, h), P::Spaces => spaces(u, w, h), P::Zones => zones(u, w, h), P::ZoneEdit => zone_edit(u, w, h), P::Goxlr => goxlr(u, w, h), P::Modos => crate::modos::list(u, w, h), P::ModoEdit => crate::modos::edit(u, w, h), P::ModoWeb => crate::modos::web(u, w, h), P::Control => control(u, w, u.st.cfg.design), P::Look => look(u, w, h), P::Ink | P::InkW => ink(u, w, p == P::InkW), P::Walls => walls(u, w, h), P::Tray => tray(u), P::Notifs => notifs(u, w), P::Calendar => calendar(u, w, h),
     }
 }
@@ -718,7 +720,7 @@ fn look(u: &mut Ui, w: f32, h: f32) {
     u.head("Aspecto");
     let iw = w - 2.0 * PAD;
     let area = r(0.0, 54.0, w, h - 60.0);
-    let content = 1478.0 + 47.0 + 47.0 + 47.0 + 36.0 + 100.0 + 47.0 + if c.edge != 0 { 47.0 } else { 0.0 } + if c.air != 0 { 94.0 } else { 0.0 } + 114.0 + if c.beat != 0 { 94.0 } else { 0.0 };
+    let content = 1478.0 + 47.0 + 47.0 + 47.0 + 47.0 + 36.0 + 100.0 + 47.0 + if c.edge != 0 { 47.0 } else { 0.0 } + if c.air != 0 { 94.0 } else { 0.0 } + 114.0 + if c.beat != 0 { 94.0 } else { 0.0 };
     let dy = u.scroll(P::Look, area, content);
     let mut y = 54.0 - dy;
     // Vista previa: el panel de verdad, en pequeño
@@ -851,6 +853,12 @@ fn look(u: &mut Ui, w: f32, h: f32) {
         u.switch(q.x + iw - 54.0, q.cy(), on, a);
         y += 47.0;
     }
+    let q = r(PAD, y, iw, 42.0);
+    u.btn(q, 18.0, CARD, A::Open(P::Update));
+    g.text("Actualizaciones", r(q.x + 16.0, q.y, 200.0, 42.0), 13.0, 600, WHITE, 0);
+    match &st.upd.rel { Some(l) => g.text(&format!("Lista la {}", l.ver), r(q.x, q.y, q.w - 40.0, 42.0), 13.0, 600, u.acc, 2), None => g.text(&format!("Versión {}", crate::actualiza::VER), r(q.x, q.y, q.w - 40.0, 42.0), 13.0, 500, DIM, 2) }
+    g.icon(ic::CHEVRON_RIGHT, q.x + q.w - 22.0, q.cy(), 15.0, DIM);
+    y += 47.0;
     let q = r(PAD, y + 2.0, iw, 40.0);
     u.btn(q, 20.0, CARD, A::Quit);
     g.text("Cerrar Rustydows y volver a la barra de Windows", q, 13.0, 600, RED, 1);
@@ -1035,8 +1043,8 @@ fn walls(u: &mut Ui, w: f32, h: f32) {
 }
 
 fn tray(u: &mut Ui) {
-    for k in 0..u.st.tray.len() {
-        let q = r(12.0 + (k % 6) as f32 * 46.0, 12.0 + (k / 6) as f32 * 46.0, 46.0, 46.0);
+    for (n, k) in (0..u.st.tray.len()).filter(|k| u.st.tray[*k].shown()).enumerate() {
+        let q = r(12.0 + (n % 6) as f32 * 46.0, 12.0 + (n / 6) as f32 * 46.0, 46.0, 46.0);
         let hv = u.hit(q, A::TrayI(k));
         u.g.rect(q.inset(3.0), 12.0, wa(0.11 * hv));
         let t = &u.st.tray[k];

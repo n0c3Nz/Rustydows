@@ -72,21 +72,32 @@ fn install(auto: bool, open: bool) -> std::result::Result<(), String> {
     if b != 0 && b < 22000 { return Err("Rustydows es para Windows 11.".into()) }
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     let to = exe()?;
-    if !close() { return Err("No se ha podido cerrar la versión que está abierta.".into()) }
+    let new = to.with_extension("nuevo");
     if !same(&me, &to) {
+        // Se escribe aparte antes de cerrar nada: si falta sitio o permiso, la de ahora sigue abierta y entera
         let data = std::fs::read(&me).map_err(|e| format!("No se puede leer el instalador: {e}"))?;
         std::fs::create_dir_all(home()?).map_err(|e| format!("No se puede crear la carpeta: {e}"))?;
+        std::fs::write(&new, &data).map_err(|e| { let _ = std::fs::remove_file(&new); format!("No se puede copiar el programa: {e}") })?;
+    }
+    if !close() { let _ = std::fs::remove_file(&new); return Err("No se ha podido cerrar la versión que está abierta.".into()) }
+    if !same(&me, &to) {
         let old = to.with_extension("viejo");
         let _ = std::fs::remove_file(&old);
         let mut r = Ok(());
         for k in 0..40 {
-            r = std::fs::write(&to, &data);
+            r = std::fs::rename(&new, &to);
             if r.is_ok() { break }
             // El guardián y el fondo tardan un momento en soltar el archivo; si no lo hacen, se aparta
             if k == 25 { let _ = std::fs::rename(&to, &old); }
             std::thread::sleep(Duration::from_millis(200));
         }
-        r.map_err(|e| format!("No se puede copiar el programa: {e}"))?;
+        if let Err(e) = r {
+            // Se deja como estaba, y abierta
+            let _ = std::fs::remove_file(&new);
+            if !to.exists() { let _ = std::fs::rename(&old, &to); }
+            if open && to.exists() { launch(&to.display().to_string(), "") }
+            return Err(format!("No se puede copiar el programa: {e}"))
+        }
     }
     // La letra y los iconos piden que su licencia vaya con el programa
     let _ = std::fs::write(home()?.join("licencias.txt"), concat!(include_str!("../LICENSE"), "\n\n", include_str!("../LICENCIAS.md")));
@@ -127,7 +138,7 @@ fn uninstall() -> std::result::Result<(), String> {
         if k == 10 { let _ = std::fs::rename(&to, std::env::temp_dir().join(format!("rustydows-{}.viejo", std::process::id()))); }
         std::thread::sleep(Duration::from_millis(100));
     }
-    for f in [to.with_extension("viejo"), home()?.join("licencias.txt")] { let _ = std::fs::remove_file(f); }
+    for f in [to.with_extension("viejo"), to.with_extension("nuevo"), home()?.join("licencias.txt")] { let _ = std::fs::remove_file(f); }
     if to.exists() { return Err(format!("No se puede borrar {}", to.display())) }
     // Solo si está vacía
     let _ = std::fs::remove_dir(home()?);

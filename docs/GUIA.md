@@ -8,12 +8,15 @@ Tus ajustes, tareas y notas están en `%USERPROFILE%\Rustydows`. Borra esa carpe
 - **Clic en una isla:** se despliega. **Arrastrar una isla o un icono:** cambia el orden. **Esc:** cierra.
 - **Rueda sobre un icono:** volumen de esa app. **Rueda en el resto:** volumen general.
 - **Clic derecho en un icono:** ventanas, abrir otra, anclar, cerrar.
-- **Ratón sobre un icono con varias ventanas:** miniaturas para elegir, cerrar (X o botón central) o ponerlas todas en mosaico.
+- **Ratón sobre una app abierta:** vista previa de sus ventanas para elegir o cerrar (X o botón central). Si tiene varias, también ponerlas en mosaico.
 - **Buscador:** apps, archivos, ajustes, cuentas (`15% de 249`) y web.
 - **Calendario:** entiende frases normales y enseña al lado lo que ha entendido antes de guardarlo:
   - *Cuándo:* `en dos semanas canto en el karaoke a las 2`, `dentro de 4 días a las 14:00`, `el martes de la semana que viene`, `el 5 del mes que viene`, `a finales de mes`, `este finde`.
   - *Hora:* `a las cinco menos cuarto`, `a las 9 de la noche`, `mañana por la tarde`, `en hora y media`, `de 5 a 7`, `durante dos horas`. Sin más pistas, de 1 a 7 es por la tarde; con dos cifras (`02:30`) o "de la mañana", no.
   - *Repetir:* `gimnasio todos los lunes y miércoles a las 7`, `alquiler el 1 de cada mes`, `cada dos semanas`, `de lunes a viernes`. La X borra toda la serie.
+
+## Actualizaciones
+Una vez al día Rustydows pregunta a GitHub si hay una versión nueva; no manda ningún dato. Si la hay, sale un aviso con «Actualizar» y «Luego» (al día siguiente lo recuerda). Al actualizar descarga el instalador, comprueba que coincide con la suma publicada, guarda una copia de tus ajustes en `%USERPROFILE%\Rustydows\copias`, cambia el programa y lo vuelve a abrir. Todo eso está también en Centro de control > Aspecto > Actualizaciones, donde se puede apagar el aviso, y escribiendo `actualizar` en el buscador del centro.
 
 ## Colocar ventanas
 - **Arrastra una ventana hasta la barra:** aparecen todas las plantillas; suéltala en la zona que quieras.
@@ -83,7 +86,7 @@ Panel del día > Herramientas > Routing del GoXLR, o `Win + Alt + X`. Las entrad
 
 ### Modos
 
-Los botones de arriba del Panel del día. Uno pone de golpe su perfil del GoXLR, sus apps ya colocadas, su plantilla, su fondo, los efectos de la barra y si salen los avisos de Rustydows. El lápiz los edita; lo que está en «No tocar» se queda como esté. Pulsar otra vez el que está puesto lo quita y devuelve cada cosa a como estaba, salvo lo que hayas cambiado tú a mano entre medias. Las apps que abre no se cierran. Los avisos propios de Windows no los calla.
+El botón de arriba del Panel del día enseña el modo actual o, si no hay ninguno, el último que usaste: un clic lo pone y otro lo quita. La flecha de al lado despliega todos para cambiar. Un modo pone de golpe su perfil del GoXLR, sus apps ya colocadas, su plantilla, su fondo, los efectos de la barra y si salen los avisos de Rustydows. El lápiz abre la lista para crearlos y editarlos; lo que está en «No tocar» se queda como esté. Pulsar otra vez el que está puesto lo quita y devuelve cada cosa a como estaba, salvo lo que hayas cambiado tú a mano entre medias. Las apps que abre no se cierran. Los avisos propios de Windows no los calla.
 
 **Páginas del navegador:** si entre las ventanas guardadas hay alguna de Opera, Chrome, Edge, Brave, Vivaldi o Firefox, el modo tiene la fila «Páginas del navegador». Cada ventana lleva las suyas (hasta 12): una dirección, una palabra suelta (`twitch` abre `twitch.com`) o una búsqueda. Al poner el modo se abren en una ventana nueva, en el sitio guardado; si la que abrió Rustydows sigue ahí, se usa esa aunque hayas navegado a otra parte. Un navegador sin páginas usa la ventana que haya, como antes.
 

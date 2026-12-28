@@ -2,6 +2,7 @@
 use crate::gfx::*;
 use crate::state::*;
 use crate::ui::*;
+use crate::actualiza::Step;
 use std::time::{Duration, Instant};
 
 pub fn state() -> State {
@@ -111,6 +112,12 @@ pub fn shots(dir: &str) -> windows::core::Result<()> {
     {
         use crate::menu::*;
         let cx = |s: &State, at, pinned| { let e = Entry { kind: "App", ..s.all_apps.first().cloned().unwrap_or_default() }; let info = Info { target: r"C:\P\x.exe".into(), ..Default::default() }; Some(Ctx { rows: rows(&e, &info, pinned), e, info, at, sel: None }) };
+        let mut s = state(); s.art_col = base.art_col; s.cfg.modo = Some(1); s.modo_open = true; snap("k_modos", &s, Some(P::Dash), (550.0, 330.0), None)?;
+        for (n, step) in [("nueva", Step::Found), ("baja", Step::Down(0.42)), ("aldia", Step::Latest), ("falla", Step::Fail("No hay conexión con GitHub.".into()))] {
+            let mut s = state(); s.art_col = base.art_col;
+            if n == "nueva" || n == "baja" { s.upd.rel = Some(crate::actualiza::sample()) }
+            s.upd.step = step; snap(&format!("k_act_{n}"), &s, Some(P::Update), no, None)?;
+        }
         let mut s = state(); s.ctx = cx(&s, (760.0, 420.0), false); snap("k_lista", &s, Some(P::Launcher), (800.0, 470.0), None)?;
         s.search.set("pa"); s.run_search(); s.ctx = cx(&s, (1200.0, 720.0), true); snap("k_busca", &s, Some(P::Launcher), no, None)?;
         let mut s = state(); s.search.set("pa"); s.find(false); s.ctx = cx(&s, (300.0, 200.0), false);
@@ -149,9 +156,9 @@ pub fn shots(dir: &str) -> windows::core::Result<()> {
         }
     } }
     for d in 1..3 { let mut s = state(); s.cfg.design = d; s.cfg.accent = [0, 5, 3][d as usize]; snap(&format!("4_diseno{d}"), &s, Some(P::Control), no, None)? }
-    for (k, kind) in [ToastKind::Code, ToastKind::Resume, ToastKind::Notif].into_iter().enumerate() {
+    for (k, kind) in [ToastKind::Code, ToastKind::Resume, ToastKind::Notif, ToastKind::Update].into_iter().enumerate() {
         let mut s = state();
-        s.toast = Some(Toast { kind, icon: s.apps[3].icon.clone(), app: "GitHub".into(), title: ["731046", "¿Seguir donde lo dejaste?", "Maya"][k].into(), body: "¿Seguimos quedando a las 12:30?".into(), copied: false, until: Instant::now() + Duration::from_secs(60) });
+        s.toast = Some(Toast { kind, icon: s.apps[3].icon.clone(), app: "GitHub".into(), title: ["731046", "¿Seguir donde lo dejaste?", "Maya", "Versión 1.2.0 lista"][k].into(), body: "¿Seguimos quedando a las 12:30?".into(), copied: false, until: Instant::now() + Duration::from_secs(60) });
         s.timer.end = Some(Instant::now() + Duration::from_secs(1497));
         snap(&format!("5_aviso{k}"), &s, None, no, None)?;
     }
@@ -290,4 +297,36 @@ pub fn strip() { unsafe {
         wait(300);
     }
     println!("al acabar: {:?}", area());
+} }
+
+/// Solo en desarrollo: escucha seis segundos lo que anuncian las apps en segundo plano, sin tocar nada suyo.
+#[cfg(debug_assertions)]
+pub fn tray_log() { unsafe {
+    use windows::core::GUID;
+    use windows::Win32::Foundation::*;
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::Shell::*;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    let Ok(m) = GetModuleHandleW(None) else { return };
+    let rx = crate::bus::init(Default::default());
+    crate::tray::bridge(m.into(), true);
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(6) {
+        crate::tray::raise();
+        let mut m = MSG::default();
+        while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); }
+        while let Ok(m) = rx.try_recv() { if let crate::bus::Msg::Tray(o) = m {
+            let mut pid = 0;
+            GetWindowThreadProcessId(crate::shell::h(o.icon.hwnd), Some(&mut pid));
+            let exe = crate::shell::pid_exe(pid);
+            let id = NOTIFYICONIDENTIFIER { cbSize: std::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32, hWnd: crate::shell::h(o.icon.hwnd), uID: o.icon.uid, guidItem: if o.icon.guid != 0 { std::mem::transmute::<u128, GUID>(o.icon.guid) } else { GUID::zeroed() } };
+            let at = Shell_NotifyIconGetRect(&id).map(|r| (r.left, r.top, r.right, r.bottom)).ok();
+            // Pasar el ratón por encima, que no hace nada, dice si Windows deja que le lleguen los clics
+            if o.msg == 0 && o.icon.cb != 0 { let r = SendNotifyMessageW(crate::shell::h(o.icon.hwnd), o.icon.cb, WPARAM(o.icon.uid as usize), LPARAM(WM_MOUSEMOVE as isize)); println!("      le llegan los clics: {} {:?}", exe.rsplit('\\').next().unwrap_or(""), r.map_err(|e| e.message())); }
+            if !o.icon.shown() { println!("      no se enseña: {} {:?}", exe.rsplit('\\').next().unwrap_or(""), o.icon.tip) }
+            println!("{:5} orden {} partes {:02x} | {} | h {:x} uid {:x} guid {:?} aviso {:x} version {} icono {} oculto {} sitio {:?} | {}", t0.elapsed().as_millis(), o.msg, o.flags, exe.rsplit('\\').next().unwrap_or(""), o.icon.hwnd, o.icon.uid, id.guidItem, o.icon.cb, o.icon.ver, o.px.is_some(), o.icon.hidden, at, o.icon.tip.lines().next().unwrap_or(""));
+        } }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    crate::tray::stop();
 } }

@@ -62,7 +62,7 @@ Al terminar, dile que pulse **Windows + H** para ver los atajos y dónde está e
 | `rustydows.exe --restaurar` | Devuelve la barra de Windows si se quedó oculta |
 | `rustydows.exe --junto` | La abre sin ocultar la barra de Windows |
 
-Al actualizar se respeta si se abría o no al iniciar Windows.
+Al actualizar se respeta si se abría o no al iniciar Windows. Desde la 1.1.0 la barra avisa sola de las versiones nuevas (Aspecto > Actualizaciones) y, antes de instalarlas, deja una copia de los ajustes en `%USERPROFILE%\Rustydows\copias`.
 
 ### Dónde deja cosas
 
@@ -81,6 +81,7 @@ La carpeta de ajustes es de la persona: no la borres sin preguntar.
 - Rust estable con MSVC. `cargo test` pasa las pruebas, `cargo run -- --junto` la abre al lado de la de Windows, `.\empaqueta.ps1` prepara la release en `dist`.
 - Para probar sin tocar los ajustes de nadie, cambia `USERPROFILE` a una carpeta vacía antes de abrirla.
 - `cargo run -- --shot carpeta` dibuja todos los paneles con datos inventados, sin abrir ventanas. Úsalo para revisar cambios de aspecto.
+- El aviso de versión nueva lee la última release: su etiqueta tiene que ser `vX.Y.Z` y llevar `Rustydows-Setup.exe` y `SHA256SUMS.txt`. Las líneas del texto que empiezan por `- ` salen como novedades (caben seis, cortas). Para probarlo sin publicar, una compilación de desarrollo mira en la dirección de `RUSTY_ACTUALIZA`.
 - No la abras sin `--junto` ni ejecutes el instalador en el PC de alguien sin avisar: le cambia la barra.
 
 | Archivo | Qué hay |
@@ -94,6 +95,7 @@ La carpeta de ajustes es de la persona: no la borres sin preguntar.
 | `src/zones.rs`, `src/modos.rs`, `src/frases.rs`, `src/busca.rs`, `src/ordenes.rs` | Plantillas, modos, fechas en español, archivos y órdenes |
 | `src/walls.rs`, `src/fondos.hlsl` | Fondos animados, en un proceso aparte |
 | `src/instala.rs` | Instalar y desinstalar |
+| `src/actualiza.rs` | Buscar, descargar y comprobar versiones nuevas |
 
 Costumbres del proyecto: textos y comentarios en español, sin dependencias nuevas si `windows` ya lo resuelve, y nada de trabajo continuo en reposo: la barra solo dibuja cuando algo cambia.
 

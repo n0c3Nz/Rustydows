@@ -6,7 +6,7 @@ use crate::state::*;
 pub enum Orden {
     /// Apagar o reiniciar dentro de tantos segundos; 0 es ahora mismo.
     Apagar(u32), Reiniciar(u32), Cancelar, Suspender, Bloquear,
-    Tempo(u32), ParaTempo, Energia(u8), Volumen(u8), Silencio(bool), Modo(usize), SinModo, Tarea(String), Evento(String),
+    Tempo(u32), ParaTempo, Energia(u8), Volumen(u8), Silencio(bool), Modo(usize), SinModo, Actualizar, Tarea(String), Evento(String),
 }
 use Orden::*;
 
@@ -72,6 +72,7 @@ pub fn parse(text: &str, now: Now, modos: &[crate::modos::Modo], put: Option<usi
         "silencio" | "silenciar" | "mute" => return Some(Silencio(true)),
         "quitar silencio" | "activar sonido" => return Some(Silencio(false)),
         "parar temporizador" | "quitar temporizador" | "cancelar temporizador" => return Some(ParaTempo),
+        "actualizar" | "actualizaciones" | "buscar actualizaciones" | "actualizar rustydows" | "version" => return Some(Actualizar),
         "quitar modo" | "sin modo" => return put.map(|_| SinModo),
         _ => {}
     }
@@ -117,6 +118,7 @@ impl Orden {
             Volumen(v) => ("o_vol", format!("Volumen al {v} %"), String::new()),
             Silencio(on) => ("o_mute", if *on { "Silenciar el PC" } else { "Quitar el silencio" }.into(), String::new()),
             Modo(k) => (["modo0", "modo1", "modo2", "modo3", "modo4", "modo5", "modo6", "modo7"][st.cfg.modos.get(*k).map_or(0, |m| m.icon as usize % 8)], st.cfg.modos.get(*k).map_or(String::new(), |m| if st.cfg.modo == Some(*k) { format!("Quitar el modo {}", m.name) } else { format!("Modo {}", m.name) }), st.cfg.modos.get(*k).map_or(String::new(), |m| if st.cfg.modo == Some(*k) { "Todo vuelve a como estaba".into() } else { crate::modos::summary(st, m) })),
+            Actualizar => ("o_again", "Buscar actualizaciones".into(), format!("Tienes la {}", crate::actualiza::VER)),
             SinModo => ("o_x", "Quitar el modo".into(), "Todo vuelve a como estaba".into()),
             Tarea(t) => ("o_todo", t.clone(), "Añadir a las tareas".into()),
             Evento(t) => { let p = parse_event(t, n); ("campana", p.title.clone(), format!("Recordatorio · {}{}", p.date.unwrap_or(n.date).largo(), p.time.map_or(String::new(), |h| format!(" a las {}", hhmm(h))))) }
@@ -154,7 +156,7 @@ mod tests {
     }
     #[test] fn ordenes() {
         for (s, o) in [("apagar en 30 min", Apagar(1800)), ("Apaga el PC dentro de una hora", Apagar(3600)), ("apagar", Apagar(0)), ("apagar a las 23:30", Apagar(2400)), ("apagar a las 22:00", Apagar(1390 * 60)), ("reiniciar ahora", Reiniciar(0)), ("cancelar", Cancelar),
-            ("temporizador 10", Tempo(600)), ("temporizador de 1h30", Tempo(5400)), ("timer 90s", Tempo(90)), ("modo ahorro", Energia(0)), ("Quitar modo ahorro", Energia(1)), ("modo jugar", Modo(0)), ("Modo Directo", Modo(1)), ("quitar modo", SinModo),
+            ("temporizador 10", Tempo(600)), ("temporizador de 1h30", Tempo(5400)), ("timer 90s", Tempo(90)), ("modo ahorro", Energia(0)), ("Quitar modo ahorro", Energia(1)), ("modo jugar", Modo(0)), ("Modo Directo", Modo(1)), ("quitar modo", SinModo), ("Actualizar", Actualizar),
             ("volumen 30", Volumen(30)), ("vol 100%", Volumen(100)), ("silencio", Silencio(true)), ("tarea Comprar pan", Tarea("Comprar pan".into())), ("recuérdame llamar a Ana mañana a las 10", Evento("llamar a Ana mañana a las 10".into()))] { assert_eq!(p(s), Some(o), "{s}") }
         // Lo que se parece a una orden pero no lo es
         for s in ["apagar luces", "apagar en el salón", "temporizador", "volumen", "volumen 300", "modo avión", "tarea", "apagón", "recuérdame quién soy", "reiniciar router", "tareas", "vol"] { assert_eq!(p(s), None, "{s}") }

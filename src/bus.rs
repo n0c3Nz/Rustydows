@@ -26,6 +26,8 @@ pub enum Msg {
     MidOut,
     /// GoXLR: orden a la que responde, estado, y si la última orden salió bien.
     Gx(u32, Option<crate::goxlr::Gx>, Option<bool>),
+    /// Versión nueva: lo que hay (y si se ha pedido), cuánto lleva la descarga y dónde ha quedado el instalador.
+    Rel(Result<Option<crate::actualiza::Rel>, String>, bool), Down(f32), Got(Result<std::path::PathBuf, String>),
 }
 static TX: OnceLock<Mutex<Sender<Msg>>> = OnceLock::new();
 static MAIN: AtomicIsize = AtomicIsize::new(0);
