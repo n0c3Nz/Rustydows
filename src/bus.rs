@@ -1,0 +1,41 @@
+//! Mensajes de los hilos de trabajo hacia la interfaz.
+use crate::state::*;
+use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Mutex, OnceLock};
+use windows::Win32::Foundation::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+pub const WM_BUS: u32 = WM_APP + 1;
+pub type Px = (u32, u32, Vec<u8>);
+pub enum Msg {
+    Media(Option<Media>), Art(Option<Px>), Sys(Sys), Notifs(Vec<Notif>), Vol(f32, bool, bool), Icon(String, Option<Px>), Apps(Vec<Entry>), Files(Vec<Entry>),
+    Tray(crate::tray::Op), WinKey, Hot(char), Busy(Option<String>), Laid(Vec<(String, usize)>),
+    /// Portapapeles: lo guardado, algo recién copiado, y algo del historial ya puesto (bien o mal, y si hay que pegarlo).
+    Clips(Vec<crate::porta::Clip>), Clip(Box<crate::porta::Clip>), ClipOut(bool, bool),
+    Windows, Foreground(isize),
+    /// Una ventana empieza o termina de moverse; atajos de plantilla y de dirección.
+    Move(isize, bool), Snap(u8), Dir(crate::zones::Dir), Grow(bool),
+    /// Efectos: imagen nueva de la ventana activa, ventana que aparece, que se minimiza o vuelve, y que desaparece.
+    Shot, Cam(u32, Option<crate::fx::Cam>), Shown(isize), Iconic(isize, bool), Gone(isize),
+    /// Fondos: una escena compilada, y el usuario ha puesto una imagen suya.
+    Shader(usize, Vec<u8>), OwnImage,
+    /// Buscador: archivos para una petición, y el índice ha crecido.
+    Found(u32, Vec<Entry>), Indexed,
+    /// La ventana del centro ha dejado de tener el teclado.
+    MidOut,
+    /// GoXLR: orden a la que responde, estado, y si la última orden salió bien.
+    Gx(u32, Option<crate::goxlr::Gx>, Option<bool>),
+}
+static TX: OnceLock<Mutex<Sender<Msg>>> = OnceLock::new();
+static MAIN: AtomicIsize = AtomicIsize::new(0);
+pub fn init(hwnd: HWND) -> Receiver<Msg> { let (t, r) = channel(); let _ = TX.set(Mutex::new(t)); MAIN.store(hwnd.0 as isize, Ordering::SeqCst); r }
+pub fn post(m: Msg) {
+    if let Some(t) = TX.get() { if let Ok(t) = t.lock() { let _ = t.send(m); } }
+    unsafe { let _ = PostMessageW(Some(HWND(MAIN.load(Ordering::SeqCst) as _)), WM_BUS, WPARAM(0), LPARAM(0)); }
+}
+/// Hilo con COM iniciado.
+pub fn com_thread(name: &str, sta: bool, f: impl FnOnce() + Send + 'static) {
+    use windows::Win32::System::Com::*;
+    let _ = std::thread::Builder::new().name(name.into()).spawn(move || unsafe { let _ = CoInitializeEx(None, if sta { COINIT_APARTMENTTHREADED } else { COINIT_MULTITHREADED }); f() });
+}

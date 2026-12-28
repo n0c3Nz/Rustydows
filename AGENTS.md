@@ -1,0 +1,100 @@
+# Rustydows: guía para agentes de IA
+
+Rustydows es una barra de tareas para Windows 11 escrita en Rust. Sustituye a la de Windows mientras está abierta. Este archivo explica cómo instalarla para una persona y cómo trabajar en el código.
+
+*English: this file tells an AI agent how to install Rustydows on Windows 11 (x64) and how to work on the code. The app's interface is in Spanish.*
+
+## Instalarla para alguien
+
+### Antes de empezar
+
+- Comprueba que es Windows 11 x64: `[Environment]::OSVersion.Version.Build` debe ser 22000 o más, y `$env:PROCESSOR_ARCHITECTURE` debe ser `AMD64`.
+- Pide permiso a la persona para descargar y ejecutar el instalador. Cuéntale que ocultará la barra de Windows mientras esté abierta y que el programa no está firmado.
+- Pregúntale si quiere que se abra al iniciar Windows.
+- No desactives SmartScreen, el antivirus ni ninguna otra protección. Si bloquean el archivo, párate y cuéntaselo.
+- No hacen falta permisos de administrador. No los pidas.
+
+### Descargar y comprobar
+
+```powershell
+$d = Join-Path $env:USERPROFILE 'Downloads'
+$u = 'https://github.com/n0c3Nz/Rustydows/releases/latest/download'
+Invoke-WebRequest "$u/Rustydows-Setup.exe" -OutFile "$d\Rustydows-Setup.exe" -UseBasicParsing
+Invoke-WebRequest "$u/SHA256SUMS.txt" -OutFile "$d\SHA256SUMS.txt" -UseBasicParsing
+$real = (Get-FileHash "$d\Rustydows-Setup.exe" -Algorithm SHA256).Hash
+$bien = ((Get-Content "$d\SHA256SUMS.txt") -match 'Rustydows-Setup\.exe$') -split '\s+' | Select-Object -First 1
+if ($real -ne $bien) { throw 'La suma no coincide: no lo ejecutes' }
+```
+
+### Instalar
+
+```powershell
+# Añade '--sin-inicio' si no quiere que se abra al iniciar Windows
+$p = Start-Process "$d\Rustydows-Setup.exe" -ArgumentList '--instalar', '--silencio' -PassThru
+$null = $p.Handle
+$p.WaitForExit()
+$p.ExitCode   # 0: bien. 1: mira %USERPROFILE%\Rustydows\errores.txt
+```
+
+No uses `Start-Process -Wait`: puede quedarse esperando a que se cierre la barra. Si la persona prefiere verlo, abre el instalador sin argumentos y que pulse «Instalar».
+
+### Comprobar que ha ido bien
+
+```powershell
+Test-Path "$env:LOCALAPPDATA\Programs\Rustydows\rustydows.exe"
+Get-Process rustydows   # lo normal son 2 procesos, o 3 con un fondo animado
+```
+
+Si tu terminal corre dentro de una app de la Tienda, puede que no vea esa carpeta o ese registro aunque estén bien. En ese caso basta con el código de salida 0 y el proceso abierto.
+
+Al terminar, dile que pulse **Windows + H** para ver los atajos y dónde está el [manual](docs/Rustydows-Manual.pdf).
+
+### Órdenes
+
+| Orden | Qué hace |
+|---|---|
+| `Rustydows-Setup.exe` | Abre la ventana de instalar o actualizar |
+| `--instalar --silencio` | Instala o actualiza sin ventana y abre la barra |
+| `--sin-inicio` | Al instalar: que no se abra al iniciar Windows |
+| `--sin-abrir` | Al instalar: que no abra la barra al terminar |
+| `rustydows.exe --desinstalar --silencio` | La quita. Conserva los ajustes |
+| `rustydows.exe --cerrar` | La cierra y vuelve la barra de Windows |
+| `rustydows.exe --restaurar` | Devuelve la barra de Windows si se quedó oculta |
+| `rustydows.exe --junto` | La abre sin ocultar la barra de Windows |
+
+Al actualizar se respeta si se abría o no al iniciar Windows.
+
+### Dónde deja cosas
+
+| Qué | Dónde |
+|---|---|
+| Programa | `%LOCALAPPDATA%\Programs\Rustydows` |
+| Ajustes, notas y tareas | `%USERPROFILE%\Rustydows` |
+| Menú Inicio | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Rustydows.lnk` |
+| Abrir al iniciar | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, valor `Rustydows` |
+| Aplicaciones instaladas | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Rustydows` |
+
+La carpeta de ajustes es de la persona: no la borres sin preguntar.
+
+## Trabajar en el código
+
+- Rust estable con MSVC. `cargo test` pasa las pruebas, `cargo run -- --junto` la abre al lado de la de Windows, `.\empaqueta.ps1` prepara la release en `dist`.
+- Para probar sin tocar los ajustes de nadie, cambia `USERPROFILE` a una carpeta vacía antes de abrirla.
+- `cargo run -- --shot carpeta` dibuja todos los paneles con datos inventados, sin abrir ventanas. Úsalo para revisar cambios de aspecto.
+- No la abras sin `--junto` ni ejecutes el instalador en el PC de alguien sin avisar: le cambia la barra.
+
+| Archivo | Qué hay |
+|---|---|
+| `src/main.rs` | Arranque, órdenes y procesos de ventana |
+| `src/app.rs` | La aplicación: ratón, teclado, acciones |
+| `src/ui.rs`, `src/panels.rs`, `src/centro.rs`, `src/menu.rs` | Dibujo de la barra, los paneles, el buscador y los menús |
+| `src/gfx.rs` | Direct2D, DirectWrite y DirectComposition |
+| `src/state.rs` | Ajustes y estado |
+| `src/shell.rs`, `src/taskbar.rs`, `src/tray.rs`, `src/hook.rs` | Ventanas, barra de Windows, iconos en segundo plano y teclas |
+| `src/zones.rs`, `src/modos.rs`, `src/frases.rs`, `src/busca.rs`, `src/ordenes.rs` | Plantillas, modos, fechas en español, archivos y órdenes |
+| `src/walls.rs`, `src/fondos.hlsl` | Fondos animados, en un proceso aparte |
+| `src/instala.rs` | Instalar y desinstalar |
+
+Costumbres del proyecto: textos y comentarios en español, sin dependencias nuevas si `windows` ya lo resuelve, y nada de trabajo continuo en reposo: la barra solo dibuja cuando algo cambia.
+
+El manual sale de `docs/manual.html`, impreso a PDF con Edge o Chrome (los márgenes y el tamaño ya van dentro).
