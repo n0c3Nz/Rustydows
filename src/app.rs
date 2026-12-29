@@ -1,4 +1,5 @@
 //! Une todo: una ventana por monitor, entrada, acciones y mensajes de los hilos.
+use crate::{alterna, panels};
 use crate::audio::Audio;
 use crate::bus::*;
 use crate::gfx::*;
@@ -21,7 +22,7 @@ use crate::prof::span;
 use crate::centro::{Center, Face};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 use crate::zones::{self, Dir, I4};
-use crate::{actualiza, hook, uso, media, notif, shell, sysinfo, taskbar, tray};
+use crate::{actualiza, discord, habla, ia, oreja, hook, llamada, voz, uso, media, notif, shell, sysinfo, taskbar, tray};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -42,13 +43,23 @@ pub const T_DRAG: usize = 5;
 pub const T_EDGE: usize = 6;
 const T_HOLD: usize = 7;
 const T_OUT: usize = 8;
+const T_VOZ: usize = 9;
+const T_FULL: usize = 10;
+const T_ALT: usize = 11;
 /// Lo que tarda la barra en irse sobre un juego.
 const LEAVE: f64 = 0.15;
 
 /// Salida de una barra sobre un juego: a la vista, yéndose (la mueve el compositor; aquí no se dibuja) o ya fuera.
 #[derive(Clone, Copy, PartialEq)]
 enum Out { No, Going, Gone }
-pub struct BarWin { pub hwnd: HWND, surf: Surface, pub bar: Bar, pub k: f32, pub mon: RECT, pub hmon: HMONITOR, pub need: bool, tick: bool, live: bool, out: Out, rgn: Vec<[i32; 4]>, track: bool, thumbs: HashMap<isize, (isize, RECT, u8)>, glass: Option<Glass> }
+pub struct BarWin { pub hwnd: HWND, surf: Surface, pub bar: Bar, pub k: f32, pub mon: RECT, pub hmon: HMONITOR, pub need: bool, tick: bool, live: bool, out: Out, /** Hay algo a pantalla completa delante. */ cover: bool, /** Llamada con el ratón en el borde, y desde cuándo está ahí o se ha ido. */ edge: bool, edge_t: Option<Instant>, rgn: Vec<[i32; 4]>, track: bool, thumbs: HashMap<isize, (isize, RECT, u8)>, glass: Option<Glass> }
+impl BarWin {
+    /// Cuánto le falta al ratón para llegar al borde de la barra.
+    fn off(&self, p: POINT, top: bool) -> i32 { if top { p.y - self.mon.top } else { self.mon.bottom - 1 - p.y } }
+    /// ¿Está el ratón en la franja de la barra?
+    fn near(&self, p: POINT, top: bool) -> bool { p.x >= self.mon.left && p.x < self.mon.right && (0..((BAR + 2.0 * MARGIN + 12.0) * self.k) as i32).contains(&self.off(p, top)) }
+}
+fn raise(w: HWND) { unsafe { let _ = SetWindowPos(w, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
 /// Ventana ajena que se está arrastrando. `goal`: monitor, plantilla y zona donde caería ahora.
 use crate::overlay::FULL;
 const ALL: zones::F4 = [0.0, 0.0, 1.0, 1.0];
@@ -57,11 +68,19 @@ struct Moving { w: isize, place: shell::Before, from: I4, zoomed: bool, going: b
 struct Melting { old: Look, t0: Option<Instant>, style: u8, by: Vec<Option<(Melt, ID2D1Bitmap1, ID2D1Bitmap1)>> }
 struct Press { b: usize, x: f32, y: f32, hit: Option<(R, A)>, isl: Option<(Isl, f32)>, moved: bool }
 
+/// Lo que se explica antes de encender el modo libre.
+pub const LIBRE_AVISO: &str = "Claude podrá ver la ventana que use y manejarla con el ratón y el teclado, con tus sesiones abiertas. Lo que vea va a Anthropic con tu cuenta. Antes de enviar, comprar, borrar o dar permisos te preguntará, y Escape lo para todo. Vigílalo: una página puede intentar engañarle. ¿Lo enciendo?";
+
+const HUSHED: &str = "callado.json";
 pub struct App {
     pub main: HWND, pub inst: HINSTANCE, g: Gfx, pub st: State, a: Assets, pub bars: Vec<BarWin>, rx: Receiver<Msg>, audio: Option<Audio>,
     media: Sender<media::Cmd>, sys: Sender<sysinfo::Cmd>, notif: Sender<notif::Cmd>, icon: Sender<String>, asked: HashSet<String>,
     ids: HashMap<isize, shell::WinId>, press: Option<Press>, prev_fg: isize, last_frame: Instant, seen: HashSet<u32>, first_notifs: bool,
     dirty_cfg: bool, dirty_note: bool, prev_session: Vec<Placed>, ticks: u32, keep: bool, toast_id: u32, lvl_on: bool, quiet: bool, pub frames: u64,
+    /// Órdenes que esperan a que acabe la anterior, desde cuándo se espera, y lo que se le puede decir a la barra ahora.
+    queue: std::collections::VecDeque<Orden>, wait: Option<Instant>, voc: Option<habla::Voc>, call_fast: bool, /** La barra está escribiendo en Discord: hasta entonces el panel no se cierra al perder el teclado. */ typing: Option<Instant>, hung: bool, /** Discord está callado solo mientras se le habla a la barra. */ hushed: bool,
+    /// Claude: número de la petición, a quién contestar cuando estén las ventanas (y su paso) y los marcos encendidos.
+    ia_n: u32, /** Escucha Claude, no el reconocedor de Windows. */ ear: bool, trust_asked: bool, /** Está en marcha el reloj de la pantalla completa. */ guard: bool, ia_tx: Option<(ia::Reply, usize)>, halos: Vec<crate::overlay::Halo>, dedo: Option<crate::overlay::Dedo>,
     /// Ventanas que ocupan toda la pantalla: dónde están y qué tamaño tenían (en puntos), para devolvérselo al sacarlas.
     grown: HashMap<isize, (I4, [f32; 2])>,
     mv: Option<Moving>, ov: Option<Overlay>, before: shell::Before,
@@ -73,6 +92,8 @@ pub struct App {
     mid: Option<Center>,
     /// El panel del GoXLR está a la vista.
     gx_on: bool,
+    /// Alt + Tab: lo que se ve mientras se mantiene, si ya ha salido, y las ventanas de la última usada a la más antigua.
+    alt: Option<alterna::Alterna>, alt_on: bool, first: bool, recent: Vec<isize>,
     /// Efecto con la música en marcha, su último fotograma y a quién se está escuchando.
     music: bool, beat_at: Instant, heard: Option<String>,
 }
@@ -86,6 +107,7 @@ impl App {
         let g = Gfx::new()?;
         let mut cfg: Cfg = load("ajustes.json").unwrap_or_default();
         for i in [Isl::Apps, Isl::Hub, Isl::Timer, Isl::Status, Isl::Clock] { if !cfg.order.contains(&i) { cfg.order.push(i) } }
+        cfg.order.insert(cfg.call_pos.min(cfg.order.len()), Isl::Call);
         let mut dirty = false;
         if cfg.pins.is_none() { cfg.pins = Some(shell::import_pins()); dirty = true }
         let mut st = State::new(cfg);
@@ -96,6 +118,9 @@ impl App {
         st.autostart = shell::autostart(None);
         hook::WIN_KEY.store(st.cfg.win_key, Relaxed);
         hook::PANELS.store(st.cfg.win_panels, Relaxed);
+        hook::VOICE.store(st.cfg.voice, Relaxed);
+        crate::manos::LIBRE.store(st.cfg.ia && st.cfg.ia_libre, Relaxed);
+        hook::ALTTAB.store(st.cfg.alt < 3, Relaxed);
         let rx = init(main);
         let (mt, mr) = channel(); com_thread("musica", false, move || media::run(mr));
         let (s1, sr) = channel(); com_thread("sistema", false, move || sysinfo::run(sr));
@@ -106,13 +131,17 @@ impl App {
         if let Some(a) = &audio { (st.vol, st.mute) = a.get(); st.out_name = a.name.clone() }
         // La sesión anterior solo cuenta si el PC se reinició entre medias
         let prev = load::<(u64, Vec<Placed>)>("sesion.json").filter(|s| s.0.abs_diff(boot_min()) > 3).map(|s| s.1).unwrap_or_default();
-        let mut app = App { main, inst, g, st, a: Assets::default(), bars: vec![], rx, audio, media: mt, sys: s1, notif: n1, icon: i1, asked: HashSet::new(), ids: HashMap::new(), press: None, prev_fg: 0, last_frame: Instant::now(), seen: HashSet::new(), first_notifs: true, dirty_cfg: dirty, dirty_note: false, prev_session: prev, ticks: 0, keep, toast_id: 0, lvl_on: false, quiet: false, frames: 0, shots: Shots::default(), fxs: vec![], spare: None, trail: None, mute: HashMap::new(), pace: 1, mid: None, gx_on: false, music: false, beat_at: Instant::now(), heard: None, grown: HashMap::new(), melt: None, wall: None, gallery: None, shaders: vec![], compiling: false, mv: None, ov: None, was: None, before: vec![], tray_menu: false };
+        let mut app = App { main, inst, g, st, a: Assets::default(), bars: vec![], rx, audio, media: mt, sys: s1, notif: n1, icon: i1, asked: HashSet::new(), ids: HashMap::new(), press: None, prev_fg: 0, last_frame: Instant::now(), seen: HashSet::new(), first_notifs: true, dirty_cfg: dirty, dirty_note: false, prev_session: prev, ticks: 0, keep, toast_id: 0, lvl_on: false, quiet: false, frames: 0, queue: Default::default(), wait: None, voc: None, call_fast: false, typing: None, hushed: false, hung: false, ia_n: 0, ear: false, trust_asked: false, guard: false, ia_tx: None, halos: vec![], dedo: None, shots: Shots::default(), fxs: vec![], spare: None, trail: None, mute: HashMap::new(), pace: 1, mid: None, gx_on: false, music: false, beat_at: Instant::now(), heard: None, alt: None, alt_on: false, first: false, recent: vec![], grown: HashMap::new(), melt: None, wall: None, gallery: None, shaders: vec![], compiling: false, mv: None, ov: None, was: None, before: vec![], tray_menu: false };
         // Solo en compilaciones de desarrollo: un icono de bandeja de prueba, "hwnd,uid,mensaje"
         #[cfg(debug_assertions)]
         if let Ok(v) = std::env::var("RUSTY_BANDEJA") { let n: Vec<isize> = v.split(',').filter_map(|x| x.parse().ok()).collect(); if let [h, u, c] = n[..] { app.st.tray.push(TrayIcon { hwnd: h, uid: u as u32, cb: c as u32, tip: "Prueba".into(), icon: "campana".into(), ..Default::default() }) } }
         goxlr::send(goxlr::Cmd::Peek);
         // La copia de pruebas no toca el historial
         if !keep || (cfg!(debug_assertions) && std::env::var("RUSTY_PORTA").is_ok()) { porta::start(); unsafe { let _ = windows::Win32::System::DataExchange::AddClipboardFormatListener(main); } }
+        // La copia de pruebas no mira las llamadas, salvo que se le diga cuál
+        if !keep || (cfg!(debug_assertions) && std::env::var("RUSTY_LLAMADA").is_ok()) { llamada::start() }
+        if !keep || (cfg!(debug_assertions) && std::env::var("RUSTY_DISCORD").is_ok()) { discord::start() }
+        app.ear_sync();
         app.refresh_windows();
         app.make_bars();
         app.snap();
@@ -156,7 +185,7 @@ impl App {
             let Ok(surf) = Surface::new(&self.g, hwnd, w as u32, hh as u32, dx as f32) else { let _ = DestroyWindow(hwnd); continue };
             if self.books() { taskbar::reserve(hwnd, r, ((BAR + 2.0 * MARGIN) * k) as i32, self.st.cfg.top, true) }
             if main { let y = if self.st.cfg.top { r.top } else { r.bottom - (50.0 * k) as i32 }; tray::POS.store((((r.left + mw / 2) as u16 as u32) | ((y as u16 as u32) << 16)) as u32, Relaxed) }
-            self.bars.push(BarWin { hwnd, surf, bar: Bar::new(w as f32 / k, hh as f32 / k), k, mon: r, hmon: m, need: true, tick: false, live: false, out: Out::No, rgn: vec![], track: false, thumbs: HashMap::new(), glass: None });
+            self.bars.push(BarWin { hwnd, surf, bar: Bar::new(w as f32 / k, hh as f32 / k), k, mon: r, hmon: m, need: true, tick: false, live: false, out: Out::No, cover: false, edge: false, edge_t: None, rgn: vec![], track: false, thumbs: HashMap::new(), glass: None });
             if main { let n = self.bars.len(); self.bars.swap(0, n - 1) }
         }
         self.skin();
@@ -171,12 +200,13 @@ impl App {
     /// ¿Reserva sitio en el escritorio? La copia de pruebas, solo si se le pide.
     fn books(&self) -> bool { !self.keep || (cfg!(debug_assertions) && std::env::var("RUSTY_RESERVA").is_ok()) }
     pub fn dirty(&mut self) { for b in &mut self.bars { b.need = true } if let Some(c) = &mut self.mid { c.need = true } }
-    pub fn animating(&self) -> bool { self.bars.iter().any(|b| b.out != Out::Going && (b.need || b.tick)) || self.mid.as_ref().is_some_and(|c| c.need) || self.ov.as_ref().is_some_and(|o| o.need) || self.melt.is_some() || !self.fxs.is_empty() || self.trail.as_ref().is_some_and(|t| t.busy()) }
+    pub fn animating(&self) -> bool { self.bars.iter().any(|b| b.out != Out::Going && (b.need || b.tick)) || self.mid.as_ref().is_some_and(|c| c.need) || (self.alt_on && self.alt.as_ref().is_some_and(|c| c.need)) || self.ov.as_ref().is_some_and(|o| o.need) || !self.halos.is_empty() || self.dedo.as_ref().is_some_and(|d| d.busy()) || self.melt.is_some() || !self.fxs.is_empty() || self.trail.as_ref().is_some_and(|t| t.busy()) }
 
     /// Aviso por el que hay que esperar si la gráfica sigue con la imagen anterior; con tope, por si nunca contesta.
     /// En plena animación no: ahí conviene dejar ya encargada la imagen siguiente, que si no salen la mitad.
-    pub fn held(&self) -> Option<HANDLE> { (!self.g.gate.free() && !self.bars.iter().any(|b| b.live) && self.fxs.is_empty() && self.melt.is_none() && self.last_frame.elapsed().as_millis() < 400).then(|| self.g.gate.bell()) }
+    pub fn held(&self) -> Option<HANDLE> { (!self.g.gate.free() && (self.g.gate.late() || (!self.bars.iter().any(|b| b.live) && self.fxs.is_empty() && self.melt.is_none() && self.last_frame.elapsed().as_millis() < 400))).then(|| self.g.gate.bell()) }
     pub fn render(&mut self) {
+        self.hubs();
         let dt = self.last_frame.elapsed().as_secs_f32().min(0.034);
         self.last_frame = Instant::now();
         let mut lost = false;
@@ -185,7 +215,9 @@ impl App {
         let mp = self.melt.as_mut().map(|m| m.t0.get_or_insert_with(Instant::now).elapsed().as_secs_f32() / Melt::secs(m.style));
         if mp.is_some_and(|p| p >= 1.0) { self.melt = None; self.skin() }
         if let (Some(g), Some((b, _))) = (&mut self.gallery, self.bars.iter().enumerate().find_map(|(k, b)| b.bar.panel.map(|p| (k, p)))) { if self.bars[b].need { self.a.walls = g.draw(&self.st.cfg.wall) } }
-        for (n, b) in self.bars.iter_mut().enumerate().filter(|b| b.1.out != Out::Going && (b.1.need || b.1.tick || self.melt.is_some())) {
+        // Si lo que va encima se quedó sin sitio, esta vez pasa delante de las barras
+        let first = std::mem::take(&mut self.first);
+        for (n, b) in self.bars.iter_mut().enumerate().filter(|b| !first && b.1.out != Out::Going && (b.1.need || b.1.tick || self.melt.is_some())) {
             b.tick = false;
             // Solo se mueve el fondo de las islas: basta con su plano
             if !b.need && self.melt.is_none() {
@@ -220,9 +252,10 @@ impl App {
             if let (Some(p), true) = (&b.surf.back, b.bar.split) { self.g.begin(&p.1, dpi); b.bar.draw_back(&self.g, &self.st.cfg); lost |= self.g.end().is_err() || p.0.show(0).is_err() }
             let _p = span("presentar");
             lost |= b.surf.swap.show(pace).is_err();
+            b.need |= b.surf.swap.missed() || b.surf.back.as_ref().is_some_and(|p| p.0.missed());
             if self.melt.is_some() { let _ = b.surf.set_back(&self.g, false); }
             // De vuelta tras un juego: se enseña cuando lo de antes ya no está en pantalla
-            if b.out == Out::Gone && (b.bar.hide.to == 0.0 || b.bar.panel.is_some()) { if snap { b.need = true } else { let _ = b.surf.come_back(); b.out = Out::No } }
+            if b.out == Out::Gone && b.bar.up() { if snap { b.need = true } else { let _ = b.surf.come_back(); b.out = Out::No } }
             pace = 1;
             self.frames += 1;
             #[cfg(debug_assertions)]
@@ -236,8 +269,12 @@ impl App {
             if let Some(l) = &mut b.glass { if l.set(&b.bar.panes, b.k).is_err() { b.glass = None } }
             sync_thumbs(b);
         }
+        if !self.halos.is_empty() { let (g, c) = (&self.g, ACCENTS[self.st.cfg.accent as usize % 8]); self.halos.retain_mut(|h| match h.draw(g, c) { None => false, Some(ok) => { lost |= !ok; true } }) }
+        if self.dedo.as_ref().is_some_and(|d| d.busy()) { let (g, c) = (&self.g, ACCENTS[self.st.cfg.accent as usize % 8]); match self.dedo.as_mut().and_then(|d| d.draw(g, c)) { None => self.dedo = None, Some(ok) => lost |= !ok } }
         if let Some(o) = self.ov.as_mut().filter(|o| o.need) { lost |= !o.draw(&self.g, ACCENTS[self.st.cfg.accent as usize % 8]) }
         if let Some(c) = self.mid.as_mut().filter(|c| c.need) { { let t = Instant::now(); lost |= !c.render(&self.g, &self.st, &self.a); if cfg!(debug_assertions) && std::env::var("RUSTY_RITMO").is_ok() { eprintln!("centro {} us", t.elapsed().as_micros()) } } }
+        if let Some(c) = self.alt.as_mut().filter(|c| self.alt_on && c.need) { match c.render(&self.g, &self.st, &self.a) { None => { self.alt = None; self.alt_on = false } Some(ok) => lost |= !ok } }
+        self.first = !first && (self.mid.as_ref().is_some_and(|c| c.missed()) || self.alt.as_ref().is_some_and(|c| self.alt_on && c.missed()) || self.ov.as_ref().is_some_and(|c| c.missed()));
         #[cfg(debug_assertions)]
         self.map();
         let acc = self.fxcol();
@@ -245,8 +282,8 @@ impl App {
         while n < self.fxs.len() { let (on, ok) = self.fxs[n].draw(&self.g, acc); lost |= !ok; if on { n += 1 } else { self.spare = self.fxs.remove(n).layer() } }
         if let Some(t) = &mut self.trail { if t.busy() { let (on, ok) = t.draw(&self.g, acc); lost |= !ok; if !on { self.trail = None } } }
         let want: Vec<String> = self.a.want.borrow_mut().drain(..).collect();
-        for k in want { if self.asked.insert(k.clone()) { let _ = self.icon.send(k); } }
-        if lost { self.mid = None; self.gallery = None; self.a.walls.clear(); self.ov = None; self.melt = None; self.fxs.clear(); self.spare = None; self.trail = None; self.shots = Shots::default(); for b in &mut self.bars { b.glass = None } if let Ok(g) = Gfx::new() { self.g = g; self.a = Assets::default(); self.asked.clear(); self.make_bars() } }
+        for k in want { if self.asked.insert(k.clone()) { if k.starts_with(discord::PIC) { discord::pic(k) } else { let _ = self.icon.send(k); } } }
+        if lost { self.alt = None; self.alt_on = false; self.mid = None; self.gallery = None; self.a.walls.clear(); self.ov = None; self.halos.clear(); self.dedo = None; self.melt = None; self.fxs.clear(); self.spare = None; self.trail = None; self.shots = Shots::default(); for b in &mut self.bars { b.glass = None } if let Ok(g) = Gfx::new() { self.g = g; self.a = Assets::default(); self.asked.clear(); self.make_bars() } }
     }
 
     // ── Estado que viene de fuera ──
@@ -281,7 +318,16 @@ impl App {
                 Msg::Tray(o) => self.tray_op(o),
                 Msg::WinKey => { if self.panel_is(&[P::Launcher]) { self.close_panel(true) } else { let b = self.cursor_bar(); self.open_panel_on(b, P::Launcher) } }
                 Msg::Hot(c) => self.hot(c),
-                Msg::Busy(b) => { self.st.busy = b; self.dirty() }
+                Msg::Busy(b) => { if b.is_none() { self.wait = None } self.st.busy = b; self.dirty(); self.next(); self.ia_done() }
+                Msg::Ready(ws, how, here, lost) => self.ready(ws, how, here, lost),
+                Msg::Talk(on) => self.talk(on),
+                Msg::Voz(e) => self.voz(e),
+                Msg::Ia(e) => self.ia(e),
+                Msg::Spoti(r) => match r { Ok(t) => self.toast(ToastKind::Info, "o_nota", "Spotify", &t, "", 4), Err(e) => self.toast(ToastKind::Info, "o_nota", "Spotify", "No he podido ponerlo", &e, 7) },
+                Msg::IaStop => if self.st.ia.as_ref().is_some_and(|c| c.end.is_none()) { self.ia_stop() },
+                Msg::Eco(e) => self.eco(e),
+                Msg::Discord(e) => self.discord(e),
+                Msg::Typed(ok) => self.typed(ok),
                 Msg::Windows => unsafe { SetTimer(Some(self.main), T_WIN, 60, None); },
                 Msg::Foreground(w) => self.foreground(w),
                 Msg::Rel(r, asked) => {
@@ -314,6 +360,9 @@ impl App {
                 Msg::Laid(v) => self.lay_named(v),
                 Msg::MidOut => if self.mid_focus() && self.mid.as_ref().is_some_and(|c| c.hwnd != unsafe { GetForegroundWindow() }) { self.mid_close(false) },
                 Msg::Move(w, start) => if start { self.move_start(w) } else { self.move_end() },
+                Msg::Tab(2) => self.alt_end(false),
+                Msg::Tab(0) => self.alt_end(true),
+                Msg::Tab(d) => self.alt_step(d as i32),
                 Msg::Snap(0) => self.undo(),
                 Msg::Snap(n) => { let k = n as usize - 1; let v = if self.st.cfg.zone_all { shell::monitors().into_iter().map(|m| (m, k)).collect() } else { vec![(self.here(), k)] }; self.layouts(v) }
                 Msg::Dir(d) => self.nudge(d),
@@ -346,10 +395,12 @@ impl App {
         if std::env::var("RUSTY_MAPA").is_ok() && !shell::title(w).starts_with("Prueba") { return }
         // El menú de un icono de la bandeja también toma el foco: el panel se queda detrás, abierto
         if self.tray_menu && w != 0 && self.panel_is(&[P::Tray]) && !shell::is_task(shell::h(w)) && !matches!(shell::class(w).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") { return }
+        if shell::is_task(shell::h(w)) { self.recent.retain(|x| *x != w); self.recent.insert(0, w); self.recent.truncate(64) }
         self.st.active = w;
         self.watch(w);
         // Un clic fuera cierra el panel
-        if self.open_panel().is_some() && w != 0 { self.close_panel(false) }
+        // Salvo que sea la barra quien ha ido a Discord a escribir un mensaje
+        if self.open_panel().is_some() && w != 0 && self.typing.is_none_or(|t| Instant::now() > t) { self.close_panel(false) }
         self.check_full();
         self.dirty();
     }
@@ -364,11 +415,40 @@ impl App {
         let (ok, r) = if std::env::var("RUSTY_JUEGO").is_ok_and(|p| std::path::Path::new(&p).exists()) { (true, RECT { left: -99999, top: -99999, right: 99999, bottom: 99999 }) } else { (ok, r) };
         for b in &mut self.bars {
             let m = b.mon;
+            b.cover = ok && r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom;
+            if !b.cover { b.edge = false; b.edge_t = None }
             // Con un panel abierto no se aparta: al cerrarlo se vuelve a mirar
-            let full = ok && b.bar.panel.is_none() && r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom;
-            let to = if full { 70.0 } else { 0.0 };
-            if b.bar.hide.to != to { b.bar.hide.to = to; b.need = true; if !full { let _ = SetWindowPos(b.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
+            let to = if b.cover && b.bar.panel.is_none() && !b.edge { 70.0 } else { 0.0 };
+            if b.bar.hide.to != to { b.bar.hide.to = to; b.need = true; if to == 0.0 { raise(b.hwnd) } }
         }
+        // Mientras algo ocupe la pantalla se mira más a menudo: salir de ella no siempre avisa
+        let on = self.bars.iter().any(|b| b.cover);
+        if on != std::mem::replace(&mut self.guard, on) { if on { SetTimer(Some(self.main), T_FULL, 100, None); } else { let _ = KillTimer(Some(self.main), T_FULL); } }
+        self.hubs()
+    } }
+    /// Con algo a pantalla completa, la isla del centro sale sola cuando tiene algo que decir.
+    fn hubs(&mut self) { for b in &mut self.bars {
+        let to = if b.bar.hide.to == 0.0 || b.bar.says(&self.st) { 0.0 } else { 70.0 };
+        if b.bar.only.to != to { b.bar.only.to = to; b.need = true; if to == 0.0 { raise(b.hwnd) } }
+    } }
+    /// Diez veces por segundo y solo con algo a pantalla completa: el ratón quieto en el borde llama a la barra.
+    fn covered(&mut self) { unsafe {
+        let p = shell::cursor();
+        let free = shell::cursor_free();
+        let held = GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0;
+        let (top, press) = (self.st.cfg.top, self.press.is_some());
+        #[cfg(debug_assertions)]
+        let front = if std::env::var("RUSTY_JUEGO").is_ok() { FindWindowW(None, w!("Prueba Juego")).unwrap_or_default() } else { GetForegroundWindow() };
+        #[cfg(not(debug_assertions))]
+        let front = GetForegroundWindow();
+        for b in self.bars.iter_mut().filter(|b| b.cover) {
+            let was = b.edge;
+            let go = if was { !b.near(p, top) && !press && WindowFromPoint(p) != b.hwnd } else { free && !held && b.near(p, top) && b.off(p, top) <= 1 };
+            if !go { b.edge_t = None } else if b.edge_t.get_or_insert_with(Instant::now).elapsed().as_millis() >= if was { 400 } else { 180 } { b.edge = !was; b.edge_t = None }
+            // Hay juegos que se ponen delante de todo una y otra vez
+            if b.bar.up() && shell::above(front, b.hwnd) { raise(b.hwnd) }
+        }
+        self.check_full()
     } }
 
     fn notifs(&mut self, v: Vec<Notif>) {
@@ -383,6 +463,8 @@ impl App {
         } }
         self.dirty();
     }
+    /// Ha vuelto sola después de un fallo: se dice, para que no parezca que ha pasado algo raro.
+    pub fn back(&mut self) { self.toast(ToastKind::Info, "campana", "Rustydows", "He vuelto a abrirme", "Me había quedado parado. Tus ajustes siguen igual.", 8) }
     fn toast(&mut self, kind: ToastKind, icon: &str, app: &str, title: &str, body: &str, secs: u64) { self.st.toast = Some(Toast { kind, icon: icon.into(), app: app.into(), title: title.into(), body: body.into(), copied: false, until: Instant::now() + Duration::from_secs(secs) }); self.dirty() }
     fn osd(&mut self, icon: Option<String>, value: f32, muted: bool, bright: bool) { self.st.osd = Osd { icon, value, muted, bright, until: Some(Instant::now() + Duration::from_millis(1500)) }; self.dirty() }
 
@@ -446,6 +528,9 @@ impl App {
         let _p = span(match id { T_WIN => "ventanas", T_LEVEL => "nivel", T_EDGE => "reposo", T_TICK => "segundo", _ => "otros" });
         match id {
             T_WIN => { let _ = KillTimer(Some(self.main), T_WIN); self.refresh_windows(); self.check_full() }
+            T_FULL => self.covered(),
+            T_ALT => { let _ = KillTimer(Some(self.main), T_ALT); self.alt_show() }
+            T_VOZ => { let _ = KillTimer(Some(self.main), T_VOZ); if self.st.voz.as_ref().and_then(|v| v.end).is_some_and(|e| Instant::now() >= e.1) { self.st.voz = None; self.dirty() } }
             T_OUT => { let _ = KillTimer(Some(self.main), T_OUT); for b in self.bars.iter_mut().filter(|b| b.out == Out::Going) { b.out = Out::Gone; b.bar.snap = true; b.need = true } }
             T_HOLD => { let _ = KillTimer(Some(self.main), T_HOLD); self.lift() }
             T_DRAG => { self.trail_tick(); self.drag_tick() }
@@ -489,7 +574,26 @@ impl App {
         if let Some(a) = &mut self.audio { a.follow(|p| !exe.is_empty() && shell::pid_exe(p).to_lowercase() == exe) }
     }
     fn tick(&mut self) {
+        // Pruebas: se queda parada de verdad, una vez, cuando aparece ese archivo
+        #[cfg(debug_assertions)]
+        if let Some(f) = std::env::var("RUSTY_PARON").ok().filter(|f| std::path::Path::new(f).exists()) { let _ = std::fs::remove_file(f); let _p = span("parón de prueba"); loop { std::thread::park() } }
+        // Pruebas: un aviso de mentira cuando aparece ese archivo
+        #[cfg(debug_assertions)]
+        if let Some(f) = std::env::var("RUSTY_AVISO").ok().filter(|f| std::path::Path::new(f).exists()) { let _ = std::fs::remove_file(f); self.toast(ToastKind::Notif, "campana", "Prueba", "Maya", "¿Seguimos quedando a las 12:30?", 3) }
+        // Pruebas: habla sola con los archivos de sonido de la lista, y solo conoce las apps que se le digan
+        #[cfg(debug_assertions)]
+        #[cfg(debug_assertions)]
+        if let Ok(v) = std::env::var("RUSTY_PIDE") { if self.st.ia.as_ref().is_none_or(|c| c.end.is_some()) && self.ticks > 6 { let k = self.ia_n as usize; if let Some(t) = v.split(';').nth(k) { let t = t.to_string();
+            // «q:» lo escribe en el buscador del centro y pulsa Intro
+            if let Some(q) = t.strip_prefix("q:") { self.mid_open(Face::Find); self.st.search.set(q); self.st.find(false); eprintln!("filas: {:?}", self.st.results.iter().take(3).map(|e| (e.kind, e.name.clone())).collect::<Vec<_>>()); self.mid_go(0, 0); return }
+            if k == 0 && self.st.ia.is_none() { ia::send(ia::Cmd::Warm(self.st.cfg.ia_modelo.clone())) } self.ia_ask(&t, &[t.clone()]) } } }
+        if std::env::var("RUSTY_VOZ").is_ok_and(|v| self.st.voz.is_none() && self.wait.is_none() && self.queue.is_empty() && self.st.ia.as_ref().is_none_or(|c| c.end.is_some() || c.q.is_some()) && self.ticks % 4 == 3 && { static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0); N.fetch_add(1, Relaxed) < v.split(';').count() }) { self.talk(true) }
         self.ticks = self.ticks.wrapping_add(1);
+        if let Some(c) = &mut self.alt { c.prune(); let none = c.items.is_empty();
+            // Si Windows se ha quedado con la tecla (al bloquear la pantalla, por ejemplo), no se queda puesto
+            if none || (std::env::var("RUSTY_LATERAL").is_err() && hook::SWITCH.load(Relaxed) && unsafe { GetAsyncKeyState(VK_MENU.0 as i32) } >= 0) { hook::SWITCH.store(false, Relaxed); self.alt_end(false) } }
+        #[cfg(debug_assertions)]
+        if let Some(f) = std::env::var("RUSTY_TAB").ok() { if let Ok(t) = std::fs::read_to_string(&f) { let _ = std::fs::remove_file(f); for x in t.split_whitespace() { if let Some(e) = x.strip_prefix('e').and_then(|e| e.parse().ok()) { self.act(0, A::AltTab(e), false) } else if x == "p" { self.open_panel_on(0, P::Look) } else if let Ok(d) = x.parse() { post(Msg::Tab(d)) } } } }
         if self.lvl_on && self.ticks % 4 == 0 { self.follow() }
         self.beat_sync();
         let n = now();
@@ -497,6 +601,7 @@ impl App {
         if n.date != self.st.now.date && self.st.cal_day == self.st.now.date { self.st.cal_day = n.date; self.st.cal_month = Date { d: 1, ..n.date } }
         self.st.now = n;
         if !self.keep { taskbar::hide(false); if self.ticks % 5 == 0 { tray::raise(); self.rebook(); if self.st.cfg.wall.on != 0 { self.wall_sync() } if self.st.cfg.only_ours && taskbar::snap_on() { self.snap() } } }
+        if self.g.gate.retry() { ch = true; if let Some(c) = &mut self.alt { c.need = true } if let Some(o) = &mut self.ov { o.need = true } }
         let act = self.st.active; self.shots.place(act);
         if self.ticks % 30 == 0 { self.mute.retain(|_, t| t.elapsed().as_secs() < 3) }
         if self.ticks % 3 == 0 { if let Some(a) = &mut self.audio { if a.refresh() { (self.st.vol, self.st.mute) = a.get(); self.st.out_name = a.name.clone(); ch = true } } let k = self.st.tray.len(); self.st.tray.retain(|t| { let ok = unsafe { IsWindow(Some(shell::h(t.hwnd))).as_bool() }; if !ok { tray::forget(t) } ok }); ch |= k != self.st.tray.len(); ch |= self.upd_tick() }
@@ -513,7 +618,13 @@ impl App {
         if let Some(e) = due { e.ring(n.date); let (t, h) = (e.title.clone(), hhmm(e.time.unwrap())); self.dirty_cfg = true; unsafe { let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK); } self.toast(ToastKind::Info, "campana", "Recordatorio", &t, &format!("Hoy a las {h}"), 60) }
         if self.st.toast.as_ref().is_some_and(|t| Instant::now() > t.until) { self.st.toast = None; ch = true }
         if self.st.osd.until.is_some_and(|t| Instant::now() > t) { self.st.osd.until = None; ch = true }
-        if self.panel_is(&[P::Dash, P::Music, P::Tools]) { ch = true }
+        if self.panel_is(&[P::Dash, P::Music, P::Tools]) || self.st.call.is_some() { ch = true }
+        self.call_pace();
+        // Discord no ha devuelto el mensaje: se deja escrito y se dice
+        if self.st.chat.at.is_some_and(|t| t.elapsed().as_secs() > 7) { self.st.chat.at = None; self.st.chat.note = "No sé si ha salido: míralo en Discord".into(); ch = true }
+        if self.wait.is_some_and(|t| t.elapsed().as_secs() > 60) { self.wait = None; self.next(); self.ia_done() }
+        ch |= self.ia_tick();
+        if self.st.voz.as_ref().and_then(|v| v.end).is_some_and(|e| Instant::now() > e.1) { self.st.voz = None; ch = true }
         if self.dirty_cfg { self.dirty_cfg = false; save("ajustes.json", &self.st.cfg) }
         if self.dirty_note { self.save_note(); ch = true }
         if self.ticks % 60 == 0 && self.st.toast.as_ref().is_none_or(|t| t.kind != ToastKind::Resume) { self.save_session() }
@@ -547,7 +658,7 @@ impl App {
         self.st.ask = None;
         self.tray_menu = false;
         if matches!(p, P::Zones | P::ZoneEdit) { if p == P::Zones { let h = self.bars[b].hmon.0 as isize; let was = self.st.zone_to.filter(|_| back); self.st.zone_to = if self.st.cfg.zone_all { None } else { was.or(self.st.screens.iter().position(|s| s.h == h)) } } let (wk, ..) = shell::monitor(self.st.zone_to.and_then(|k| self.st.screens.get(k)).map_or(self.bars[b].hmon, |s| HMONITOR(s.h as _))); self.st.aspect = (wk[2] - wk[0]) as f32 / (wk[3] - wk[1]).max(1) as f32; self.st.can_undo = !self.before.is_empty() }
-        self.st.focus = match p { P::Launcher => { self.st.search.set(""); self.st.results.clear(); Some(Field::Search) } P::Notes if !self.st.notes.is_empty() => Some(Field::Note), P::Calendar => Some(Field::Cal), P::ModoWeb => { self.st.web_at = modos::web_first(&self.st); self.st.web_ed.set(""); self.st.web_at.map(|_| Field::Web) } _ => None };
+        self.st.focus = match p { P::Launcher => { self.st.search.set(""); self.st.results.clear(); Some(Field::Search) } P::Notes if !self.st.notes.is_empty() => Some(Field::Note), P::Calendar => Some(Field::Cal), P::CallLink if !matches!(self.st.link, discord::Link::On(_)) => Some(Field::Cid), P::ModoWeb => { self.st.web_at = modos::web_first(&self.st); self.st.web_ed.set(""); self.st.web_at.map(|_| Field::Web) } _ => None };
         self.blink();
         // Pruebas: sin quitar el teclado a quien lo tenga
         #[cfg(debug_assertions)]
@@ -581,10 +692,13 @@ impl App {
         if self.dirty_note { self.save_note() }
         unsafe { if back && GetForegroundWindow() == self.bars[b].hwnd && IsWindow(Some(shell::h(self.prev_fg))).as_bool() { let _ = SetForegroundWindow(shell::h(self.prev_fg)); } }
         self.dirty();
+        // Con el ratón todavía sobre ella, la barra se queda
+        let (p, free, top) = (shell::cursor(), shell::cursor_free(), self.st.cfg.top);
+        self.bars[b].edge = free && self.bars[b].near(p, top);
         // Si se vuelve a un juego a pantalla completa, panel y barra se van juntos sin dibujar nada
         self.check_full();
         let w = &mut self.bars[b];
-        if w.bar.hide.to != 0.0 && w.out == Out::No && w.glass.is_none() && w.thumbs.is_empty() && self.melt.is_none() {
+        if !w.bar.up() && w.out == Out::No && w.glass.is_none() && w.thumbs.is_empty() && self.melt.is_none() {
             let secs = if self.st.cfg.anim == 2 { 0.0 } else { LEAVE };
             if w.surf.leave(secs, 26.0 * w.k * if self.st.cfg.top { -1.0 } else { 1.0 }).is_ok() { w.out = Out::Going; unsafe { SetTimer(Some(self.main), T_OUT, (secs * 1000.0) as u32 + 20, None); } }
             #[cfg(debug_assertions)]
@@ -627,7 +741,7 @@ impl App {
         let Some(k) = v.iter().position(|i| i.0 == id) else { return };
         let (l, r) = (x, x + v[k].2);
         let other = if k + 1 < v.len() && r > v[k + 1].1 + v[k + 1].2 / 2.0 + GAP { Some(v[k + 1].0) } else if k > 0 && l < v[k - 1].1 + v[k - 1].2 / 2.0 - GAP { Some(v[k - 1].0) } else { None };
-        if let Some(o) = other { let ord = &mut self.st.cfg.order; let (i, j) = (ord.iter().position(|q| *q == id).unwrap(), ord.iter().position(|q| *q == o).unwrap()); let e = ord.remove(i); ord.insert(j, e); self.dirty_cfg = true; self.dirty() }
+        if let Some(o) = other { let ord = &mut self.st.cfg.order; let (i, j) = (ord.iter().position(|q| *q == id).unwrap(), ord.iter().position(|q| *q == o).unwrap()); let e = ord.remove(i); ord.insert(j, e); if let Some(k) = ord.iter().position(|q| *q == Isl::Call) { self.st.cfg.call_pos = k } self.dirty_cfg = true; self.dirty() }
     }
     /// Han pasado los tres segundos con el botón pulsado: la app se levanta.
     fn lift(&mut self) {
@@ -696,7 +810,7 @@ impl App {
             self.bars[b].need = true;
             if p.moved { return }
             if let (Some((q, a)), true) = (p.hit, p.b == b) { if q.has(x, y) {
-                match a { A::Seek => { let m = self.st.media.as_ref().map_or(0.0, |m| m.dur); let _ = self.media.send(media::Cmd::Seek(((x - q.x) / q.w).clamp(0.0, 1.0) as f64 * m)); } A::Opacity | A::Hue | A::ZGap | A::ZCut(_) | A::Ink(_) | A::AirAmt | A::BeatAmt | A::WallS(_) => {} A::Edit(_) if self.bars[b].bar.panel.is_some() => {} _ => self.act(b, a, false) }
+                match a { A::CallVol(k) => if let Some(p) = self.st.call.as_ref().and_then(|c| c.sala.as_ref()).and_then(|s| s.people.get(k as usize)) { discord::send(discord::Cmd::Vol(p.id.clone(), p.vol)) }, A::CallAll => {} A::Seek => { let m = self.st.media.as_ref().map_or(0.0, |m| m.dur); let _ = self.media.send(media::Cmd::Seek(((x - q.x) / q.w).clamp(0.0, 1.0) as f64 * m)); } A::Opacity | A::Hue | A::ZGap | A::ZCut(_) | A::Ink(_) | A::AirAmt | A::BeatAmt | A::WallS(_) => {} A::Edit(_) if self.bars[b].bar.panel.is_some() => {} _ => self.act(b, a, false) }
             } }
             return;
         }
@@ -713,16 +827,21 @@ impl App {
             (Some(A::Win(_) | A::WinX(_) | A::TileApp(_) | A::None), _) => {}
             (Some(a @ A::TrayI(_)), 1) => self.act(b, a, true),
             (_, 1) if self.bars[b].bar.panel.is_none() => self.open_panel_on(b, P::Look),
+            // En el hueco de un panel: su aspecto
+            (None | Some(A::Island(_)), 1) if self.bars[b].bar.panel.and_then(panels::fam).is_some() => self.act(b, A::Open(P::Look), false),
             _ => {}
         }
     }
     fn slide(&mut self, q: R, a: A, x: f32, y: f32) {
-        let mut v = ((x - q.x) / q.w).clamp(0.0, 1.0);
+        // Los que son más altos que anchos suben y bajan
+        let mut v = if q.h > q.w * 1.5 { 1.0 - (y - q.y) / q.h } else { (x - q.x) / q.w }.clamp(0.0, 1.0);
         // En el diseño de esferas se gira alrededor del centro
         if (q.w - q.h).abs() < 1.0 && q.w > 80.0 { let t = ((x - q.cx()).atan2(-(y - q.cy())) / std::f32::consts::TAU + 1.0).fract(); v = (((t + 0.375).fract()) / 0.75).clamp(0.0, 1.0); if (t + 0.375).fract() > 0.875 { v = 0.0 } }
         match a {
             A::Vol => { if let Some(d) = &self.audio { d.set(v) } self.st.vol = v; self.st.mute = v < 0.005 }
             A::Bright => { self.st.sys.bright = Some(v); let _ = self.sys.send(sysinfo::Cmd::Bright(v)); }
+            A::CallAll => { if let Some(c) = &mut self.st.call { c.eco.vol = v } llamada::send(llamada::Cmd::Vol(v)) }
+            A::CallVol(k) => if let Some(p) = self.st.call.as_mut().and_then(|c| c.sala.as_mut()).and_then(|s| s.people.get_mut(k as usize)) { p.vol = v * 200.0 },
             A::Seek => if let Some(m) = &mut self.st.media { m.pos = v as f64 * m.dur; m.at = Some(Instant::now()) },
             A::ZGap => { self.st.cfg.zone_gap = (v * 32.0).round() as u8; self.dirty_cfg = true }
             A::ZCut(k) => if let (Some((b, _)), Some((_, t))) = (self.open_panel(), &mut self.st.zed) {
@@ -815,7 +934,8 @@ impl App {
                 let t = g.hit(&e.text, cx, cy + if vk == VK_UP { -lh / 2.0 } else { lh * 1.5 }, w, s, we, true);
                 e.mv(t, shift)
             },
-            VK_RETURN => match f { Field::Note => e.insert("\n"), Field::Todo => { self.act(b, A::TodoAdd, false); return true } Field::Cal => { self.act(b, A::EvAdd, false); return true } Field::Zone => { self.act(b, A::ZSave, false); return true } Field::Modo => { self.act(b, A::Back, false); return true } Field::Web => { self.act(b, A::WebOk, false); return true } _ => {} },
+            VK_TAB if matches!(f, Field::Cid | Field::Sec) => { self.st.focus = Some(if f == Field::Cid { Field::Sec } else { Field::Cid }); self.dirty(); return true }
+            VK_RETURN => match f { Field::Dm => { self.act(b, A::CallSay, false); return true } Field::Cid => { self.st.focus = Some(Field::Sec); self.dirty(); return true } Field::Sec => { self.act(b, A::CallLink, false); return true } Field::Note => e.insert("\n"), Field::Todo => { self.act(b, A::TodoAdd, false); return true } Field::Cal => { self.act(b, A::EvAdd, false); return true } Field::Zone => { self.act(b, A::ZSave, false); return true } Field::Modo => { self.act(b, A::Back, false); return true } Field::Web => { self.act(b, A::WebOk, false); return true } _ => {} },
             _ => if !write(e, vk, ctrl, shift, f == Field::Note) { return false },
         }
         if e.text.len() != old || matches!(vk.0 as u8, b'V' | b'X') { self.changed(f) }
@@ -849,9 +969,12 @@ impl App {
         match a {
             A::None | A::Install | A::Vol | A::Bright | A::Seek | A::Opacity | A::Hue | A::ZGap | A::ZCut(_) | A::Ink(_) | A::AirAmt | A::BeatAmt | A::WallS(_) | A::Zone(..) => {}
             A::Island(_) => {}
+            A::Open(P::Look) if self.open_panel().and_then(|(_, p)| panels::fam(p)).is_some() => { self.st.look = self.open_panel().and_then(|(_, p)| panels::fam(p)).unwrap_or(0); let d = self.st.cfg.look_of(panels::FAMS[self.st.look].0); self.open_panel_on(b, P::Look); for x in &mut self.bars { x.bar.i.slide = d as f32 } }
             A::Open(p) => if self.panel_is(&[p]) { self.close_panel(true) } else { if p == P::Calendar { self.st.cal_day = self.st.now.date; self.st.cal_month = Date { d: 1, ..self.st.now.date } } self.open_panel_on(b, p) },
             A::Edit(Field::Search) => self.open_panel_on(b, P::Launcher),
             A::Edit(_) => {}
+            // Aspecto vuelve al panel del que se estaba eligiendo el diseño
+            A::Back if self.panel_is(&[P::Look]) => { let p = panels::FAMS[self.st.look % panels::FAMS.len()].0; self.open_panel_on(b, p) }
             A::Back => match self.open_panel() { Some((b, p)) => match p.parent() { Some(q) => self.open_panel_on(b, q), None => self.close_panel(true) }, None => {} },
             A::App(k) => {
                 let Some(app) = self.st.apps.get(k).cloned() else { return };
@@ -972,8 +1095,56 @@ impl App {
             A::TrayI(k) => if let Some(t) = self.st.tray.get(k).cloned() { let mut p = POINT::default(); unsafe { let _ = GetCursorPos(&mut p); } if right { self.tray_menu = true } else { self.close_panel(false) } tray::click(&t, p.x, p.y, right, false) },
             A::Accent(k) => { let o = self.st.cfg.look(); self.st.cfg.accent = k; cfg(self); self.melt_from(b, o) }
             A::Anim(k) => { self.st.cfg.anim = k; cfg(self) }
-            A::Design(d) => { self.st.cfg.design = (self.st.cfg.design as i8 + d).rem_euclid(3) as u8; cfg(self) }
+            A::Design(d) => { let p = panels::FAMS[self.st.look % panels::FAMS.len()].0; let n = (self.st.cfg.look_of(p) as i8 + d).rem_euclid(panels::DESIGNS.len() as i8) as u8; self.st.cfg.set_look(p, n); cfg(self) }
+            A::DesignAt(d) => { self.st.cfg.set_look(panels::FAMS[self.st.look % panels::FAMS.len()].0, d); cfg(self) }
+            A::DesignAll => { let d = self.st.cfg.look_of(panels::FAMS[self.st.look % panels::FAMS.len()].0); for f in panels::FAMS { self.st.cfg.set_look(f.0, d) } cfg(self) }
+            A::LookOf(k) => self.st.look = k as usize,
+            A::AltTab(k) => { self.st.cfg.alt = k; hook::ALTTAB.store(k < 3, Relaxed); cfg(self) }
+            A::Disk(c) => { self.close_panel(false); shell::open(&format!("{c}:\\")) }
             A::Popups => { self.st.cfg.popups ^= true; cfg(self) }
+            A::Voice => { self.st.cfg.voice ^= true; hook::VOICE.store(self.st.cfg.voice, Relaxed); cfg(self) }
+            A::CallAll | A::CallVol(_) => {}
+            A::CallMic => { let v = !self.st.call.as_ref().is_some_and(|c| c.mic_off); self.call_mic(v) }
+            A::CallDeaf => { let v = !self.st.call.as_ref().is_some_and(|c| c.deaf); self.call_deaf(v) }
+            A::CallSee => { self.close_panel(false); match llamada::window(&self.st) { Some(w) => self.raise(w), None => if let Some(a) = self.st.apps.iter().find(|a| llamada::is(&a.exe)) { shell::open(&a.launch) } } }
+            A::Ia => {
+                if !self.st.cfg.ia && ia::find().is_none() { self.toast(ToastKind::Info, "o_ia", "Claude", "Falta Claude Code en este PC", "Instálalo desde claude.com/claude-code y entra con tu cuenta", 8) }
+                else { self.st.cfg.ia ^= true; crate::manos::LIBRE.store(self.st.cfg.ia && self.st.cfg.ia_libre, Relaxed); if !self.st.cfg.ia { self.ia_stop(); self.st.ia = None; ia::send(ia::Cmd::Stop) } cfg(self); self.ear_sync(); if self.st.cfg.ia { self.toast(ToastKind::Info, "o_ia", "Claude", "Ya puedes pedirle lo que quieras", "Win + J y habla. Tu voz y lo que pidas van a Anthropic con tu cuenta de Claude", 9) } }
+            }
+            // Encenderlo se pregunta: es dejarle ver y tocar lo demás
+            A::IaFree => if self.st.cfg.ia_libre { self.free(false) } else if self.st.ia.as_ref().is_none_or(|c| c.end.is_some()) {
+                self.close_panel(false);
+                self.ia_open("Modo libre");
+                self.ia_q(LIBRE_AVISO.into(), vec!["Encenderlo".into(), "Ahora no".into()], channel().0, Some(ia::Haz::Libre))
+            }
+            A::IaStop => self.ia_stop(),
+            A::IaOpt(k) => self.ia_opt(k as usize),
+            A::CallHang => self.obey(Orden::Cuelga),
+            A::CallHush(k) => if let Some(p) = self.st.call.as_ref().and_then(|c| c.sala.as_ref()).and_then(|s| s.people.get(k as usize)) { discord::send(discord::Cmd::Hush(p.id.clone(), !p.hushed)) },
+            A::CallLink => {
+                let (id, sec) = (self.st.cid_ed.text.trim().to_string(), self.st.sec_ed.text.trim().to_string());
+                if id.len() < 15 || sec.len() < 15 { return }
+                // Que el secreto no se quede en el historial de lo copiado
+                let gone: Vec<u64> = self.st.clips.iter().filter(|c| c.text.trim() == sec).map(|c| c.id).collect();
+                self.st.clips.retain(|c| !gone.contains(&c.id));
+                self.clip_save(gone);
+                self.st.link = discord::Link::Wait; self.st.sec_ed.set(""); self.st.focus = None; self.blink();
+                discord::send(discord::Cmd::Join(id, sec));
+                self.dirty()
+            }
+            A::CallGo(k) => if let Some(s) = self.st.call.as_ref().and_then(|c| c.sala.as_ref()) { if let Some(c) = s.canales.get(k as usize).filter(|c| c.id != s.id) { discord::send(discord::Cmd::Go(c.id.clone())) } },
+            A::CallChat => { self.st.chat = llamada::Escribe { wait: true, ..Default::default() }; discord::send(discord::Cmd::Chat); self.dirty() }
+            A::CallSay => {
+                let t = self.st.dm_ed.text.trim().to_string();
+                if t.is_empty() || self.st.chat.busy() { return }
+                self.st.chat.note.clear();
+                if t.chars().count() > 1900 { self.st.chat.note = "Es demasiado largo para un solo mensaje".into(); return self.dirty() }
+                if llamada::window(&self.st).is_none() { self.st.chat.note = "Abre la ventana de Discord para poder escribir".into(); return self.dirty() }
+                self.st.chat.at = Some(Instant::now());
+                discord::send(discord::Cmd::Say(t)); self.dirty()
+            }
+            A::CallUnlink => { discord::send(discord::Cmd::Leave); self.dirty() }
+            A::CallSite => shell::open("https://discord.com/developers/applications"),
             A::WinPanels => { self.st.cfg.win_panels ^= true; hook::PANELS.store(self.st.cfg.win_panels, Relaxed); cfg(self) }
             A::WinKey => { self.st.cfg.win_key ^= true; hook::WIN_KEY.store(self.st.cfg.win_key, Relaxed); cfg(self) }
             A::Autostart => self.st.autostart = shell::autostart(Some(!self.st.autostart)),
@@ -1429,9 +1600,11 @@ impl App {
     fn go(&mut self, s: &str) { self.close_panel(false); shell::open(s) }
     fn open_app(&mut self, aumid: &str) { if aumid.is_empty() { return } match self.st.apps.iter().find(|a| a.aumid.eq_ignore_ascii_case(aumid) && !a.wins.is_empty()) { Some(a) => shell::focus(a.wins[0].0), None => shell::open(&format!("{}{aumid}", shell::APPS)) } }
     pub fn shutdown(&mut self) {
+        if self.hushed { self.hush(false); std::thread::sleep(Duration::from_millis(150)) }
+        llamada::bye();
         if hook::ARROWS.load(Relaxed) { taskbar::native_snap(None) }
         if !self.keep || std::env::var("RUSTY_SNAP").is_ok() { taskbar::native_anim(None) }
-        self.mid = None; self.shots.stop(); self.fxs.clear(); self.spare = None; self.trail = None; self.wall = None;
+        self.mid = None; self.alt = None; self.shots.stop(); self.fxs.clear(); self.spare = None; self.trail = None; self.wall = None;
         if self.dirty_cfg { save("ajustes.json", &self.st.cfg) }
         if self.dirty_note { self.save_note() }
         self.save_session();
@@ -1440,6 +1613,15 @@ impl App {
     }
 }
 
+/// Lo que ha pasado con una orden, por el aviso que ha dejado: para contárselo a Claude y marcar el paso.
+fn verdict(t: Option<Toast>) -> (bool, String) {
+    let Some(t) = t.filter(|t| t.kind == ToastKind::Info) else { return (true, "Hecho".into()) };
+    // Las tareas y lo del calendario llevan texto del usuario: siempre salen bien
+    let bad = !matches!(t.icon.as_str(), "o_todo" | "campana") && (t.title.starts_with("No ") || ["no tiene ventanas abiertas", "no está sonando", "no deja cambiarlo"].iter().any(|e| t.title.ends_with(e)));
+    (!bad, if t.body.is_empty() { t.title } else { format!("{}. {}", t.title, t.body) })
+}
+/// Lo que conviene haber oído bien claro.
+fn hard(o: &Orden) -> bool { matches!(o, Orden::Abrir(..) | Orden::Cerrar(_) | Orden::Cuelga | Orden::Apagar(_) | Orden::Reiniciar(_)) }
 fn power(how: &str) { use std::os::windows::process::CommandExt; let _ = std::process::Command::new("shutdown").args([how, "/t", "0"]).creation_flags(0x0800_0000).spawn(); }
 fn recycle(p: &std::path::Path) { unsafe {
     use windows::Win32::UI::Shell::*;
@@ -1575,12 +1757,71 @@ impl App {
 impl App {
     /// Ventana a la que devolver el teclado: si lo tiene la barra, la última de verdad.
     fn front(&self) -> isize { let f = unsafe { GetForegroundWindow() }; if self.bars.iter().any(|b| b.hwnd == f) { self.st.active } else { f.0 as isize } }
+    // ── Alt + Tab ──
+    fn alt_step(&mut self, by: i32) {
+        if let Some(c) = self.alt.as_mut().filter(|c| !c.bye) { c.step(by); return }
+        self.alt = None; self.alt_on = false;
+        self.refresh_windows();
+        let mut ws = shell::windows();
+        ws.sort_by_key(|w| self.recent.iter().position(|x| x == w).unwrap_or(usize::MAX));
+        let now = self.front();
+        if let Some(k) = ws.iter().position(|w| *w == now) { let w = ws.remove(k); ws.insert(0, w) }
+        #[cfg(debug_assertions)]
+        if let Ok(t) = std::env::var("RUSTY_ALTERNA") { ws.retain(|w| shell::title(*w).starts_with(&t)) }
+        let items: Vec<alterna::Item> = ws.iter().map(|w| {
+            let a = self.st.apps.iter().find_map(|a| a.wins.iter().find(|x| x.0 == *w).map(|x| (a, x)));
+            alterna::Item { w: *w, name: a.map_or_else(|| shell::title(*w), |a| a.0.name.clone()), title: a.map_or(String::new(), |a| a.1.1.clone()), icon: a.map_or(String::new(), |a| a.0.icon.clone()) }
+        }).collect();
+        if items.is_empty() { hook::SWITCH.store(false, Relaxed); return }
+        // Desde el escritorio, la primera es la última que se usó
+        let sel = if items[0].w == now { alterna::turn(0, items.len(), by) } else if by > 0 { 0 } else { items.len() - 1 };
+        let m = self.here();
+        #[cfg(debug_assertions)]
+        let m = if std::env::var("RUSTY_LATERAL").is_ok() { self.bars[0].hmon } else { m };
+        let (work, _, k) = shell::monitor(m);
+        let Ok(c) = alterna::Alterna::new(&self.g, self.inst, work, k, items, sel, &self.st.cfg) else { return };
+        self.alt = Some(c);
+        // Un toque rápido cambia de ventana sin enseñar nada
+        unsafe { SetTimer(Some(self.main), T_ALT, 110, None); }
+    }
+    fn alt_show(&mut self) {
+        let Some(c) = &mut self.alt else { return };
+        self.alt_on = true;
+        c.need = true;
+        c.render(&self.g, &self.st, &self.a);
+        unsafe { let _ = ShowWindow(c.hwnd, SW_SHOWNOACTIVATE); let _ = SetWindowPos(c.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+    }
+    /// Se ha soltado Alt (`go`: ir a la elegida) o se ha dejado.
+    fn alt_end(&mut self, go: bool) {
+        unsafe { let _ = KillTimer(Some(self.main), T_ALT); }
+        let Some(c) = self.alt.as_mut().filter(|c| !c.bye) else { return };
+        let to = c.items.get(c.sel).map(|i| i.w).filter(|_| go);
+        if self.alt_on { c.bye = true; c.need = true } else { self.alt = None }
+        let Some(w) = to else { return };
+        // Pruebas: sin quitar el teclado a quien lo tenga
+        #[cfg(debug_assertions)]
+        if std::env::var("RUSTY_LATERAL").is_ok() { eprintln!("alterna: {}", shell::title(w)); if std::env::var("RUSTY_FINGE").is_ok() { self.close_panel(false); self.foreground(w) } return }
+        if self.mid.is_some() { self.mid_close(false) }
+        self.close_panel(false);
+        hook::tap(0xE8);
+        self.raise(w);
+        // Windows solo deja pasar delante a quien acaba de recibir una tecla
+        unsafe { if !IsIconic(shell::h(w)).as_bool() && GetForegroundWindow() != shell::h(w) { hook::tap(0xE8); shell::focus(w) } }
+    }
+    pub fn alt_click(&mut self, x: i32, y: i32) {
+        let Some(c) = self.alt.as_mut().filter(|c| !c.bye) else { return };
+        let k = c.at(x, y);
+        if let Some(k) = k { c.sel = k }
+        hook::SWITCH.store(false, Relaxed);
+        self.alt_end(k.is_some())
+    }
     fn mid_is(&self, f: Face) -> bool { self.mid.as_ref().is_some_and(|c| c.face == f) }
     /// ¿Se cierra al irse el teclado a otra ventana? En las pruebas sin foco, no.
     fn mid_focus(&self) -> bool { self.mid.is_some() && !(cfg!(debug_assertions) && std::env::var("RUSTY_LATERAL").is_ok() && std::env::var("RUSTY_FOCO").is_err()) }
     fn mid_toggle(&mut self, f: Face) { if self.mid_is(f) { self.mid_close(true) } else { self.mid_open(f) } }
     fn mid_open(&mut self, face: Face) {
         let was = self.mid.is_some() || self.open_panel().is_some();
+        if self.mid.is_none() { self.screens(); self.st.here = self.spot() }
         let m = unsafe { match &self.mid { Some(c) => HMONITOR(c.mon as _), None => MonitorFromPoint(shell::cursor(), MONITOR_DEFAULTTONEAREST) } };
         self.close_panel(false);
         let (work, _, k) = shell::monitor(m);
@@ -1621,7 +1862,14 @@ impl App {
         // Apagar pide una segunda pulsación, salvo que se haya escrito entero para más tarde
         let asked = matches!(o, Orden::Apagar(1..) | Orden::Reiniciar(1..)) && ordenes::parse(&self.st.search.text, self.st.now, &[], None).is_some_and(|p| p.same(&o));
         if matches!(o, Orden::Apagar(_) | Orden::Reiniciar(_)) && !asked && !self.st.sure.as_ref().is_some_and(|p| p.same(&o)) { self.st.sure = Some(o); self.st.find(false); return self.dirty() }
-        self.mid_close(!matches!(o, Orden::Bloquear | Orden::Suspender));
+        self.mid_close(!matches!(o, Orden::Bloquear | Orden::Suspender | Orden::Abrir(..) | Orden::Panel(_)));
+        self.st.sure = None;
+        self.obey(o)
+    }
+    /// Hace una detrás de otra: la siguiente espera a que las ventanas de la anterior estén en su sitio.
+    fn next(&mut self) { while self.wait.is_none() { let Some(o) = self.queue.pop_front() else { return }; self.obey(o) } }
+    /// Cumple una orden ya confirmada.
+    fn obey(&mut self, o: Orden) {
         let say = |s: &mut Self, icon: &str, title: &str, body: &str| s.toast(ToastKind::Info, icon, "Hecho", title, body, 4);
         match o {
             Orden::Apagar(0) => { self.save_session(); power("/s") }
@@ -1641,12 +1889,498 @@ impl App {
             Orden::Energia(k) => { let ok = ordenes::energy(k); let (_, n, d) = Orden::Energia(k).show(&self.st); if ok { say(self, "o_leaf", &n, &d) } else { self.toast(ToastKind::Info, "o_leaf", "Modo de energía", "Windows no deja cambiarlo", "Este PC no tiene modos de energía", 6) } }
             Orden::Volumen(v) => { let v = v as f32 / 100.0; if let Some(a) = &self.audio { a.set(v) } self.st.vol = v; self.osd(None, v, false, false) }
             Orden::Silencio(on) => { if let Some(a) = &self.audio { a.mute(on) } self.st.mute = on; let v = self.st.vol; self.osd(None, v, on, false) }
-            Orden::Modo(k) => self.act(0, A::Modo(k), false),
+            Orden::Modo(k) => { if self.st.cfg.modos.get(k).is_some_and(|m| !m.apps.is_empty()) { self.wait = Some(Instant::now()) } if self.st.cfg.modo != Some(k) || self.wait.is_some() { self.modo(Some(k)) } }
+            Orden::Plantilla(k, at) => { let v = self.whither(at); self.layouts(v.into_iter().map(|m| (m, k)).collect()); let (i, n, d) = Orden::Plantilla(k, at).show(&self.st); say(self, i, &n, &d) }
+            Orden::Mosaico(at) => { let v = self.whither(at); self.tile(v) }
+            Orden::Abrir(v, how) => {
+                self.close_panel(false);
+                self.screens();
+                let here = self.here().0 as usize;
+                self.wait = Some(Instant::now());
+                shell::gather(v, how, here)
+            }
+            Orden::Cerrar(v) => {
+                let mut n = 0;
+                for q in &v { for w in self.app_of(q).map(|a| a.wins.iter().map(|w| w.0).collect::<Vec<_>>()).unwrap_or_default() { shell::close(w); n += 1 } }
+                if n == 0 { say(self, "o_x", &format!("{} no tiene ventanas abiertas", v[0].name), "") }
+            }
+            Orden::Fondo(k) => self.act(0, A::Wall(k), false),
+            Orden::Panel(p) => { let b = self.cursor_bar(); self.open_panel_on(b, p) }
+            Orden::Escritorio => hook::win_combo(b'D' as u16),
+            Orden::Deshacer => self.undo(),
+            Orden::Sube(d) => { let v = (self.st.vol + d as f32 / 100.0).clamp(0.0, 1.0); self.obey(Orden::Volumen((v * 100.0).round() as u8)) }
+            Orden::VolApp(q, d, v) => {
+                let (exe, icon) = (self.exe_of(&q), q.icon.clone());
+                let is = |p| !exe.is_empty() && shell::pid_exe(p).to_lowercase() == exe;
+                let r = self.audio.as_ref().and_then(|a| match d { Some(d) => a.app(d as f32 / 100.0, is), None => a.app_put(Ok(v as f32 / 100.0), is).then_some(v as f32 / 100.0) });
+                match r { Some(v) => self.osd(Some(icon), v, false, false), None => say(self, "o_mute", &format!("{} no está sonando", q.name), "") }
+            }
+            Orden::Calla(q, on) => { let exe = self.exe_of(&q); let ok = self.audio.as_ref().is_some_and(|a| a.app_put(Err(on), |p| !exe.is_empty() && shell::pid_exe(p).to_lowercase() == exe)); say(self, "o_mute", &if ok { format!("{} {}", q.name, if on { "en silencio" } else { "vuelve a sonar" }) } else { format!("{} no está sonando", q.name) }, "") }
+            Orden::Suena(k) => { let on = self.st.media.as_ref().is_some_and(|m| m.playing); if self.st.media.is_none() { say(self, "o_mute", "No hay música abierta", "") } else { match k { 0 if on => self.act(0, A::Play, false), 1 if !on => self.act(0, A::Play, false), 2 => self.act(0, A::Next, false), 3 => self.act(0, A::Prev, false), _ => {} } } }
+            Orden::Spoti(p) => { say(self, "o_nota", &p.label(), "Buscándolo en Spotify…"); std::thread::spawn(move || crate::bus::post(Msg::Spoti(crate::spoti::put(&p)))); }
+            Orden::Micro(_) | Orden::Sordo(_) | Orden::Cuelga if self.st.call.is_none() => say(self, "o_call", "No estás en una llamada", "Cuando entres en una de Discord lo haré"),
+            Orden::Varias(v) => { self.queue.extend(v); self.next() }
+            Orden::Micro(off) => self.call_mic(off),
+            Orden::Sordo(on) => self.call_deaf(on),
+            Orden::Cuelga => if self.st.call.as_ref().is_some_and(|c| c.sala.is_some()) { discord::send(discord::Cmd::Hang) } else { let b = self.cursor_bar(); self.open_panel_on(b, P::CallLink) },
             Orden::SinModo => self.modo(None),
             Orden::Actualizar => { let b = self.cursor_bar(); self.open_panel_on(b, P::Update); self.upd_look(true) }
             Orden::Tarea(t) => { say(self, "o_todo", &t, "Está en tus tareas"); self.st.cfg.todos.insert(0, Todo { text: t, done: false }); self.dirty_cfg = true }
             Orden::Evento(t) => { let (_, n, d) = Orden::Evento(t.clone()).show(&self.st); self.st.cal_ed.set(&t); self.act(0, A::EvAdd, false); say(self, "campana", &n, &d) }
         }
+    }
+    /// Pantallas de las que habla una orden.
+    fn whither(&mut self, at: Option<habla::Donde>) -> Vec<HMONITOR> { self.screens(); match at { Some(habla::Donde::Todas) => shell::monitors(), Some(habla::Donde::Una(k)) => self.st.screens.get(k).map(|s| HMONITOR(s.h as _)).into_iter().collect(), None => vec![self.here()] } }
+    fn app_of(&self, q: &habla::Quien) -> Option<&AppItem> {
+        let same = |a: &&AppItem| a.launch.eq_ignore_ascii_case(&q.launch) || a.name.eq_ignore_ascii_case(&q.name) || (!q.exe.is_empty() && shell::same_exe(&a.exe, &q.exe));
+        self.st.apps.iter().filter(|a| !a.wins.is_empty()).find(same).or_else(|| self.st.apps.iter().find(same))
+    }
+    fn exe_of(&self, q: &habla::Quien) -> String { self.app_of(q).map(|a| a.exe.clone()).filter(|e| !e.is_empty()).unwrap_or_else(|| q.exe.clone()).to_lowercase() }
+    /// Ya están abiertas las apps que se pidieron: se colocan.
+    fn ready(&mut self, ws: Vec<isize>, how: habla::Como, here: usize, lost: Vec<String>) {
+        if !lost.is_empty() { self.toast(ToastKind::Info, "o_open", "Abrir", &format!("No he podido abrir {}", lost.join(", ")), "", 6) }
+        if ws.is_empty() { return }
+        if self.ia_tx.is_some() { self.glow(&ws) }
+        if !(how.tile || how.max || how.layout.is_some() || how.at.is_some()) { for w in ws.iter().rev() { self.raise(*w) } return }
+        self.screens();
+        let ms = match how.at { None => vec![HMONITOR(here as _)], a => self.whither(a) };
+        if ms.is_empty() { return }
+        // En varias pantallas se reparten por turnos
+        let mut each: Vec<Vec<isize>> = vec![vec![]; ms.len()];
+        for (k, w) in ws.iter().enumerate() { each[k % ms.len()].push(*w) }
+        let mut all = vec![];
+        for (m, ws) in ms.into_iter().zip(each) {
+            if ws.is_empty() { continue }
+            let z: Vec<zones::F4> = if how.max { vec![[0.0, 0.0, 1.0, 1.0]; ws.len()] } else if let Some((k, l)) = how.layout.and_then(|k| Some((k, self.st.cfg.layouts.get(k)?))) {
+                let z = l.tree.rects();
+                let o = zones::by_size(&z);
+                self.st.cfg.zone_of.insert(shell::monitor(m).1, k); self.dirty_cfg = true;
+                (0..ws.len()).map(|i| z[o[i.min(o.len() - 1)]]).collect()
+            } else { zones::mosaic(ws.len()) };
+            all.push((m, ws.into_iter().zip(z).collect()));
+        }
+        self.put(all, true);
+        self.st.can_undo = !self.before.is_empty();
+        self.screens();
+        self.dirty()
+    }
+
+    // ── Hablarle a la barra ──
+    /// Puesto de la pantalla en la que se está.
+    fn spot(&self) -> usize { let h = self.here().0 as isize; self.st.screens.iter().position(|s| s.h == h).unwrap_or(0) }
+    pub fn talk(&mut self, on: bool) {
+        if !on { return voz::send(voz::Cmd::End) }
+        // Otro toque mientras escucha: se calla
+        if self.st.voz.as_ref().is_some_and(|v| v.end.is_none()) { return voz::send(voz::Cmd::Stop) }
+        self.screens();
+        let here = self.spot();
+        self.pretend();
+        let v = habla::Voc::new(&self.st, here);
+        // La primera vez, Claude Code pregunta si se confía en su carpeta: que lo conteste la persona
+        if self.st.cfg.ia && !oreja::ready() {
+            if !self.trust_asked && ia::find().is_some() && !oreja::trusted() {
+                self.trust_asked = true;
+                self.ia_open("Para escucharte mejor");
+                return self.ia_q("Claude Code tiene que preguntarte una vez si te fías de su carpeta. ¿Lo abro? Di que sí ahí y cierra esa ventana".into(), vec!["Abrirlo".into(), "Ahora no".into()], std::sync::mpsc::channel().0, Some(ia::Haz::Confiar));
+            }
+            self.ear_sync()
+        }
+        // Lo que se le dice a la barra no se oye en la llamada
+        self.hush(true);
+        let ia = self.st.cfg.ia;
+        // Mientras se habla, Claude va arrancando. Si estaba con algo, lo deja, salvo que se le esté contestando
+        if ia {
+            match &self.st.ia { Some(c) if c.end.is_none() && c.q.is_none() => self.ia_stop(), _ => {} }
+            if self.st.ia.as_ref().is_none_or(|c| c.q.is_none()) { self.st.ia = None; if !oreja::ready() { ia::send(ia::Cmd::Warm(self.st.cfg.ia_modelo.clone())) } }
+        }
+        // A una pregunta de «sí» o «no» contesta el reconocedor de Windows; lo demás lo escucha Claude
+        self.ear = ia && oreja::ready() && self.st.ia.is_none();
+        if self.ear { oreja::send(oreja::Cmd::Rec); voz::send(voz::Cmd::Solo(v.grammar(), Some(v.libre()))) } else { voz::send(voz::Cmd::Go(v.grammar(), ia.then(|| v.libre()))) }
+        self.voc = Some(v);
+        self.st.voz = Some(voz::Voz::default());
+        self.dirty()
+    }
+    fn voz(&mut self, e: voz::Ev) {
+        // Con una pregunta delante, lo que se diga es la respuesta
+        let asked = self.st.ia.as_ref().is_some_and(|c| c.q.is_some());
+        let e = match e {
+            voz::Ev::Libre(v, guess, c) => {
+                let real = |t: &String| self.voc.as_ref().map_or(t.clone(), |x| x.real(t));
+                let said: Vec<String> = v.iter().map(real).collect();
+                if asked { self.st.voz = None; self.hush(false); self.ia_said(&said); return self.dirty() }
+                // Puede ser una orden de las de siempre, dicha de una forma que el dictado coge mejor
+                let easy = v.iter().find(|t| self.voc.as_ref().is_some_and(|x| x.parse(t).is_some())).cloned();
+                if let Some(t) = easy { voz::Ev::Done(t, 1.0) }
+                else if c >= voz::SURE && v[0].split(' ').count().abs_diff(guess.split(' ').count()) < 2 && self.voc.as_ref().and_then(|x| x.parse(&guess)).is_some_and(|o| !o.iter().any(hard)) { voz::Ev::Done(guess, c) }
+                else { self.st.voz = None; self.hush(false); self.ia_ask(&said[0].clone(), &said); return }
+            }
+            voz::Ev::Done(t, _) if asked => { self.st.voz = None; self.hush(false); self.ia_said(&[t]); return self.dirty() }
+            e => e,
+        };
+        if self.ear && matches!(e, voz::Ev::Off | voz::Ev::Fail(_)) { self.ear = false; oreja::send(oreja::Cmd::Drop) }
+        let Some(z) = &mut self.st.voz else { return };
+        if z.end.is_some() { return }
+        let close = |s: &mut Self, ok: bool, t: String, ms: u64| { if let Some(z) = &mut s.st.voz { z.text = t; z.wave = [0.0; 5]; z.end = Some((ok, Instant::now() + Duration::from_millis(ms))) } s.hush(false); unsafe { SetTimer(Some(s.main), T_VOZ, ms as u32 + 20, None); } };
+        match e {
+            voz::Ev::Level(v) => { let m = [0.55, 0.85, 1.0, 0.8, 0.5]; let t = unsafe { GetTickCount64() } as f32 / 90.0; for (k, w) in z.wave.iter_mut().enumerate() { let to = (v * 1.4).min(1.0) * m[k] * (0.7 + 0.3 * (t + k as f32 * 1.9).sin()); *w += (to - *w) * 0.6 } }
+            voz::Ev::Heard(t) => z.text = t,
+            // Si no se ve ninguna isla se avisa con un sonido
+            voz::Ev::Nothing if self.bars.iter().all(|b| !b.bar.up()) => { unsafe { let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK); } close(self, false, "No te he entendido".into(), 1700) }
+            voz::Ev::Nothing => { let t = self.st.cfg.modos.first().map_or("No te he entendido".into(), |m| format!("No te he entendido. Prueba «modo {}»", m.name.to_lowercase())); close(self, false, t, 2600) }
+            voz::Ev::Fail(t) => close(self, false, t, 3500),
+            voz::Ev::Libre(..) => {}
+            voz::Ev::Quiet => { z.text = "Entendiendo…".into(); z.wave = [0.12; 5]; if self.ear { oreja::send(oreja::Cmd::Sent) } }
+            voz::Ev::Off => { self.st.voz = None; self.hush(false) }
+            voz::Ev::Done(t, c) => {
+                let v = self.voc.as_ref().and_then(|v| v.parse(&t)).unwrap_or_default();
+                #[cfg(debug_assertions)] eprintln!("voz: «{t}» {c:.2} -> {v:?}");
+                let hard = v.iter().any(hard);
+                if v.is_empty() || c < if hard { voz::SURER } else { voz::SURE } { close(self, false, if v.is_empty() || c < 0.25 { "No te he entendido".into() } else { format!("No lo he oído claro: {t}") }, 2600) }
+                else {
+                    let mut n = t.clone(); if let Some(f) = n.get_mut(0..1) { f.make_ascii_uppercase() }
+                    close(self, true, n, 1300);
+                    self.queue.extend(v);
+                    self.next()
+                }
+            }
+        }
+        self.dirty()
+    }
+
+    // ── Claude ──
+    /// Enciende un marco en las ventanas que toca.
+    fn glow(&mut self, ws: &[isize]) {
+        self.halos.clear();
+        let mut by: Vec<(HMONITOR, Vec<isize>)> = vec![];
+        for w in ws { let m = shell::on_monitor(*w); match by.iter_mut().find(|b| b.0 == m) { Some(b) => b.1.push(*w), None => by.push((m, vec![*w])) } }
+        for (m, _) in by { let Some(bar) = self.bars.iter().find(|b| unsafe { MonitorFromWindow(b.hwnd, MONITOR_DEFAULTTONEAREST) } == m).or(self.bars.first()).map(|b| b.hwnd) else { return }; let (work, _, k) = shell::monitor(m); if let Ok(h) = crate::overlay::Halo::new(&self.g, self.inst, bar, work, k, ws.to_vec()) { self.halos.push(h) } }
+    }
+    /// Pruebas: solo existen las apps que se digan.
+    fn pretend(&mut self) { #[cfg(debug_assertions)] if let Ok(v) = std::env::var("RUSTY_APPS") { self.st.apps.retain(|a| v.to_lowercase().contains(&a.exe.to_lowercase()) && !a.exe.is_empty()); self.st.all_apps = v.split(';').filter_map(|x| x.split_once('|')).map(|(n, l)| Entry { name: n.into(), kind: "App", icon: String::new(), launch: l.into() }).collect() } }
+    /// Tiene a Claude Code preparado para escuchar, o lo cierra.
+    fn ear_sync(&mut self) { if self.keep && !(cfg!(debug_assertions) && std::env::var("RUSTY_CARPETA").is_ok()) { return } oreja::send(oreja::Cmd::Keep((self.st.cfg.ia && self.st.cfg.voice).then(|| self.st.cfg.ia_modelo.clone()))) }
+    /// Enciende o apaga el modo libre. Claude Code recibe sus funciones al arrancar: hay que abrirlo otra vez.
+    fn free(&mut self, on: bool) {
+        self.st.cfg.ia_libre = on; self.dirty_cfg = true;
+        crate::manos::LIBRE.store(self.st.cfg.ia && on, Relaxed);
+        ia::send(ia::Cmd::Stop);
+        if !self.keep || (cfg!(debug_assertions) && std::env::var("RUSTY_CARPETA").is_ok()) { oreja::send(oreja::Cmd::Keep(None)) }
+        self.ear_sync();
+        self.dirty()
+    }
+    /// Lleva el puntero de mentira a ese sitio de la pantalla.
+    fn finger(&mut self, q: I4) {
+        let m = unsafe { MonitorFromRect(&RECT { left: q[0], top: q[1], right: q[2], bottom: q[3] }, MONITOR_DEFAULTTONEAREST) };
+        if self.dedo.as_ref().is_none_or(|d| d.mon != m.0 as isize) {
+            let Some(bar) = self.bars.iter().find(|b| unsafe { MonitorFromWindow(b.hwnd, MONITOR_DEFAULTTONEAREST) } == m).or(self.bars.first()).map(|b| b.hwnd) else { return };
+            let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            if !unsafe { GetMonitorInfoW(m, &mut i) }.as_bool() { return }
+            self.dedo = crate::overlay::Dedo::new(&self.g, self.inst, bar, m.0 as isize, shell::i4(i.rcMonitor), shell::monitor(m).2).ok()
+        }
+        if let Some(d) = &mut self.dedo { d.go(q) }
+    }
+    /// Lo que Claude ha entendido, antes de que se ponga con ello.
+    fn ia_said_ear(&mut self, t: String, tx: ia::Reply) {
+        // Escrito en el buscador: ya está en pantalla
+        if ia::busy() && self.st.ia.as_ref().is_some_and(|c| c.end.is_none()) { let c = self.ia_ctx(); let _ = tx.send(ia::go_on(&c)); return }
+        // Se ha callado mientras tanto
+        if !self.ear || self.st.voz.as_ref().is_none_or(|z| z.end.is_some()) { let _ = tx.send(ia::done()); return }
+        self.ear = false;
+        #[cfg(debug_assertions)] eprintln!("claude oye: «{t}»");
+        // Una orden de las de siempre la hace la barra al momento
+        if self.voc.as_ref().is_some_and(|v| v.parse(&t).is_some()) { let _ = tx.send(ia::done()); return self.voz(voz::Ev::Done(t, 1.0)) }
+        self.st.voz = None;
+        self.hush(false);
+        let c = self.ia_ctx();
+        self.ia_open(&t);
+        ia::begin(self.ia_n);
+        let _ = tx.send(ia::go_on(&c));
+    }
+    /// Le pasa a Claude lo que se ha dicho, con lo que necesita saber de cómo está el PC.
+    fn ia_ask(&mut self, show: &str, said: &[String]) {
+        if oreja::ready() { self.ia_open(show); ia::begin(self.ia_n); return oreja::send(oreja::Cmd::Type(said.join(" / "))) }
+        let t = self.ia_ctx() + &match said { [a] => format!("\n\n[Petición]\n{a}"), v => format!("\n\n[Petición por voz, oída de dos maneras]\n1: {}\n2: {}", v.first().map_or("", |s| s), v.get(1).map_or("", |s| s)) };
+        self.ia_open(show);
+        #[cfg(debug_assertions)] eprintln!("claude: {t}");
+        ia::send(ia::Cmd::Ask(self.ia_n, self.st.cfg.ia_modelo.clone(), t))
+    }
+    fn ia_ctx(&mut self) -> String {
+        self.screens();
+        self.pretend();
+        let here = self.spot();
+        let voc = habla::Voc::new(&self.st, here);
+        let st = &self.st;
+        let mut t = format!("[Ahora] {} de {} a las {}", st.now.date.largo(), st.now.date.y, hhmm(st.now.mins()));
+        let n = st.screens.len();
+        t += &format!("\nPantallas, de izquierda a derecha: {}", st.screens.iter().enumerate().map(|(k, s)| format!("{}{}{}{}", s.n, if s.main { " (principal)" } else { "" }, if k == here { " (el usuario está aquí)" } else { "" }, if n > 1 && s.aspect < 1.0 { " (vertical)" } else { "" })).collect::<Vec<_>>().join("; "));
+        t += &format!("\nApps abiertas: {}", st.apps.iter().filter(|a| !a.wins.is_empty()).map(|a| if a.wins.len() > 1 { format!("{} ({} ventanas)", a.name, a.wins.len()) } else { a.name.clone() }).collect::<Vec<_>>().join(", "));
+        t += &format!("\nOtras apps que tiene (hay más): {}", voc.some(45).into_iter().filter(|n| !st.apps.iter().any(|a| !a.wins.is_empty() && a.name == *n)).collect::<Vec<_>>().join(", "));
+        t += &format!("\nModos: {}. Puesto: {}", st.cfg.modos.iter().map(|m| m.name.as_str()).collect::<Vec<_>>().join(", "), st.cfg.modo.and_then(|k| st.cfg.modos.get(k)).map_or("ninguno", |m| &m.name));
+        t += &format!("\nPlantillas de ventanas: {}", st.cfg.layouts.iter().map(|l| l.name.as_str()).collect::<Vec<_>>().join(", "));
+        t += &format!("\nFondos: windows, {}. Volumen {} %{}", crate::walls::NAMES.join(", "), (st.vol * 100.0).round(), if st.mute { ", en silencio" } else { "" });
+        if let Some(m) = &st.media { t += &format!("\n{} en {}: «{}» de {}", if m.playing { "Suena" } else { "En pausa" }, m.app, m.title, m.artist) }
+        if st.timer.active() { t += &format!("\nTemporizador en marcha: quedan {}", ordenes::span(st.timer.remaining() as u32)) }
+        if let Some(o) = &st.off { t += &format!("\nEl PC está programado para {} a las {}", if o.again { "reiniciarse" } else { "apagarse" }, o.clock) }
+        if let Some(c) = &st.call { t += &format!("\nEstá en una llamada de Discord, con el micro {}", if c.mic_off { "cerrado" } else { "abierto" }) }
+        t
+    }
+    /// Abre la isla con lo que se ha pedido.
+    fn ia_open(&mut self, show: &str) {
+        self.queue.clear(); self.ia_tx = None;
+        self.ia_n += 1;
+        let mut s: String = show.trim().into(); if let Some(c) = s.chars().next() { s = c.to_uppercase().collect::<String>() + &s[c.len_utf8()..] }
+        self.st.ia = Some(ia::Charla::new(self.ia_n, &s));
+        hook::ESC.store(true, Relaxed);
+        self.dirty()
+    }
+    fn ia(&mut self, e: ia::Ev) {
+        let mine = |s: &Self, n: u32| s.st.ia.as_ref().is_some_and(|c| c.id == n && c.end.is_none());
+        match e {
+            ia::Ev::Said(t, tx) => return self.ia_said_ear(t, tx),
+            // No ha podido: se intenta con el reconocedor de Windows y lo mismo que ya se ha oído
+            ia::Ev::Deaf => if self.ear { self.ear = false; voz::send(voz::Cmd::Again) },
+            ia::Ev::Call(n, name, args, tx) if mine(self, n) => {
+                self.screens();
+                self.pretend();
+                let voc = habla::Voc::new(&self.st, self.spot());
+                if let Some(c) = &mut self.st.ia { c.at = Instant::now() }
+                #[cfg(debug_assertions)] eprintln!("claude pide a los {} ms: {name} {args}", self.st.ia.as_ref().map_or(0, |c| c.since.elapsed().as_millis()));
+                match ia::read(&name, &args, &voc, self.st.cfg.modo.is_some()) {
+                    Err(e) => { let _ = tx.send((false, e)); }
+                    Ok(h) => match ia::sure(&h) { Some(q) => self.ia_q(q, vec!["Sí".into(), "No".into()], tx, Some(h)), None => self.ia_do(h, tx) },
+                }
+            }
+            ia::Ev::Hecho(n, k, ok) if mine(self, n) => if let Some(c) = &mut self.st.ia { c.at = Instant::now(); if let Some(p) = c.pasos.get_mut(k) { p.ok = Some(ok) } },
+            ia::Ev::Paso(n, k, t) if mine(self, n) => if let Some(p) = self.st.ia.as_mut().and_then(|c| c.pasos.get_mut(k)) { p.text = t },
+            ia::Ev::Punto(n, q) if mine(self, n) => self.finger(q),
+            // Hay que preguntarlo: el paso se apuntará cuando se haga
+            ia::Ev::Duda(t, p) if mine(self, p.turn) => { if let Some(c) = &mut self.st.ia { c.pasos.truncate(p.k) } self.ia_q(t, vec!["Sí".into(), "No".into()], p.tx, Some(ia::Haz::Mano(p.op, true))) }
+            ia::Ev::End(n, ok, t) if mine(self, n) => {
+                if let Some(d) = &mut self.dedo { d.leave() }
+                let ms = (2600 + t.chars().count() as u64 * 60).clamp(3600, 14000);
+                #[cfg(debug_assertions)] eprintln!("claude acaba {ok} en {} ms: {t}", self.st.ia.as_ref().map_or(0, |c| c.since.elapsed().as_millis()));
+                if let Some(c) = &mut self.st.ia { c.say = t; c.q = None; c.end = Some((ok, Instant::now() + Duration::from_millis(ms))) }
+                self.ia_tx = None;
+                hook::ESC.store(false, Relaxed);
+                self.unseen()
+            }
+            _ => {}
+        }
+        self.dirty()
+    }
+    /// Si no se ve ninguna isla, suena.
+    fn unseen(&self) { if self.bars.iter().all(|b| !b.bar.up()) { unsafe { let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK); } } }
+    fn ia_q(&mut self, text: String, opts: Vec<String>, tx: ia::Reply, then: Option<ia::Haz>) { if let Some(c) = &mut self.st.ia { c.q = Some(ia::Pregunta { text, opts, tx, at: Instant::now(), then }) } self.unseen(); self.dirty() }
+    fn ia_opt(&mut self, k: usize) {
+        let Some(q) = self.st.ia.as_mut().and_then(|c| { c.at = Instant::now(); c.q.take() }) else { return };
+        if q.then == Some(ia::Haz::Confiar) {
+            if k == 0 { oreja::ask_trust() }
+            if let Some(c) = &mut self.st.ia { c.say = if k == 0 { "Cuando lo aceptes y cierres esa ventana, vuelve a pulsar Win + J" } else { "Vale. Te sigo escuchando con la voz de Windows" }.into(); c.end = Some((true, Instant::now() + Duration::from_secs(if k == 0 { 20 } else { 4 }))) }
+            hook::ESC.store(false, Relaxed);
+            return self.dirty()
+        }
+        if q.then == Some(ia::Haz::Libre) {
+            hook::ESC.store(false, Relaxed);
+            if k == 0 { self.free(true) }
+            if let Some(c) = &mut self.st.ia { c.say = if k == 0 { "Encendido. Prueba con «busca en YouTube cómo hacer pan y pon el primer vídeo»" } else { "Vale, sigue apagado" }.into(); c.end = Some((true, Instant::now() + Duration::from_secs(if k == 0 { 9 } else { 3 }))) }
+            return self.dirty()
+        }
+        match (q.then, q.opts.get(k)) {
+            (Some(h), _) if k == 0 => self.ia_do(h, q.tx),
+            (Some(_), _) => { if let Some(c) = &mut self.st.ia { let n = c.step("o_x", &format!("{} No", q.text)); c.pasos[n].ok = Some(false) } let _ = q.tx.send((true, "El usuario ha dicho que no. No lo hagas ni vuelvas a pedirlo".into())); }
+            (None, Some(o)) => { if let Some(c) = &mut self.st.ia { let n = c.step("o_ia", o); c.pasos[n].ok = Some(true) } let _ = q.tx.send((true, format!("Ha elegido: {o}"))); }
+            _ => {}
+        }
+        self.dirty()
+    }
+    /// Contestar de viva voz a lo que ha preguntado.
+    fn ia_said(&mut self, said: &[String]) {
+        let Some(q) = self.st.ia.as_ref().and_then(|c| c.q.as_ref()) else { return };
+        let v: Vec<String> = said.iter().map(|s| crate::frases::plain(s)).collect();
+        let has = |w: &str| v.iter().any(|s| s.split(|c: char| !c.is_alphanumeric()).any(|x| x == w));
+        // Para lo delicado hace falta un sí sin ningún no
+        if q.then.is_some() { let yes = !has("no") && ["si", "vale", "dale", "claro", "hazlo", "adelante"].iter().any(|w| has(w)); return self.ia_opt(!yes as usize) }
+        let hit = q.opts.iter().position(|o| { let o = crate::frases::plain(o); v.iter().any(|s| s.contains(&o)) });
+        match hit { Some(k) => self.ia_opt(k), None => { if let Some(c) = &mut self.st.ia { c.at = Instant::now(); if let Some(q) = c.q.take() { let n = c.step("o_mic", &said[0]); c.pasos[n].ok = Some(true); let _ = q.tx.send((true, format!("Ha contestado de viva voz: {}", said.join(" / ")))); } } } }
+    }
+    fn ia_do(&mut self, h: ia::Haz, tx: ia::Reply) {
+        use ia::Haz;
+        // Pruebas en seco: lo que tocaría el PC de verdad solo se apunta
+        #[cfg(debug_assertions)]
+        if std::env::var("RUSTY_SECO").is_ok() && matches!(&h, Haz::Web(..) | Haz::Archivo(_) | Haz::Orden(Orden::Volumen(_) | Orden::Silencio(_) | Orden::Suena(_) | Orden::VolApp(..) | Orden::Calla(..) | Orden::Varias(_) | Orden::Apagar(_) | Orden::Reiniciar(_) | Orden::Cancelar | Orden::Suspender | Orden::Bloquear | Orden::Escritorio | Orden::Deshacer | Orden::Energia(_) | Orden::Fondo(_) | Orden::Micro(_) | Orden::Sordo(_) | Orden::Cuelga | Orden::Modo(_) | Orden::SinModo)) {
+            eprintln!("EN SECO: {h:?}");
+            if let Some(c) = &mut self.st.ia { let k = c.step("o_ia", &format!("{h:?}").chars().take(60).collect::<String>()); c.pasos[k].ok = Some(true) }
+            let _ = tx.send((true, "Hecho".into()));
+            return self.dirty()
+        }
+        let step = |s: &mut Self, icon: &str, text: &str| s.st.ia.as_mut().map_or(0, |c| c.step(icon, text));
+        let (k, ok, t) = match h {
+            Haz::Preguntar(q, o) => return self.ia_q(q, o, tx, None),
+            Haz::Confiar | Haz::Libre => return,
+            Haz::Mano(op, sure) => {
+                let (icon, text) = op.show();
+                let k = step(self, icon, &text);
+                crate::manos::send(crate::manos::Pide { op, sure, turn: self.ia_n, k, tx });
+                return self.dirty()
+            }
+            Haz::Spoti(p) => {
+                let icon = self.st.apps.iter().find(|a| a.name.starts_with("Spotify")).map(|a| a.icon.clone()).or_else(|| self.st.all_apps.iter().find(|a| a.name == "Spotify").map(|a| a.icon.clone())).filter(|i| !i.is_empty()).unwrap_or("o_nota".into());
+                let k = step(self, &icon, &p.as_ref().map_or("Mirando tus listas de Spotify".into(), |p| p.label()));
+                let n = self.ia_n;
+                std::thread::spawn(move || {
+                    let r = match &p { Some(p) => crate::spoti::put(p), None => crate::spoti::all() };
+                    if let (Ok(t), Some(_)) = (&r, &p) { crate::bus::post(Msg::Ia(ia::Ev::Paso(n, k, t.clone()))) }
+                    crate::bus::post(Msg::Ia(ia::Ev::Hecho(n, k, r.is_ok())));
+                    let _ = tx.send(match r { Ok(t) => (true, if p.is_some() { format!("Puesto: {t}") } else { t }), Err(e) => (false, e) });
+                });
+                return self.dirty()
+            }
+            Haz::Ventanas => {
+                let k = step(self, "o_open", "Mirando las ventanas");
+                let v: Vec<String> = self.st.apps.iter().flat_map(|a| a.wins.iter().map(|w| { let m = shell::on_monitor(w.0).0 as isize; let s = self.st.screens.iter().find(|s| s.h == m).map_or("?", |s| &s.n); format!("{} | {} | {} | pantalla {s}{}{}", w.0, a.name, w.1.chars().take(90).collect::<String>(), if unsafe { IsIconic(shell::h(w.0)).as_bool() } { " | minimizada" } else { "" }, if w.0 == self.st.active { " | la que está usando" } else { "" }) })).collect();
+                (k, true, if v.is_empty() { "No hay ninguna abierta".into() } else { format!("id | app | título | pantalla\n{}", v.join("\n")) })
+            }
+            Haz::Agenda => {
+                let k = step(self, "campana", "Mirando tu agenda");
+                let (st, mut v) = (&self.st, vec![]);
+                for d in 0..14 { let day = st.now.date.add(d); let mut e: Vec<&crate::state::Event> = st.cfg.events.iter().filter(|e| e.on(day) && !e.done_on(day)).collect(); e.sort_by_key(|e| e.time); for e in e.into_iter().take(12) { v.push(format!("{}{}: {}", day.largo(), e.time.map_or(String::new(), |t| format!(" a las {}", hhmm(t))), e.title)) } }
+                let todo: Vec<&str> = st.cfg.todos.iter().filter(|t| !t.done).take(30).map(|t| t.text.as_str()).collect();
+                (k, true, format!("Calendario:\n{}\nTareas pendientes:\n{}", if v.is_empty() { "nada".into() } else { v.join("\n") }, if todo.is_empty() { "nada".into() } else { todo.join("\n") }))
+            }
+            Haz::Web(u, label) => { let k = step(self, "web", &label); crate::manos::aim(-1); shell::open(&u); (k, true, if crate::manos::on() { "Abierto en su navegador. Tarda un momento: «mirar» para verlo" } else { "Abierto en su navegador" }.into()) }
+            Haz::Archivo(p) => { let n = p.rsplit('\\').next().unwrap_or(&p).to_string(); let k = step(self, "archivo", &format!("Abrir {n}")); if std::path::Path::new(&p).exists() { shell::open(&p); (k, true, "Abierto".into()) } else { (k, false, "Ya no está".into()) } }
+            Haz::Archivos(n, c) => {
+                let k = step(self, "archivo", &match (n.is_empty(), c.is_empty()) { (true, _) => format!("Mirando {c}"), (_, true) => format!("Buscando «{n}»"), _ => format!("Buscando «{n}» en {c}") });
+                if let Some(c) = &mut self.st.ia { c.pasos[k].ok = Some(true) }
+                self.dirty();
+                return ia::files(n, c, tx)
+            }
+            Haz::Ventana(w, what, at, z) => {
+                let Some((name, icon)) = self.st.apps.iter().find(|a| a.wins.iter().any(|x| x.0 == w)).map(|a| (a.name.clone(), a.icon.clone())) else { let _ = tx.send((false, "Esa ventana ya no está. Pide la lista otra vez".into())); return };
+                let k = step(self, &icon, &format!("{} {name}", ["Traer", "Minimizar", "Cerrar", "Colocar"][what as usize % 4]));
+                match what {
+                    0 => { crate::manos::aim(w); self.raise(w); self.glow(&[w]) }
+                    1 => shell::minimize(w), 2 => shell::close(w),
+                    _ => { let m = if at.is_some() { self.whither(at).into_iter().next() } else { None }.unwrap_or_else(|| shell::on_monitor(w)); self.put(vec![(m, vec![(w, z)])], true); self.glow(&[w]) }
+                }
+                (k, true, if what == 2 { "Se le ha pedido que se cierre; puede preguntar si guardar" } else { "Hecho" }.into())
+            }
+            Haz::Orden(o) => {
+                let (mut icon, mut text, sub) = { let s = o.show(&self.st); (s.0.to_string(), s.1, s.2) };
+                match &o {
+                    Orden::Abrir(v, _) | Orden::Cerrar(v) if v.len() == 1 && !v[0].icon.is_empty() => icon = v[0].icon.clone(),
+                    Orden::Modo(m) => text = format!("Modo {}", self.st.cfg.modos[*m].name),
+                    Orden::Apagar(0) => text = "Apagar el PC".into(), Orden::Reiniciar(0) => text = "Reiniciar el PC".into(),
+                    _ => {}
+                }
+                if matches!(o, Orden::Abrir(..) | Orden::Plantilla(..) | Orden::Mosaico(_)) && !sub.is_empty() { text += &format!(" · {}", sub.to_lowercase()) }
+                let k = step(self, &icon, &text);
+                let tiled = match &o { Orden::Mosaico(at) | Orden::Plantilla(_, at) => self.whither(*at), _ => vec![] };
+                // Los avisos de cada orden se los lleva Claude: aquí ya se ve el paso
+                if matches!(o, Orden::Abrir(..)) { crate::manos::aim(-1) }
+                let was = self.st.toast.take();
+                self.obey(o);
+                self.st.osd.until = None;
+                for m in tiled { let ws = shell::arrangeable(m); if !ws.is_empty() { let h = std::mem::take(&mut self.halos); self.glow(&ws); self.halos.extend(h) } }
+                if self.wait.is_some() || !self.queue.is_empty() { self.ia_tx = Some((tx, k)); return self.dirty() }
+                let (ok, t) = verdict(std::mem::replace(&mut self.st.toast, was));
+                (k, ok, t)
+            }
+        };
+        if let Some(c) = &mut self.st.ia { if let Some(p) = c.pasos.get_mut(k) { p.ok = Some(ok) } c.at = Instant::now() }
+        let _ = tx.send((ok, t));
+        self.dirty()
+    }
+    /// Ya están las ventanas que se esperaban: se le cuenta cómo ha ido.
+    fn ia_done(&mut self) {
+        if self.wait.is_some() || !self.queue.is_empty() { return }
+        let Some((tx, k)) = self.ia_tx.take() else { return };
+        let (ok, t) = verdict(self.st.toast.take_if(|t| t.kind == ToastKind::Info));
+        if let Some(c) = &mut self.st.ia { c.at = Instant::now(); if let Some(p) = c.pasos.get_mut(k) { p.ok = Some(ok) } }
+        let _ = tx.send((ok, t));
+        self.dirty()
+    }
+    /// Para lo que esté haciendo o, si ya ha acabado, quita su respuesta.
+    fn ia_stop(&mut self) {
+        let Some(c) = &mut self.st.ia else { return };
+        if c.end.is_some() { self.st.ia = None } else {
+            ia::send(ia::Cmd::Stop); oreja::send(oreja::Cmd::Stop);
+            ia::begin(0);
+            if let Some(d) = &mut self.dedo { d.leave() }
+            c.q = None; c.say = "Parado. Lo que ya estaba hecho se queda".into(); c.end = Some((false, Instant::now() + Duration::from_millis(2200)));
+            if self.ia_tx.take().is_some() { self.queue.clear() }
+            hook::ESC.store(false, Relaxed)
+        }
+        self.dirty()
+    }
+    fn ia_tick(&mut self) -> bool {
+        let Some(c) = &mut self.st.ia else { return false };
+        let t = Instant::now();
+        if let Some((_, e)) = c.end { if t > e { self.st.ia = None; return true } return false }
+        if c.q.as_ref().is_some_and(|q| q.at.elapsed().as_secs() > 45) { if let Some(q) = c.q.take() { let _ = q.tx.send((false, "No ha contestado: no lo hagas".into())); } c.at = t; return true }
+        if c.q.is_none() && self.wait.is_none() && c.at.elapsed().as_secs() > 60 { self.ia_stop(); if let Some(c) = &mut self.st.ia { c.say = "Claude tarda demasiado. Prueba otra vez".into() } return true }
+        false
+    }
+
+    // ── Llamada de Discord ──
+    fn wired(&self) -> bool { self.st.call.as_ref().is_some_and(|c| c.sala.is_some()) }
+    /// Lo que se le dice a la barra no se oye en la llamada: se le pide a Discord. El silencio por programa de Windows no vale,
+    /// porque en los micros calla el aparato entero y la barra se quedaría sorda también.
+    fn hush(&mut self, on: bool) {
+        let go = if on { !self.hushed && self.wired() && self.st.call.as_ref().is_some_and(|c| !c.mic_off) } else { self.hushed };
+        if go { self.hushed = on; save(HUSHED, &on); discord::send(discord::Cmd::Mic(on)) }
+    }
+    fn call_mic(&mut self, off: bool) { if std::mem::take(&mut self.hushed) { save(HUSHED, &false) } if self.wired() { discord::send(discord::Cmd::Mic(off)) } else { llamada::send(llamada::Cmd::Mic(off)) } if let Some(c) = &mut self.st.call { c.mic_off = off } self.dirty() }
+    fn call_deaf(&mut self, on: bool) { if self.wired() { discord::send(discord::Cmd::Deaf(on)) } else { llamada::send(llamada::Cmd::Deaf(on)) } if let Some(c) = &mut self.st.call { c.deaf = on } self.dirty() }
+    /// Con el panel de la llamada abierto se miran los niveles más a menudo.
+    fn call_pace(&mut self) { let f = self.panel_is(&[P::Call]); if f != std::mem::replace(&mut self.call_fast, f) { llamada::send(llamada::Cmd::Fast(f)); discord::send(discord::Cmd::See(f)) } }
+    fn call_end(&mut self) { self.st.call = None; if self.panel_is(&[P::Call]) { self.close_panel(false) } }
+    fn eco(&mut self, e: Option<llamada::Eco>) {
+        self.call_pace();
+        match e {
+            None => { self.hung = false; if self.wired() { if let Some(c) = &mut self.st.call { c.heard = false } } else { self.call_end() } }
+            Some(e) => {
+                // Conectada con Discord, es Discord quien dice cuándo empieza y cuándo acaba
+                if self.hung || (self.st.call.is_none() && matches!(self.st.link, discord::Link::On(_))) { return }
+                let c = self.st.call.get_or_insert_with(llamada::Call::new);
+                c.eco = e; c.heard = true;
+            }
+        }
+        self.dirty()
+    }
+    fn discord(&mut self, e: discord::Ev) {
+        use discord::{Ev, Link};
+        match e {
+            Ev::Link(l) => { if matches!(l, Link::On(_)) && self.panel_is(&[P::CallLink]) && self.st.link != l { self.st.cid_ed.set("") }
+                // Si la barra se cerró de golpe mientras escuchaba, Discord sigue callado: se le devuelve la voz
+                if matches!(l, Link::On(_)) && !self.hushed && crate::state::load(HUSHED).unwrap_or(false) { save(HUSHED, &false); discord::send(discord::Cmd::Mic(false)) }
+                self.st.link = l
+            }
+            Ev::Sala(Some(s)) => { self.hung = false; let c = self.st.call.get_or_insert_with(llamada::Call::new); if let Some(p) = s.people.iter().find(|p| p.me) { c.mic_off = p.mic_off || p.deaf; c.deaf = p.deaf } c.sala = Some(s) }
+            Ev::Sala(None) => { self.a.icons.retain(|k, _| !k.starts_with(discord::PIC)); self.asked.retain(|k| !k.starts_with(discord::PIC)); if self.wired() || (self.st.call.is_some() && matches!(self.st.link, Link::On(_))) { self.hung = self.st.call.as_ref().is_some_and(|c| c.heard); self.call_end() } }
+            Ev::Voz(m, d) => if let Some(c) = &mut self.st.call { c.mic_off = m || d; c.deaf = d },
+            Ev::Permiso(r) => self.st.chat = llamada::Escribe { note: r.err().unwrap_or_default(), ..Default::default() },
+            Ev::Cerrado => self.toast(ToastKind::Info, "o_call", "Discord", "No puedes entrar en ese canal", "Está lleno o no tienes permiso", 5),
+            Ev::Escribe(Some(t)) => match (llamada::window(&self.st), self.open_panel()) {
+                (Some(w), Some((b, _))) => {
+                    let back = self.bars[b].hwnd.0 as isize;
+                    self.typing = Some(Instant::now() + Duration::from_secs(5));
+                    // Una barra al principio abriría las órdenes de Discord
+                    let t = if t.starts_with('/') { format!("\\{t}") } else { t };
+                    let _ = std::thread::Builder::new().name("escribe".into()).spawn(move || { let ok = llamada::type_in(w, &t, back); crate::bus::post(Msg::Typed(ok)) });
+                }
+                _ => { self.st.chat.at = None; self.st.chat.note = "No se ha enviado: el panel se ha cerrado antes".into() }
+            },
+            Ev::Escribe(None) => { self.st.chat.at = None; self.st.chat.note = "Discord no ha querido abrir ese chat".into() }
+            Ev::Dicho => { if self.st.chat.busy() { self.st.dm_ed.set("") } self.st.chat.at = None; self.st.chat.note.clear() }
+        }
+        self.dirty()
+    }
+    fn typed(&mut self, ok: bool) {
+        self.typing = Some(Instant::now() + Duration::from_millis(500));
+        if self.panel_is(&[P::Call]) { self.st.focus = Some(Field::Dm); self.blink() }
+        if !ok { self.st.chat.at = None; self.st.chat.note = "No se ha enviado: ha cambiado la ventana. Prueba otra vez".into() }
+        self.dirty()
     }
     fn mid_typed(&mut self) {
         self.st.ctx = None;
@@ -1661,6 +2395,7 @@ impl App {
         match e.kind {
             "Texto" | "Enlace" | "Imagen" if self.st.mode == busca::CLIPS => if let Some(c) = self.clip_at(k).cloned() { self.mid_close(true); porta::send(porta::Cmd::Put(Box::new(c), how == 0)) },
             "Orden" => { let o = e.launch.split('|').next().and_then(|n| n.parse::<usize>().ok()).and_then(|n| self.st.orders.get(n)).cloned(); if let Some(o) = o { self.order(o) } }
+            busca::IA => { self.mid_close(false); self.ia_ask(&typed, &[typed.clone()]) }
             "Cálculo" => { self.mid_close(true); shell::copy(&e.name); self.toast(ToastKind::Info, "calc", "Copiado", &e.name, "Ya puedes pegarlo", 2) }
             "Ventana" => { let w = e.launch.split('|').next().and_then(|w| w.parse().ok()).unwrap_or(0); self.raise(w); self.mid_close(false) }
             "Archivo" | "Carpeta" if how == 1 => { shell::reveal(&e.launch); self.mid_close(false) }

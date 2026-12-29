@@ -82,12 +82,22 @@ pub fn native_snap(on: Option<bool>) { unsafe {
 /// Cambia cuando el Explorador se reinicia.
 pub fn main_bar() -> isize { bars().first().map_or(0, |b| b.0 as isize) }
 
-/// Proceso guardián: espera a que muera la barra y repone la de Windows.
+/// Proceso guardián: espera a que muera la barra y repone la de Windows. Si ha muerto por un fallo, la vuelve a abrir;
+/// si duró menos de un minuto no, para no entrar en una rueda.
 pub fn guard(pid: u32, old: u32) { unsafe {
-    if let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) { WaitForSingleObject(p, INFINITE); let _ = CloseHandle(p); }
+    let t0 = std::time::Instant::now();
+    let mut code = 0;
+    if let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) { WaitForSingleObject(p, INFINITE); let _ = GetExitCodeProcess(p, &mut code); let _ = CloseHandle(p); }
+    let least = if cfg!(debug_assertions) { std::env::var("RUSTY_VIVIDO").ok().and_then(|v| v.parse().ok()) } else { None }.unwrap_or(60);
+    let again = crate::latido::crashed(code) && t0.elapsed().as_secs() >= least;
     std::thread::sleep(std::time::Duration::from_millis(150));
     // Si ya hay otro Rustydows en marcha, la barra es suya.
-    if FindWindowW(w!("RustydowsMain"), None).is_err() { restore(old) }
+    let test = if cfg!(debug_assertions) { std::env::var("RUSTY_VUELTA").ok() } else { None };
+    if test.is_none() { if FindWindowW(w!("RustydowsMain"), None).is_ok() { return } restore(old) }
+    if !again { return }
+    crate::log(&format!("la barra terminó con {code:#x}: se vuelve a abrir"));
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    if let Ok(e) = std::env::current_exe() { let _ = std::process::Command::new(e).arg("--vuelta").args(test.unwrap_or_default().split_whitespace()).spawn(); }
 } }
 
 /// Reserva la franja de la barra para que las ventanas maximizadas no la tapen.

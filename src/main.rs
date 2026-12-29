@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![allow(dead_code)]
-mod actualiza; mod app; mod audio; mod bus; mod busca; mod centro; mod goxlr; mod instala; mod menu; mod modos; mod ordenes; mod uso; mod porta; mod musica; mod prof; mod demo; mod fx; mod gfx; mod glass; mod hook; mod icons; mod media; mod melt; mod ambient; mod frases; mod walls; mod notif; mod overlay; mod panels; mod shell; mod state; mod sysinfo; mod taskbar; mod tray; mod ui; mod zones;
+#[cfg(debug_assertions)] mod pila;
+mod actualiza; mod alterna; mod app; mod audio; mod bus; mod busca; mod latido; mod centro; mod goxlr; mod habla; mod consola; mod ia; mod oreja; mod discord; mod llamada; mod manos; mod spoti; mod voz; mod instala; mod menu; mod modos; mod ordenes; mod uso; mod porta; mod musica; mod prof; mod demo; mod fx; mod gfx; mod glass; mod hook; mod icons; mod media; mod melt; mod ambient; mod frases; mod walls; mod notif; mod overlay; mod panels; mod shell; mod state; mod sysinfo; mod taskbar; mod tray; mod ui; mod zones;
 
 use app::App;
 use std::cell::RefCell;
@@ -44,6 +45,23 @@ unsafe extern "system" fn bar_proc(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         WM_SETCURSOR => { let _ = SetCursor(LoadCursorW(None, IDC_ARROW).ok()); LRESULT(1) }
         WM_ERASEBKGND => LRESULT(1),
         WM_PAINT => { let _ = windows::Win32::Graphics::Gdi::ValidateRect(Some(w), None); LRESULT(0) }
+        // Con el teclado en nuestra ventana, Alt abriría un menú que no existe y Alt + F4 se llevaría la barra
+        WM_SYSCOMMAND if wp.0 & 0xFFF0 == SC_KEYMENU as usize => LRESULT(0),
+        WM_CLOSE => LRESULT(0),
+        _ => DefWindowProcW(w, m, wp, lp),
+    }
+} }
+
+/// Nuestro Alt + Tab: solo atiende al ratón; el teclado lo lleva el gancho.
+unsafe extern "system" fn alt_proc(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT { unsafe {
+    match m {
+        WM_LBUTTONUP => { let (x, y) = xy(lp); with(|a| a.alt_click(x, y)); LRESULT(0) }
+        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        WM_ERASEBKGND => LRESULT(1),
+        WM_PAINT => { let _ = windows::Win32::Graphics::Gdi::ValidateRect(Some(w), None); LRESULT(0) }
+        // Con el teclado en nuestra ventana, Alt abriría un menú que no existe y Alt + F4 se llevaría la barra
+        WM_SYSCOMMAND if wp.0 & 0xFFF0 == SC_KEYMENU as usize => LRESULT(0),
+        WM_CLOSE => LRESULT(0),
         _ => DefWindowProcW(w, m, wp, lp),
     }
 } }
@@ -63,6 +81,9 @@ unsafe extern "system" fn mid_proc(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         // Avisa ella misma: Windows no cuenta los cambios entre ventanas propias
         WM_ACTIVATE => { if wp.0 & 0xFFFF == 0 { bus::post(bus::Msg::MidOut) } LRESULT(0) }
         WM_KEYDOWN | WM_CHAR | WM_SETCURSOR | WM_ERASEBKGND | WM_PAINT => bar_proc(w, m, wp, lp),
+        // Con el teclado en nuestra ventana, Alt abriría un menú que no existe y Alt + F4 se llevaría la barra
+        WM_SYSCOMMAND if wp.0 & 0xFFF0 == SC_KEYMENU as usize => LRESULT(0),
+        WM_CLOSE => LRESULT(0),
         _ => DefWindowProcW(w, m, wp, lp),
     }
 } }
@@ -104,7 +125,7 @@ unsafe extern "system" fn on_event(_: HWINEVENTHOOK, e: u32, w: HWND, obj: i32, 
     }
 }
 
-fn log(s: &str) { if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(state::dir().join("errores.txt")) { let _ = writeln!(f, "{s}"); } }
+pub fn log(s: &str) { if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(state::dir().join("errores.txt")) { let _ = writeln!(f, "{s}"); } }
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -114,9 +135,12 @@ fn main() {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         if let Some(i) = flag("--vigia") { return taskbar::guard(args[i + 1].parse().unwrap_or(0), args[i + 2].parse().unwrap_or(0)) }
+        if let Some(i) = flag("--manos") { return ia::relay(args.get(i + 1).map_or("", |s| s)) }
         if flag("--fondo").is_some() { if let Err(e) = walls::run() { log(&format!("fondo: {e:?}")) } return }
         if flag("--restaurar").is_some() { return taskbar::restore(0) }
         if let Some(i) = flag("--shot") { let _ = std::fs::create_dir_all(&args[i + 1]); if let Err(e) = demo::shots(&args[i + 1]) { eprintln!("{e:?}"); std::process::exit(1) } return }
+        #[cfg(debug_assertions)]
+        if flag("--llamada-falsa").is_some() { return llamada::fake() }
         #[cfg(debug_assertions)]
         if flag("--bandeja").is_some() { return demo::tray_log() }
         #[cfg(debug_assertions)]
@@ -137,16 +161,16 @@ unsafe fn run(keep: bool, secs: Option<u32>, panel: Option<String>) -> Result<()
     RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(main_proc), hInstance: inst, hIcon: LoadIconW(Some(inst), PCWSTR(1 as _)).unwrap_or_default(), lpszClassName: w!("RustydowsMain"), ..Default::default() });
     RegisterClassW(&WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(bar_proc), hInstance: inst, lpszClassName: w!("RustydowsBar"), hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default() });
     RegisterClassW(&WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(mid_proc), hInstance: inst, lpszClassName: w!("RustydowsCentro"), hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default() });
+    RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(alt_proc), hInstance: inst, lpszClassName: w!("RustydowsAlterna"), hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default() });
     unsafe extern "system" fn plain(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT { unsafe { DefWindowProcW(w, m, wp, lp) } }
     RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(plain), hInstance: inst, lpszClassName: w!("RustydowsZonas"), ..Default::default() });
     let main = CreateWindowExW(WS_EX_TOOLWINDOW, w!("RustydowsMain"), w!("Rustydows"), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst), None)?;
     let old = taskbar::state();
-    if !keep {
+    if !keep || (cfg!(debug_assertions) && std::env::var("RUSTY_VUELTA").is_ok()) {
         // El guardián arranca antes de tocar nada
         use std::os::windows::process::CommandExt;
         std::process::Command::new(std::env::current_exe().map_err(|_| Error::from(E_FAIL))?).args(["--vigia", &GetCurrentProcessId().to_string(), &old.to_string()]).creation_flags(0x0800_0000).spawn().map_err(|_| Error::from(E_FAIL))?;
-        BARRA.store(taskbar::main_bar(), std::sync::atomic::Ordering::Relaxed);
-        taskbar::hide(true);
+        if !keep { BARRA.store(taskbar::main_bar(), std::sync::atomic::Ordering::Relaxed); taskbar::hide(true) }
     }
     let app = App::new(main, inst, keep)?;
     APP.with(|a| *a.borrow_mut() = Some(app));
@@ -162,14 +186,18 @@ unsafe fn run(keep: bool, secs: Option<u32>, panel: Option<String>) -> Result<()
     if panel.as_deref() == Some("Centro") { with(|a| a.hot('q')); }
     if let Some(p) = panel { if let Some(p) = ui::P::ALL.into_iter().find(|x| format!("{x:?}") == p) { with(|a| a.open_panel_on(0, p)); } }
     let mut m = MSG::default();
+    #[cfg(debug_assertions)] pila::watch();
+    latido::watch(main.0 as isize);
+    if std::env::args().any(|a| a == "--vuelta") { with(|a| a.back()); }
     'l: loop {
-        while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { if m.message == WM_QUIT { break 'l } let _ = TranslateMessage(&m); DispatchMessageW(&m); }
+        latido::busy(None);
+        while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { if m.message == WM_QUIT { break 'l } latido::busy(Some(m.message)); let _ = TranslateMessage(&m); DispatchMessageW(&m); }
         if secs.is_some_and(|s| t0.elapsed().as_secs() >= s as u64) { break }
         // Con la gráfica llena por un juego, se espera a la imagen anterior sin dejar de atender al teclado y al ratón
         match with(|a| if !a.animating() { None } else { let ev = a.held(); if ev.is_none() { a.render() } Some(ev) }) {
             Some(Some(None)) => {}
-            Some(Some(Some(ev))) => { MsgWaitForMultipleObjects(Some(&[ev]), false, 100, QS_ALLINPUT); }
-            _ => { let _ = WaitMessage(); }
+            Some(Some(Some(ev))) => { latido::rest(); MsgWaitForMultipleObjects(Some(&[ev]), false, 100, QS_ALLINPUT); }
+            _ => { latido::rest(); let _ = WaitMessage(); }
         }
     }
     for h in hooks { let _ = UnhookWinEvent(h); }

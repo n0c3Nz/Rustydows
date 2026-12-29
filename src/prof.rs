@@ -10,7 +10,7 @@ mod on {
     struct St { by: BTreeMap<&'static str, (u64, u32)>, t: Instant, tsc: u64, all: u64 }
     thread_local!(static S: RefCell<Option<St>> = const { RefCell::new(None) });
     pub struct Span(&'static str, u64);
-    pub fn span(n: &'static str) -> Span { Span(n, cyc()) }
+    pub fn span(n: &'static str) -> Span { crate::latido::step(n); Span(n, cyc()) }
     impl Drop for Span { fn drop(&mut self) {
         let d = cyc() - self.1;
         S.with(|s| {
@@ -32,4 +32,4 @@ mod on {
 }
 #[cfg(debug_assertions)] pub use on::span;
 #[cfg(not(debug_assertions))] pub struct Span;
-#[cfg(not(debug_assertions))] #[inline(always)] pub fn span(_: &'static str) -> Span { Span }
+#[cfg(not(debug_assertions))] #[inline(always)] pub fn span(n: &'static str) -> Span { crate::latido::step(n); Span }

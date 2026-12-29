@@ -51,18 +51,12 @@ impl Audio {
     } }
     /// Sesiones de sonido de una app en TODAS las salidas activas: con mezcladores como GoXLR o Sonar
     /// cada app suena por la suya y no por la predeterminada.
-    fn sessions(&self, is: impl Fn(u32) -> bool) -> Vec<IAudioSessionControl2> { unsafe {
-        let mut out = vec![];
-        let Ok(all) = self.en.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) else { return out };
-        for k in 0..all.GetCount().unwrap_or(0) {
-            let Ok(m) = all.Item(k).and_then(|d| d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)) else { continue };
-            let Ok(e) = m.GetSessionEnumerator() else { continue };
-            for i in 0..e.GetCount().unwrap_or(0) {
-                let Ok(s) = e.GetSession(i).and_then(|s| s.cast::<IAudioSessionControl2>()) else { continue };
-                if s.GetProcessId().is_ok_and(|p| p != 0 && is(p)) { out.push(s) }
-            }
-        }
-        out
+    fn sessions(&self, is: impl Fn(u32) -> bool) -> Vec<IAudioSessionControl2> { sessions(&self.en, eRender, is) }
+    /// Pone el volumen de una app (`Ok`) o la silencia (`Err`). Devuelve si la ha encontrado.
+    pub fn app_put(&self, v: std::result::Result<f32, bool>, is: impl Fn(u32) -> bool) -> bool { unsafe {
+        let mut any = false;
+        for s in self.sessions(is) { let Ok(x) = s.cast::<ISimpleAudioVolume>() else { continue }; any |= match v { Ok(v) => x.SetMasterVolume(v.clamp(0.0, 1.0), &MINE), Err(m) => x.SetMute(m, &MINE) }.is_ok() }
+        any
     } }
     /// Cambia solo el volumen de las sesiones cuyo proceso cumple `is`. None si no tiene ninguna.
     pub fn app(&self, delta: f32, is: impl Fn(u32) -> bool) -> Option<f32> { unsafe {
@@ -78,3 +72,17 @@ impl Audio {
     /// Elige a quién miden las barritas de música.
     pub fn follow(&mut self, is: impl Fn(u32) -> bool) { self.meters = self.sessions(is).iter().filter_map(|s| s.cast().ok()).collect() }
 }
+/// Lo mismo para quien no tiene la barra a mano: las que suenan (`eRender`) o las que escuchan (`eCapture`).
+pub fn sessions(en: &IMMDeviceEnumerator, way: EDataFlow, is: impl Fn(u32) -> bool) -> Vec<IAudioSessionControl2> { unsafe {
+    let mut out = vec![];
+    let Ok(all) = en.EnumAudioEndpoints(way, DEVICE_STATE_ACTIVE) else { return out };
+    for k in 0..all.GetCount().unwrap_or(0) {
+        let Ok(m) = all.Item(k).and_then(|d| d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)) else { continue };
+        let Ok(e) = m.GetSessionEnumerator() else { continue };
+        for i in 0..e.GetCount().unwrap_or(0) {
+            let Ok(s) = e.GetSession(i).and_then(|s| s.cast::<IAudioSessionControl2>()) else { continue };
+            if s.GetProcessId().is_ok_and(|p| p != 0 && is(p)) { out.push(s) }
+        }
+    }
+    out
+} }

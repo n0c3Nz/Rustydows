@@ -1,4 +1,5 @@
 //! Órdenes que se escriben en el buscador: "apagar en 30 min", "temporizador 10", "modo ahorro"…
+use crate::habla::{Como, Donde, Quien};
 use crate::frases::{number, parse_event, plain};
 use crate::state::*;
 
@@ -6,7 +7,18 @@ use crate::state::*;
 pub enum Orden {
     /// Apagar o reiniciar dentro de tantos segundos; 0 es ahora mismo.
     Apagar(u32), Reiniciar(u32), Cancelar, Suspender, Bloquear,
-    Tempo(u32), ParaTempo, Energia(u8), Volumen(u8), Silencio(bool), Modo(usize), SinModo, Actualizar, Tarea(String), Evento(String),
+    Tempo(u32), ParaTempo, Energia(u8), Volumen(u8), Silencio(bool), Modo(usize), SinModo, Actualizar,
+    /// Colocar ventanas, abrir y cerrar apps, fondos y paneles.
+    Plantilla(usize, Option<Donde>), Mosaico(Option<Donde>), Abrir(Vec<Quien>, Como), Cerrar(Vec<Quien>), Fondo(u8), Panel(crate::ui::P), Escritorio, Deshacer,
+    /// Sonido: subir o bajar, una app (cuánto o a cuánto) y silenciarla, y la música (pausa, sigue, siguiente, anterior).
+    Sube(i8), VolApp(Quien, Option<i8>, u8), Calla(Quien, bool), Suena(u8),
+    /// Algo de Spotify, por su nombre.
+    Spoti(crate::spoti::Pide),
+    /// Llamada de Discord.
+    Micro(bool), Sordo(bool), Cuelga,
+    /// Varias seguidas.
+    Varias(Vec<Orden>),
+    Tarea(String), Evento(String),
 }
 use Orden::*;
 
@@ -65,7 +77,7 @@ pub fn parse(text: &str, now: Now, modos: &[crate::modos::Modo], put: Option<usi
     if let Some(r) = strip(t, &["reiniciar", "reinicia", "reinicio", "restart"]) { return when(r, now).map(Reiniciar) }
     match t {
         "suspender" | "suspende" | "dormir" | "suspender el pc" => return Some(Suspender),
-        "bloquear" | "bloquea" | "bloquear el pc" | "bloquear pantalla" => return Some(Bloquear),
+        "bloquear" | "bloquea" | "bloquea el pc" | "bloquear el pc" | "bloquear pantalla" => return Some(Bloquear),
         "modo ahorro" | "ahorro" | "ahorro de energia" | "modo ahorro de energia" => return Some(Energia(0)),
         "modo equilibrado" | "modo normal" | "quitar modo ahorro" | "quitar ahorro" => return Some(Energia(1)),
         "modo rendimiento" | "maximo rendimiento" | "modo turbo" => return Some(Energia(2)),
@@ -95,6 +107,8 @@ pub fn span(s: u32) -> String {
     let (h, m, x) = (s / 3600, s / 60 % 60, s % 60);
     [(h, "h"), (m, "min"), (x, "s")].iter().filter(|v| v.0 > 0).map(|v| format!("{} {}", v.0, v.1)).collect::<Vec<_>>().join(" ")
 }
+fn join(v: &[Quien]) -> String { let n: Vec<&str> = v.iter().map(|q| q.name.as_str()).collect(); match n.split_last() { Some((l, r)) if !r.is_empty() => format!("{} y {l}", r.join(", ")), Some((l, _)) => l.to_string(), None => String::new() } }
+fn wher(st: &State, at: Option<Donde>) -> String { match at { Some(Donde::Todas) => "En todas las pantallas".into(), Some(Donde::Una(k)) => st.screens.get(k).map_or(String::new(), |s| format!("En la pantalla {}", s.n)), None => "En la pantalla donde estás".into() } }
 fn clock(now: Now, secs: u32) -> String { let m = (now.mins() as u32 * 60 + now.s as u32 + secs) / 60 % 1440; hhmm(m as u16) }
 
 impl Orden {
@@ -119,6 +133,21 @@ impl Orden {
             Silencio(on) => ("o_mute", if *on { "Silenciar el PC" } else { "Quitar el silencio" }.into(), String::new()),
             Modo(k) => (["modo0", "modo1", "modo2", "modo3", "modo4", "modo5", "modo6", "modo7"][st.cfg.modos.get(*k).map_or(0, |m| m.icon as usize % 8)], st.cfg.modos.get(*k).map_or(String::new(), |m| if st.cfg.modo == Some(*k) { format!("Quitar el modo {}", m.name) } else { format!("Modo {}", m.name) }), st.cfg.modos.get(*k).map_or(String::new(), |m| if st.cfg.modo == Some(*k) { "Todo vuelve a como estaba".into() } else { crate::modos::summary(st, m) })),
             Actualizar => ("o_again", "Buscar actualizaciones".into(), format!("Tienes la {}", crate::actualiza::VER)),
+            Varias(v) => ("o_grid", v.iter().map(|o| o.show(st).1).collect::<Vec<_>>().join(" · "), "Una detrás de otra".into()),
+            Plantilla(k, at) => ("o_grid", format!("Plantilla {}", st.cfg.layouts.get(*k).map_or("", |l| &l.name)), wher(st, *at)),
+            Mosaico(at) => ("o_grid", "Ventanas en mosaico".into(), wher(st, *at)),
+            Abrir(v, c) => ("o_open", format!("Abrir {}", join(v)), { let how = if c.tile { "En mosaico".into() } else if let Some(l) = c.layout.and_then(|k| st.cfg.layouts.get(k)) { format!("Plantilla {}", l.name) } else { String::new() }; let w = if c.at.is_some() { wher(st, c.at) } else { String::new() }; if how.is_empty() || w.is_empty() { how + &w } else { format!("{how} · {w}") } }),
+            Cerrar(v) => ("o_x", format!("Cerrar {}", join(v)), String::new()),
+            Fondo(k) => ("o_open", if *k == 0 { "El fondo de Windows".into() } else { format!("Fondo {}", crate::walls::NAMES[(*k as usize - 1) % crate::walls::N]) }, String::new()),
+            Panel(p) => ("o_open", format!("Abrir {}", crate::habla::panel(*p)), String::new()),
+            Escritorio => ("o_open", "Minimizar todo".into(), String::new()), Deshacer => ("o_again", "Dejar las ventanas como estaban".into(), String::new()),
+            Sube(d) => ("o_vol", if *d > 0 { "Subir el volumen" } else { "Bajar el volumen" }.into(), String::new()),
+            VolApp(q, d, v) => ("o_vol", match d { Some(d) if *d > 0 => format!("Subir {}", q.name), Some(_) => format!("Bajar {}", q.name), None => format!("{} al {v} %", q.name) }, String::new()),
+            Calla(q, on) => ("o_mute", format!("{} {}", if *on { "Silenciar" } else { "Oír" }, q.name), String::new()),
+            Suena(k) => ("o_vol", ["Pausar la música", "Seguir con la música", "Siguiente canción", "Canción anterior"][*k as usize % 4].into(), String::new()),
+            Spoti(p) => ("o_nota", format!("{} {}", if p.queue { "Añadir" } else { "Poner" }, p.label()), "Spotify".into()),
+            Micro(off) => ("o_mic", if *off { "Silenciar tu micro" } else { "Activar tu micro" }.into(), "Discord".into()),
+            Sordo(on) => ("o_mute", if *on { "Silenciar la llamada" } else { "Oír la llamada" }.into(), "Discord".into()), Cuelga => ("o_x", "Colgar la llamada".into(), "Discord".into()),
             SinModo => ("o_x", "Quitar el modo".into(), "Todo vuelve a como estaba".into()),
             Tarea(t) => ("o_todo", t.clone(), "Añadir a las tareas".into()),
             Evento(t) => { let p = parse_event(t, n); ("campana", p.title.clone(), format!("Recordatorio · {}{}", p.date.unwrap_or(n.date).largo(), p.time.map_or(String::new(), |h| format!(" a las {}", hhmm(h))))) }

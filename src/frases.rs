@@ -56,11 +56,12 @@ fn month(w: &str) -> Option<u8> {
     let at = |l: &[&str; 12]| l.iter().position(|m| *m == w);
     at(&MESES).or_else(|| at(&EN)).or_else(|| at(&C)).or(match w { "sept" | "setiembre" => Some(8), _ => None }).map(|m| m as u8 + 1)
 }
+/// Del cero al treinta.
+pub const NUMS: [&str; 31] = ["cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce", "trece", "catorce", "quince", "dieciseis", "diecisiete", "dieciocho", "diecinueve", "veinte", "veintiuno", "veintidos", "veintitres", "veinticuatro", "veinticinco", "veintiseis", "veintisiete", "veintiocho", "veintinueve", "treinta"];
 pub fn number(w: &str) -> Option<i64> {
     if !w.is_empty() && w.len() < 5 && w.bytes().all(|b| b.is_ascii_digit()) { return w.parse().ok() }
-    const ES: [&str; 31] = ["cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce", "trece", "catorce", "quince", "dieciseis", "diecisiete", "dieciocho", "diecinueve", "veinte", "veintiuno", "veintidos", "veintitres", "veinticuatro", "veinticinco", "veintiseis", "veintisiete", "veintiocho", "veintinueve", "treinta"];
     const EN: [&str; 13] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
-    ES.iter().position(|n| *n == w).or_else(|| EN.iter().position(|n| *n == w)).map(|n| n as i64)
+    NUMS.iter().position(|n| *n == w).or_else(|| EN.iter().position(|n| *n == w)).map(|n| n as i64)
         .or(match w { "un" | "una" => Some(1), "veintiun" | "veintiuna" => Some(21), "cuarenta" => Some(40), "cincuenta" => Some(50), "noventa" => Some(90), _ => None })
 }
 

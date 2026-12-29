@@ -219,6 +219,17 @@ pub fn open_admin(launch: &str, i: &crate::menu::Info) {
     crate::bus::com_thread("administrador", true, move || unsafe { ShellExecuteW(None, w!("runas"), &w, None, &dir, SW_SHOWNORMAL); });
 }
 pub fn focus(w: isize) { unsafe { if IsIconic(h(w)).as_bool() { let _ = ShowWindowAsync(h(w), SW_RESTORE); } let _ = SetForegroundWindow(h(w)); } }
+/// La pone delante y espera a que lo esté.
+pub fn front(w: isize) -> bool { unsafe {
+    let nap = |n| std::thread::sleep(std::time::Duration::from_millis(n));
+    if IsIconic(h(w)).as_bool() { let _ = ShowWindow(h(w), SW_RESTORE); nap(250) }
+    if GetForegroundWindow() != h(w) {
+        if !SetForegroundWindow(h(w)).as_bool() || GetForegroundWindow() != h(w) { crate::hook::tap(0xE8); let _ = SetForegroundWindow(h(w)); }
+        let t = std::time::Instant::now();
+        while GetForegroundWindow() != h(w) && t.elapsed().as_millis() < 600 { nap(10) }
+    }
+    GetForegroundWindow() == h(w)
+} }
 pub fn minimize(w: isize) { unsafe { let _ = ShowWindowAsync(h(w), SW_MINIMIZE); } }
 pub fn close(w: isize) { unsafe { let _ = PostMessageW(Some(h(w)), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0)); } }
 
@@ -282,6 +293,8 @@ unsafe fn raise(list: &[(isize, I4)], ok: impl Fn(isize) -> bool) { unsafe {
         if GetWindowLongPtrW(h(*w), GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 { continue }
         for z in [HWND_TOPMOST, HWND_NOTOPMOST] { let _ = SetWindowPos(h(*w), Some(z), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
     }
+    // Pruebas: sin quitar el teclado a quien lo tenga
+    if cfg!(debug_assertions) && std::env::var("RUSTY_LATERAL").is_ok() { return }
     if let Some(w) = list.first() { let _ = SetForegroundWindow(h(w.0)); }
 } }
 /// Algunas apps que se dibujan solas con la gráfica (Discord 2, por ejemplo) pierden el cambio de tamaño si llega justo
@@ -312,6 +325,22 @@ pub fn undo(v: Before) { std::thread::spawn(move || unsafe {
     for (w, p) in &v { if ok(*w) { for _ in 0..2 { let _ = SetWindowPlacement(h(*w), p); } } }
     settle(v.iter().map(|x| x.0).filter(|w| ok(*w)));
 }); }
+/// ¿Lleva la persona el ratón? Los juegos lo esconden o lo encierran en su ventana.
+pub fn cursor_free() -> bool { unsafe {
+    #[cfg(debug_assertions)]
+    if std::env::var("RUSTY_RATON").is_ok() { return true }
+    let mut c = CURSORINFO { cbSize: std::mem::size_of::<CURSORINFO>() as u32, ..Default::default() };
+    let mut r = RECT::default();
+    if GetCursorInfo(&mut c).is_err() || c.flags != CURSOR_SHOWING || GetClipCursor(&mut r).is_err() { return false }
+    r.right - r.left >= GetSystemMetrics(SM_CXVIRTUALSCREEN) && r.bottom - r.top >= GetSystemMetrics(SM_CYVIRTUALSCREEN)
+} }
+/// ¿Está `a` por delante de `b`?
+pub fn above(a: HWND, b: HWND) -> bool { unsafe {
+    if a.is_invalid() || a == b { return false }
+    let mut w = b;
+    for _ in 0..200 { match GetWindow(w, GW_HWNDPREV) { Ok(p) if p == a => return true, Ok(p) if !p.is_invalid() => w = p, _ => return false } }
+    false
+} }
 /// Dónde está el ratón. En las pruebas automáticas lo dice un archivo, para no mover el de verdad.
 pub fn cursor() -> POINT { unsafe {
     #[cfg(debug_assertions)]
@@ -412,7 +441,44 @@ pub fn restore(list: Vec<Placed>, then: Vec<(String, usize)>) {
                 }
             }
         }
-        post(Msg::Busy(None)); if !then.is_empty() { post(Msg::Laid(then)) }
+        if !then.is_empty() { post(Msg::Laid(then)) }
+        post(Msg::Busy(None));
+    });
+}
+
+/// Abre (o busca, si ya lo están) varias apps y, cuando están sus ventanas, avisa para colocarlas.
+pub fn gather(list: Vec<crate::habla::Quien>, how: crate::habla::Como, here: usize) {
+    crate::bus::com_thread("juntar", true, move || {
+        let mut used: Vec<isize> = vec![];
+        let n = list.len();
+        let mut lost = vec![];
+        for (k, q) in list.iter().enumerate() {
+            if n > 1 { post(Msg::Busy(Some(format!("Abriendo {}  {} de {n}", q.name, k + 1)))) }
+            let (mut exe, mut id) = (q.exe.clone(), q.aumid.clone());
+            // De la lista de aplicaciones solo se sabe la entrada: el programa se averigua ahora
+            if exe.is_empty() && id.is_empty() {
+                let e = Entry { name: q.name.clone(), kind: "App", icon: q.icon.clone(), launch: q.launch.clone() };
+                let p = crate::menu::pin(&e, &crate::menu::info(&e), &[]);
+                (exe, id) = (p.exe, p.aumid);
+            }
+            let dir = exe.to_lowercase().rsplit_once('\\').map(|x| format!("{}\\", x.0)).filter(|d| d.matches('\\').count() > 2 && !d.contains("\\windows\\"));
+            let old = windows();
+            let is = |w: isize| { let i = window_id(w); matches(&exe, &id, &i) || dir.as_ref().is_some_and(|d| i.exe.to_lowercase().starts_with(d)) };
+            let mut w = old.iter().copied().find(|w| !used.contains(w) && is(*w));
+            if w.is_none() {
+                unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(&q.launch), None, None, SW_SHOWNORMAL); }
+                let t = Instant::now();
+                while w.is_none() && t.elapsed() < Duration::from_secs(15) {
+                    std::thread::sleep(Duration::from_millis(120));
+                    let new: Vec<isize> = windows().into_iter().filter(|w| !old.contains(w) && !used.contains(w)).collect();
+                    // Las que ponen otra ventana de arranque primero (Discord, juegos) acaban en una que se puede cambiar de tamaño
+                    w = new.iter().copied().find(|w| is(*w) && resizable(*w)).or_else(|| (t.elapsed().as_secs() > 4).then(|| new.first().copied()).flatten());
+                }
+            }
+            match w { Some(w) => used.push(w), None => lost.push(q.name.clone()) }
+        }
+        post(Msg::Ready(used, how, here, lost));
+        post(Msg::Busy(None));
     });
 }
 

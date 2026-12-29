@@ -14,6 +14,8 @@ use std::time::Instant;
 pub const MODES: [&str; 6] = ["Todo", "Apps", "Ventanas", "Archivos", "Web", "Portapapeles"];
 /// Sección del portapapeles.
 pub const CLIPS: u8 = 5;
+/// Fila que le pasa lo escrito a Claude.
+pub const IA: &str = "Pedírselo a Claude";
 /// Buscadores: nombre, prefijo para usarlo desde "Todo" y dirección.
 pub const WEBS: [(&str, &str, &str); 7] = [
     ("Google", "g", "https://www.google.com/search?q="), ("YouTube", "yt", "https://www.youtube.com/results?search_query="), ("Wikipedia", "wiki", "https://es.wikipedia.org/w/index.php?search="),
@@ -21,10 +23,10 @@ pub const WEBS: [(&str, &str, &str); 7] = [
 ];
 const KINDS: [&str; 7] = ["Buscar en Google", "Buscar en YouTube", "Buscar en Wikipedia", "Buscar en Maps", "Buscar en GitHub", "Buscar imágenes", "Traducir al español"];
 
-fn esc(s: &str) -> String { s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
+pub fn esc(s: &str) -> String { s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
 pub fn web(k: usize, q: &str) -> Entry { Entry { name: q.trim().into(), kind: KINDS[k], icon: "web".into(), launch: format!("{}{}", WEBS[k].2, esc(q.trim())) } }
 /// "yt gatos" busca gatos en YouTube.
-fn bang(t: &str) -> Option<(usize, &str)> { let (p, q) = t.split_once(' ')?; let k = WEBS.iter().position(|w| w.1.eq_ignore_ascii_case(p))?; (!q.trim().is_empty()).then_some((k, q.trim())) }
+pub fn bang(t: &str) -> Option<(usize, &str)> { let (p, q) = t.split_once(' ')?; let k = WEBS.iter().position(|w| w.1.eq_ignore_ascii_case(p))?; (!q.trim().is_empty()).then_some((k, q.trim())) }
 /// Dirección web escrita tal cual. "main.rs" no cuenta: solo terminaciones que casi nunca son un archivo.
 pub fn url(t: &str) -> Option<String> {
     let t = t.trim();
@@ -142,6 +144,15 @@ pub fn refresh() {
     });
 }
 
+/// Los archivos y carpetas que más se parecen, con si son carpeta. Espera al resultado: no llamar desde la interfaz.
+pub fn look(q: &str, max: usize) -> Vec<(String, bool)> {
+    refresh();
+    // Recién encendido puede no haber lista todavía
+    for _ in 0..40 { if INDEX.read().is_ok_and(|i| i.is_some()) { break } std::thread::sleep(std::time::Duration::from_millis(100)) }
+    let Some(x) = INDEX.read().ok().and_then(|i| i.clone()) else { return vec![] };
+    x.find(q, max * 3, || false).into_iter().map(|h| (x.path(h.1), x.dir[h.1] & FOLDER != 0)).filter(|p| p.0.exists()).take(max).map(|p| (p.0.to_string_lossy().into(), p.1)).collect()
+}
+
 /// Pide archivos para lo escrito. La respuesta llega como `Msg::Found` con el mismo número.
 pub fn ask(q: &str) -> u32 {
     static TX: OnceLock<Sender<(u32, String)>> = OnceLock::new();
@@ -209,7 +220,17 @@ impl State {
             if m == 0 { let have: HashSet<String> = v.iter().map(|e| e.launch.clone()).collect(); v.extend(self.apps.iter().filter(|a| a.pinned && a.wins.is_empty() && !have.contains(&a.launch)).map(|a| Entry { name: a.name.clone(), kind: "App", icon: a.icon.clone(), launch: a.launch.clone() })) }
             if m == 1 { v.extend(self.all_apps.iter().cloned()); v.sort_by(|a, b| self.uso.score(&b.launch, day).total_cmp(&self.uso.score(&a.launch, day))) }
         } else {
-            if m == 0 { if let Some(o) = ordenes::parse(&t, self.now, &self.cfg.modos, self.cfg.modo) { push(self, &mut v, o) } }
+            if m == 0 {
+                let o = ordenes::parse(&t, self.now, &self.cfg.modos, self.cfg.modo).or_else(|| {
+                    // Lo mismo que se le puede decir de viva voz. Lo que ya se encuentra solo (una app) no se repite
+                    let w = q.split_whitespace().next()?;
+                    let one = q.split_whitespace().count() < 2;
+                    if one || !crate::habla::starts(w) { return None }
+                    let mut o = crate::habla::Voc::new(self, self.here).parse(&t)?;
+                    Some(if o.len() == 1 { o.remove(0) } else { Orden::Varias(o) })
+                });
+                if let Some(o) = o { push(self, &mut v, o) }
+            }
             if matches!(m, 0 | 4) {
                 if let Some(u) = url(&t) { v.push(Entry { name: t.clone(), kind: "Abrir en el navegador", icon: "web".into(), launch: u }) }
                 if let Some((k, q)) = bang(&t) { v.push(web(k, q)) }
@@ -237,6 +258,8 @@ impl State {
             }
             if matches!(m, 0 | 3) { let have: HashSet<String> = v.iter().map(|e| e.launch.clone()).collect(); let mut f: Vec<Entry> = self.found.clone(); f.sort_by_key(|e| -self.uso.boost(&e.launch, &q, day)); v.extend(f.iter().filter(|e| !have.contains(&e.launch)).take(if m == 0 { 20 } else { 60 }).cloned()) }
             if m == 4 { for k in 0..WEBS.len() { v.push(web(k, &t)) } } else if m == 0 { v.push(web(0, &t)) }
+            // Una frase que no es ninguna orden: la primera fila es pedírselo a Claude
+            if m == 0 && self.cfg.ia && q.split_whitespace().count() > 2 { let at = if self.orders.is_empty() && v.first().is_none_or(|e| !matches!(e.kind, "Ventana" | "App")) { 0 } else { v.len() }; v.insert(at, Entry { name: t.clone(), kind: IA, icon: "o_ia".into(), launch: String::new() }) }
         }
         self.results = v;
         // Si llegan archivos mientras se elige, la elección no se mueve de sitio

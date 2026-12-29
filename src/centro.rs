@@ -47,8 +47,11 @@ impl Center {
         if let Some(l) = &mut self.glass { if l.set(&[(r(AIR, AIR + (1.0 - e) * 10.0, self.w, self.h), 26.0, e)], self.k).is_err() { self.glass = None } }
         // En reposo no debe pedir un fotograma tras otro
         if !self.need { self.last = None }
-        ok & self.surf.swap.show(1).is_ok()
+        let ok = ok & self.surf.swap.show(1).is_ok();
+        self.need |= self.surf.swap.missed();
+        ok
     }
+    pub fn missed(&self) -> bool { self.surf.swap.missed() }
     fn draw(&mut self, g: &Gfx, st: &State, a: &Assets, dt: f32) -> bool {
         self.t = (self.t + dt / 0.16).min(1.0);
         let e = ease(self.t);
@@ -66,7 +69,7 @@ pub fn scene(g: &Gfx, st: &State, a: &Assets, i: &mut Inter, face: Face, q: R, d
     g.push(q.inset(-AIR), 0.0, op, None);
     base(g, &st.cfg, q, 26.0);
     g.shift(q.x, q.y);
-    let mut u = Ui { g, st, a, i, ox: q.x, oy: q.y, live: true, acc: accent(&st.cfg), clip: None };
+    let mut u = Ui { g, st, a, i, ox: q.x, oy: q.y, live: true, acc: accent(&st.cfg), clip: None, d: 0 };
     match face { Face::Find => { let m = crate::menu::below(&mut u); find(&mut u, q.w, q.h); crate::menu::draw(&mut u, m, q.w, q.h) } Face::Keys => keys(&mut u, q.w) }
     g.shift(0.0, 0.0);
     g.pop();
@@ -200,10 +203,11 @@ pub fn groups(st: &State) -> [Vec<Group>; 3] {
     let c = &st.cfg;
     let mut open: Vec<Line> = vec![];
     if c.win_key { open.push((&["Win"], "Lanzador de la barra")) }
-    if c.win_panels { open.extend_from_slice(&[(&["Win", "Q"], "Buscador del centro"), (&["Win", "H"], "Esta chuleta"), (&["Win", "S"], "Lanzador de la barra"), (&["Win", "N"], "Avisos y semana"), (&["Win", "A"], "Centro de control"), (&["Win", "W"], "Panel del día"), (&["Win", "B"], "Iconos en segundo plano")]) }
+    if c.win_panels { open.extend_from_slice(&[(&["Win", "Q"], "Buscador del centro"), (&["Win", "H"], "Esta chuleta"), (&["Win", "J"], "Hablarle a la barra"), (&["Win", "S"], "Lanzador de la barra"), (&["Win", "N"], "Avisos y semana"), (&["Win", "A"], "Centro de control"), (&["Win", "W"], "Panel del día"), (&["Win", "B"], "Iconos en segundo plano")]) }
     let mut tools: Vec<Line> = vec![(&["Win", "Alt", "T"], "Panel del día"), (&["Win", "Alt", "O"], "Modos"), (&["Win", "Alt", "N"], "Notas"), (&["Win", "Alt", "C"], "Calculadora"), (&["Win", "Alt", "D"], "Calendario"), (&["Win", "Alt", "M"], "Notificaciones")];
     if st.gx.is_some() { tools.push((&["Win", "Alt", "X"], "Routing del GoXLR")) }
     let mut wins: Vec<Line> = vec![];
+    if c.alt < 3 { wins.push((&["Alt", "Tab"], "Cambiar de ventana")) }
     if c.only_ours { wins.extend_from_slice(&[(&["Win", "← →"], "Llevar a la zona vecina"), (&["Win", "↑"], "Maximizar"), (&["Win", "↓"], "Restaurar o minimizar"), (&["Win", "Z"], "Plantillas")]) }
     else { wins.push((&["Win", "Alt", "Z"], "Plantillas")) }
     wins.extend_from_slice(&[(&["Win", "Alt", "← ↑ ↓ →"], "Mover por las zonas"), (&["Win", "Ctrl", "1 – 9"], "Aplicar una plantilla"), (&["Win", "Ctrl", "0"], "Dejarlas como estaban"), (&["Ctrl", "Alt", "G"], "Mosaico con todas")]);

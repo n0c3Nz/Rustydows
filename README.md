@@ -30,11 +30,17 @@ Rustydows ocupa el sitio de la barra de Windows mientras está abierta. Cada isl
 ## Qué trae
 
 - **Buscador** de apps, ventanas, archivos y web, con historial del portapapeles, cuentas y órdenes como `apagar en 30 min`.
+- **Alt + Tab propio**, con las ventanas en vivo: carrusel, cinta o lista. También puedes dejar el de Windows.
 - **Plantillas de ventanas**, iguales en todas las pantallas o una distinta en cada una, y mosaicos por aplicación.
 - **Modos**: un clic abre tus apps en su sitio, con sus páginas, su plantilla y su fondo.
+- **Háblale**: mantén `Win + J` y di `abre Discord y Spotify en mosaico en la pantalla dos`. Sin internet.
+- **Pídeselo a Claude**, si quieres: con tu propio [Claude Code](https://code.claude.com/docs) entiende frases libres, como `prepárame la pantalla pequeña para estudiar`, y ves cada paso en la barra. Viene apagado.
+- **Modo libre**, si también lo enciendes: Claude maneja el navegador y tus apps a la vista, y pregunta antes de enviar, comprar o borrar.
+- **Spotify por su nombre**: `pon mi lista de correr`, `pon algo de Estopa`. Sin conectar nada.
+- **Llamadas de Discord** en su isla: silenciarte, volumen y, si la conectas, quién habla, los canales de voz del servidor, el chat de la llamada y colgar.
 - **Calendario** que entiende frases: `en dos semanas canto en el karaoke a las 2`.
 - **Avisos, notas, tareas, temporizador y calculadora** sin salir de la barra.
-- **Aspecto** a tu gusto: colores, cristal, marcos animados, efectos al ritmo de la música y ocho efectos de ventana.
+- **Aspecto** a tu gusto: seis diseños que se eligen panel a panel, colores, cristal, marcos animados, efectos al ritmo de la música y ocho efectos de ventana.
 - **Nueve fondos animados** que se paran cuando no se ven.
 - **Routing del GoXLR**, si tienes uno.
 
@@ -47,7 +53,7 @@ Rustydows ocupa el sitio de la barra de Windows mientras está abierta. Cada isl
 
 ## Privacidad
 
-Rustydows no tiene cuentas, anuncios ni telemetría, y no manda ningún dato tuyo. Por su cuenta solo pregunta a GitHub una vez al día si hay versión nueva, y se puede apagar en Aspecto > Actualizaciones. Lo que buscas en la web se abre en tu navegador cuando pulsas Intro. El historial del portapapeles se guarda cifrado con tu cuenta de Windows y se puede apagar en Aspecto. Para sus atajos, como Win + Q, escucha las teclas del sistema, pero no registra lo que tecleas. Para ordenar los resultados del buscador recuerda en tu PC qué abres más.
+Rustydows no tiene cuentas, anuncios ni telemetría, y no manda ningún dato tuyo. Por su cuenta solo pregunta a GitHub una vez al día si hay versión nueva, y se puede apagar en Aspecto > Actualizaciones. Lo que buscas en la web se abre en tu navegador cuando pulsas Intro. El micrófono solo se abre mientras mantienes Win + J (o tras un toque, unos segundos); la voz la entiende Windows en tu PC y no se guarda. Solo si activas Claude en Aspecto, lo que pidas y no sea una orden de las de siempre se manda a Anthropic a través de tu Claude Code, con tu cuenta. Al hablarle con Claude activado, el sonido lo graba tu Claude Code mientras mantienes Win + J y lo transcriben los servidores de Anthropic. Va también lo necesario para hacerlo: tus pantallas, las apps que tienes y las abiertas, modos, plantillas, lo que suena y si estás en una llamada; y, si hacen falta, los títulos de las ventanas, tu agenda o nombres de archivos, nunca su contenido. Si además enciendes el modo libre, va también lo que se ve en la ventana que Claude esté usando, como texto o como foto. Lo que pides a Spotify se lo busca la propia app de Spotify, con tu sesión. Si conectas Discord, Rustydows habla con el Discord de tu PC y pide el permiso a `discord.com` y las fotos de quien está en la llamada a `cdn.discordapp.com`; sus claves se guardan cifradas. El historial del portapapeles se guarda cifrado con tu cuenta de Windows y se puede apagar en Aspecto. Para sus atajos, como Win + Q, escucha las teclas del sistema, pero no registra lo que tecleas. Para ordenar los resultados del buscador recuerda en tu PC qué abres más.
 
 ## Compilar
 

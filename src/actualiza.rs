@@ -73,8 +73,13 @@ fn sha256(b: &[u8]) -> std::result::Result<String, String> { unsafe {
 struct H(*mut core::ffi::c_void);
 impl Drop for H { fn drop(&mut self) { if !self.0.is_null() { unsafe { let _ = WinHttpCloseHandle(self.0); } } } }
 /// Descarga una dirección entera, hasta `max` bytes. `tell` recibe lo que lleva.
-fn get(url: &str, max: usize, tell: &dyn Fn(usize)) -> std::result::Result<Vec<u8>, String> { unsafe {
-    let no = || "No hay conexión con GitHub.".to_string();
+fn get(url: &str, max: usize, tell: &dyn Fn(usize)) -> std::result::Result<Vec<u8>, String> { ask(url, None, "GitHub", max, tell) }
+/// Una imagen pequeña de Discord.
+pub fn fetch_small(url: &str) -> std::result::Result<Vec<u8>, String> { ask(url, None, "Discord", 2 << 20, &|_| {}) }
+/// Manda un formulario y devuelve la respuesta.
+pub fn form(url: &str, body: &str) -> std::result::Result<String, String> { ask(url, Some(body), "Discord", 1 << 20, &|_| {}).map(|b| String::from_utf8_lossy(&b).into()) }
+fn ask(url: &str, body: Option<&str>, who: &str, max: usize, tell: &dyn Fn(usize)) -> std::result::Result<Vec<u8>, String> { unsafe {
+    let no = || format!("No hay conexión con {who}.");
     let (safe, rest) = match url.strip_prefix("https://") { Some(r) => (true, r), None if cfg!(debug_assertions) => (false, url.strip_prefix("http://").ok_or("Dirección no válida.")?), None => return Err("Dirección no válida.".into()) };
     let (host, path) = rest.split_once('/').ok_or("Dirección no válida.")?;
     let (host, port) = match host.split_once(':') { Some((h, p)) => (h, p.parse().map_err(|_| "Dirección no válida.")?), None => (host, if safe { 443 } else { 80 }) };
@@ -82,12 +87,15 @@ fn get(url: &str, max: usize, tell: &dyn Fn(usize)) -> std::result::Result<Vec<u
     let s = open(WinHttpOpen(w!("Rustydows"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
     WinHttpSetTimeouts(s.0, 10_000, 10_000, 15_000, 20_000).map_err(|e| e.message())?;
     let c = open(WinHttpConnect(s.0, &HSTRING::from(host), port, 0))?;
-    let q = open(WinHttpOpenRequest(c.0, w!("GET"), &HSTRING::from(format!("/{path}")), None, None, std::ptr::null(), if safe { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) }))?;
-    WinHttpSendRequest(q.0, None, None, 0, 0, 0).map_err(|_| no())?;
+    let q = open(WinHttpOpenRequest(c.0, if body.is_some() { w!("POST") } else { w!("GET") }, &HSTRING::from(format!("/{path}")), None, None, std::ptr::null(), if safe { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) }))?;
+    match body {
+        Some(b) => { let h: Vec<u16> = "Content-Type: application/x-www-form-urlencoded".encode_utf16().collect(); WinHttpSendRequest(q.0, Some(&h), Some(b.as_ptr() as _), b.len() as u32, b.len() as u32, 0) }
+        None => WinHttpSendRequest(q.0, None, None, 0, 0, 0),
+    }.map_err(|_| no())?;
     WinHttpReceiveResponse(q.0, std::ptr::null_mut()).map_err(|_| no())?;
     let (mut code, mut n) = (0u32, 4u32);
     WinHttpQueryHeaders(q.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, None, Some(&mut code as *mut _ as _), &mut n, std::ptr::null_mut()).map_err(|e| e.message())?;
-    match code { 200 => {} 403 | 429 => return Err("GitHub pide esperar un rato. Prueba más tarde.".into()), c => return Err(format!("GitHub ha contestado con un error ({c}).")) }
+    match code { 200 => {} 400 | 401 if body.is_some() => return Err("Discord no acepta esos datos. Revisa el Client Secret y el Redirect.".into()), 403 | 429 => return Err(format!("{who} pide esperar un rato. Prueba más tarde.")), c => return Err(format!("{who} ha contestado con un error ({c}).")) }
     let mut out = vec![];
     let mut b = vec![0u8; 64 * 1024];
     loop {

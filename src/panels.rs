@@ -10,7 +10,7 @@ pub fn size(p: P, st: &State) -> (f32, f32) {
     match p {
         P::Launcher => (700.0, 456.0),
         P::AppMenu => { let n = menu_app(st).map_or(0, |a| a.wins.len()); (300.0, 66.0 + n.min(8) as f32 * 38.0 + if n > 0 { 9.0 } else { 0.0 } + 38.0 * (1 + (menu_app(st).is_some_and(|a| !a.launch.is_empty())) as usize + (n > 0) as usize + (n > 1) as usize) as f32 + 6.0) }
-        P::Dash => (460.0, if st.media.is_some() { 576.0 } else { 452.0 } + if st.cfg.modos.is_empty() { 0.0 } else { 48.0 }),
+        P::Dash => (460.0, if st.media.is_some() { 576.0 } else { 452.0 } + if st.cfg.modos.is_empty() { 0.0 } else { 48.0 } + 68.0 * (meters(st).1 as f32 - 1.0)),
         P::Modos => crate::modos::size(st, false), P::ModoEdit => crate::modos::size(st, true), P::ModoWeb => crate::modos::web_size(st),
         P::Music => (370.0, 590.0),
         P::Tools => (372.0, 592.0 + if st.gx.is_some() { 72.0 } else { 0.0 }),
@@ -26,6 +26,7 @@ pub fn size(p: P, st: &State) -> (f32, f32) {
         P::InkW => (380.0, 54.0 + 212.0 + 3.0 * 56.0 + 6.0),
         P::Walls => (560.0, 660.0),
         P::Update => crate::actualiza::size(st),
+        P::Call => crate::llamada::size(st), P::CallLink => crate::llamada::link_size(st),
         P::Tray => { let n = st.tray.iter().filter(|t| t.shown()).count().max(1); (24.0 + 46.0 * n.min(6) as f32, 24.0 + 46.0 * n.div_ceil(6) as f32) }
         P::Notifs => (400.0, 76.0 + 76.0 * st.notifs.len().clamp(1, 5) as f32 + 142.0),
         P::Calendar => (760.0, 486.0),
@@ -33,11 +34,37 @@ pub fn size(p: P, st: &State) -> (f32, f32) {
 }
 pub fn menu_app(st: &State) -> Option<&AppItem> { st.apps.iter().find(|a| a.key == st.menu_app) }
 
-pub fn draw(u: &mut Ui, p: P, w: f32, h: f32) {
+/// Los paneles a los que se les puede elegir diseño, con el nombre y el icono con que salen en Aspecto.
+pub const FAMS: [(P, &str, &[&str]); 12] = [(P::Control, "Centro", ic::SLIDERS_HORIZONTAL), (P::Dash, "El día", ic::SUN), (P::Tools, "Herram.", ic::WRENCH), (P::Launcher, "Apps", ic::LAYOUT_GRID), (P::Music, "Música", ic::LIST_MUSIC), (P::Notifs, "Avisos", ic::BELL), (P::Calendar, "Calend.", ic::CALENDAR), (P::Notes, "Notas", ic::STICKY_NOTE), (P::Calc, "Cálculo", ic::CALCULATOR), (P::Modos, "Modos", ic::GAMEPAD), (P::Zones, "Ventanas", ic::LAYOUT_PANEL_TOP), (P::Call, "Llamada", ic::PHONE)];
+/// A cuál de ellos pertenece un panel: los que cuelgan de otro van a juego con él.
+pub fn fam(p: P) -> Option<usize> {
+    let p = match p { P::AppMenu => P::Launcher, P::Spaces | P::Goxlr => P::Tools, P::ModoEdit | P::ModoWeb => P::Modos, P::ZoneEdit => P::Zones, P::CallLink => P::Call, P::Tray => P::Control, p => p };
+    FAMS.iter().position(|f| f.0 == p)
+}
+impl Cfg {
+    pub fn look_of(&self, p: P) -> u8 {
+        let Some(f) = fam(p).map(|k| FAMS[k].0) else { return 0 };
+        (if f == P::Control { self.design } else { self.looks.get(&format!("{f:?}")).copied().unwrap_or(0) }) % DESIGNS.len() as u8
+    }
+    pub fn set_look(&mut self, p: P, d: u8) { if p == P::Control { self.design = d } else { self.looks.insert(format!("{p:?}"), d); } }
+}
+
+pub fn draw(u: &mut Ui, p: P, w: f32, h: f32) { let d = u.st.cfg.look_of(p); draw_as(u, p, w, h, d) }
+pub fn draw_as(u: &mut Ui, p: P, w: f32, h: f32, d: u8) {
+    // Los tres primeros del Centro de control ya se dibujan a su manera
+    u.d = if matches!(p, P::Control | P::Tray) && d < 3 { 0 } else { d };
+    let (g, q) = (u.g, r(0.0, 0.0, w, h));
+    match u.d {
+        1 => g.grad(q, 0.0, (0.0, 0.0), (w * 0.35, h.min(420.0)), &[(0.0, u.acc.a(0.20)), (1.0, u.acc.a(0.0))]),
+        2 => g.rect(q, 0.0, Col(0.0, 0.0, 0.0, 0.55)),
+        4 => g.rect(q, 0.0, Col(0.02, 0.03, 0.04, 0.45)),
+        _ => {}
+    }
     match p {
         P::Launcher => launcher(u, w, h), P::AppMenu => app_menu(u, w), P::Dash => { let m = crate::modos::below(u); dash(u, w); crate::modos::drop(u, m, w, h) } P::Music => music(u, w, h), P::Tools => tools(u, w), P::Calc => calculator(u, w),
         P::Update => crate::actualiza::panel(u, w, h),
-        P::Notes => notes(u, w, h), P::Spaces => spaces(u, w, h), P::Zones => zones(u, w, h), P::ZoneEdit => zone_edit(u, w, h), P::Goxlr => goxlr(u, w, h), P::Modos => crate::modos::list(u, w, h), P::ModoEdit => crate::modos::edit(u, w, h), P::ModoWeb => crate::modos::web(u, w, h), P::Control => control(u, w, u.st.cfg.design), P::Look => look(u, w, h), P::Ink | P::InkW => ink(u, w, p == P::InkW), P::Walls => walls(u, w, h), P::Tray => tray(u), P::Notifs => notifs(u, w), P::Calendar => calendar(u, w, h),
+        P::Call => crate::llamada::panel(u, w, h), P::CallLink => crate::llamada::link_panel(u, w, h),
+        P::Notes => notes(u, w, h), P::Spaces => spaces(u, w, h), P::Zones => zones(u, w, h), P::ZoneEdit => zone_edit(u, w, h), P::Goxlr => goxlr(u, w, h), P::Modos => crate::modos::list(u, w, h), P::ModoEdit => crate::modos::edit(u, w, h), P::ModoWeb => crate::modos::web(u, w, h), P::Control => control(u, w, d), P::Look => look(u, w, h), P::Ink | P::InkW => ink(u, w, p == P::InkW), P::Walls => walls(u, w, h), P::Tray => tray(u), P::Notifs => notifs(u, w), P::Calendar => calendar(u, w, h),
     }
 }
 
@@ -151,9 +178,29 @@ fn app_menu(u: &mut Ui, w: f32) {
 }
 
 // ───────────── Panel central ─────────────
-fn ring_card(u: &mut Ui, q: R, v: f32, c: Col, big: &str, small: &str) {
+fn ring_card(u: &mut Ui, q: R, v: f32, c: Col, big: &str, small: &str, a: A) {
     let g = u.g;
-    u.card(q);
+    let v = v.clamp(0.0, 1.0);
+    if a == A::None { u.card(q) } else { u.btn(q, 18.0, CARD, a); }
+    match u.d {
+        2 => {
+            g.text(big, r(q.x + 6.0, q.y + 6.0, q.w - 12.0, 30.0), 23.0, 700, WHITE, 0);
+            g.text(small, r(q.x + 6.0, q.y + 35.0, q.w - 12.0, 16.0), 12.0, 500, DIM, 0);
+            return g.rect(r(q.x + 4.0, q.y + q.h - 1.5, (q.w - 8.0) * v, 3.0), 1.5, c)
+        }
+        4 => {
+            g.text(small, r(q.x + 12.0, q.y + 9.0, q.w - 24.0, 18.0), 12.0, 500, DIM, 0);
+            g.text(big, r(q.x + 12.0, q.y + 9.0, q.w - 24.0, 18.0), 13.5, 600, WHITE, 2);
+            return notches(g, r(q.x + 12.0, q.y + 35.0, q.w - 24.0, 13.0), v, c)
+        }
+        5 => {
+            g.rect(r(q.x, q.y + q.h - 6.0, q.w, 6.0), 0.0, Col(0.0, 0.0, 0.0, 0.35));
+            g.rect(r(q.x, q.y + q.h - 6.0, q.w * v, 6.0), 0.0, c);
+            g.text(big, r(q.x + 12.0, q.y + 6.0, q.w - 24.0, 26.0), 19.0, 700, WHITE, 0);
+            return g.text(small, r(q.x + 12.0, q.y + 31.0, q.w - 24.0, 16.0), 12.0, 500, wa(0.75), 0)
+        }
+        _ => {}
+    }
     let (cx, cy) = (q.x + 32.0, q.cy());
     g.circle(cx, cy, 17.0, 5.5, wa(0.13));
     g.arc(cx, cy, 17.0, 5.5, 0.0, v.clamp(0.0, 1.0), c);
@@ -161,13 +208,28 @@ fn ring_card(u: &mut Ui, q: R, v: f32, c: Col, big: &str, small: &str) {
     g.text(small, r(q.x + 62.0, q.y + 32.0, q.w - 70.0, 16.0), 12.0, 400, DIM, 0);
 }
 
+/// Medidor de muescas.
+fn notches(g: &Gfx, q: R, v: f32, c: Col) {
+    let n = (q.w / 7.0) as usize;
+    let z = q.w / n as f32;
+    for k in 0..n { g.rect(r(q.x + k as f32 * z, q.y, z - 3.0, q.h), 1.0, if (k as f32 + 0.5) / n as f32 <= v { c } else { wa(0.13) }) }
+}
+/// Memoria y discos en el Panel del día: cuántas por fila y cuántas filas.
+fn meters(st: &State) -> (usize, usize) { let n = 1 + st.sys.disks.len(); let c = match n { 0..=2 | 4 => 2, _ => 3 }; (c, n.div_ceil(c)) }
+
 fn media_card(u: &mut Ui, q: R) {
     let (g, st) = (u.g, u.st);
     let Some(m) = &st.media else { return };
     let c = u.art_col();
-    g.grad(q, 18.0, (q.x, 0.0), (q.x + q.w, 0.0), &[(0.0, c.mix(INK, 0.15)), (1.0, c.mix(INK, 0.55))]);
+    let (rad, arad) = match u.d { 1 => (21.0, 15.0), 3 => (27.0, 32.0), 4 => (6.0, 4.0), 5 => (3.0, 0.0), _ => (18.0, 13.0) };
+    match u.d {
+        2 => u.card(q),
+        5 => g.rect(q, rad, c.mix(INK, 0.12)),
+        _ => g.grad(q, rad, (q.x, 0.0), (q.x + q.w, 0.0), &[(0.0, c.mix(INK, 0.15)), (1.0, c.mix(INK, 0.55))]),
+    }
+    if u.d == 4 { g.stroke(q.inset(0.5), 5.5, 1.0, wa(0.16)) }
     u.hit(q, A::Open(P::Music));
-    u.art(r(q.x + 11.0, q.y + 11.0, 64.0, 64.0), 13.0);
+    u.art(r(q.x + 11.0, q.y + 11.0, 64.0, 64.0), arad);
     g.text(&m.title, r(q.x + 88.0, q.y + 20.0, q.w - 235.0, 22.0), 15.0, 600, WHITE, 0);
     g.text(&m.artist, r(q.x + 88.0, q.y + 42.0, q.w - 235.0, 18.0), 12.5, 400, wa(0.68), 0);
     let cy = q.y + 43.0;
@@ -248,9 +310,15 @@ fn dash(u: &mut Ui, w: f32) {
     u.field(r(f.x + 30.0, f.y, f.w - 38.0, f.h), Field::Todo, "Añadir", 13.0, 500);
     y += 180.0;
     let s = &st.sys;
-    ring_card(u, r(PAD, y, hw, 60.0), s.mem, Col::hex(0x4CC2FF), &format!("{:.0} %", s.mem * 100.0), "Memoria");
-    ring_card(u, r(PAD + hw + 8.0, y, hw, 60.0), s.disk_used, GREEN, &if s.disk_free >= 1000.0 { format!("{:.1} TB", s.disk_free / 1024.0).replace('.', ",") } else { format!("{:.0} GB", s.disk_free) }, "Libres");
-    y += 68.0;
+    let (cols, rows) = meters(st);
+    let cw = (iw + 8.0) / cols as f32 - 8.0;
+    let at = |k: usize| r(PAD + (k % cols) as f32 * (cw + 8.0), y + (k / cols) as f32 * 68.0, cw, 60.0);
+    ring_card(u, at(0), s.mem, Col::hex(0x4CC2FF), &format!("{:.0} %", s.mem * 100.0), "Memoria", A::None);
+    for (k, d) in s.disks.iter().enumerate() {
+        let free = if d.free >= 1000.0 { format!("{:.1} TB", d.free / 1024.0).replace('.', ",") } else { format!("{:.0} GB", d.free) };
+        ring_card(u, at(k + 1), d.used, if d.used > 0.92 { RED } else { GREEN }, &free, &if s.disks.len() > 1 { format!("Libres en {}:", d.c) } else { "Libres".into() }, A::Disk(d.c));
+    }
+    y += 68.0 * rows as f32;
     let q = r(PAD, y, iw, 46.0);
     u.card(q);
     for (k, (i, v, n, t)) in [(ic::CPU, s.cpu, "Procesador", format!("{:.0} %", s.cpu * 100.0)), (vol_icon(st.vol, st.mute), st.vol, if st.out_name.is_empty() { "Sonido" } else { &st.out_name }, format!("{:.0} %", st.vol * 100.0))].into_iter().enumerate() {
@@ -287,9 +355,23 @@ fn music(u: &mut Ui, w: f32, h: f32) {
     let (g, st) = (u.g, u.st);
     let c = u.art_col();
     let base = c.mix(INK, 0.45);
-    g.rect(r(0.0, 0.0, w, h), 0.0, base);
-    if let Some(b) = &u.a.art { g.image(b, r(0.0, 0.0, w, w), 0.0, 1.0) } else { g.icon(ic::LIST_MUSIC, w / 2.0, w / 2.0, 90.0, wa(0.25)) }
-    g.grad(r(0.0, w * 0.35, w, w * 0.65 + 1.0), 0.0, (0.0, w * 0.35), (0.0, w), &[(0.0, base.a(0.0)), (0.75, base.a(0.88)), (1.0, base)]);
+    // Dónde y cómo va la carátula: a sangre en el de siempre, enmarcada en los demás
+    let z = match u.d { 1 => r(w / 2.0 - 128.0, 62.0, 256.0, 256.0), 2 => r(26.0, 176.0, 132.0, 132.0), 3 => r(w / 2.0 - 134.0, 54.0, 268.0, 268.0), 4 => r(26.0, 58.0, w - 52.0, 262.0), 5 => r(0.0, 0.0, w, 324.0), _ => r(0.0, 0.0, w, w) };
+    g.rect(r(0.0, 0.0, w, h), 0.0, match u.d { 2 => Col(0.02, 0.02, 0.025, 1.0), 4 => c.mix(INK, 0.86), 5 => c.mix(INK, 0.10), _ => base });
+    match u.d {
+        1 => { for k in 0..9 { let e = 8.0 * (9 - k) as f32; g.rect(z.inset(-e), 30.0 + e, u.art_hi().a(0.028)) } }
+        3 => { g.disc(z.cx(), z.cy(), 142.0, Col(0.0, 0.0, 0.0, 0.30)); g.circle(z.cx(), z.cy(), 146.0, 2.0, u.art_hi().a(0.55)) }
+        _ => {}
+    }
+    let zr = match u.d { 1 => 30.0, 3 => 134.0, 4 => 4.0, _ => 0.0 };
+    if let Some(b) = &u.a.art { g.image(b, z, zr, 1.0) } else { g.rect(z, zr, wa(0.05)); g.icon(ic::LIST_MUSIC, z.cx(), z.cy(), z.w * 0.25, wa(0.25)) }
+    match u.d {
+        0 => g.grad(r(0.0, w * 0.35, w, w * 0.65 + 1.0), 0.0, (0.0, w * 0.35), (0.0, w), &[(0.0, base.a(0.0)), (0.75, base.a(0.88)), (1.0, base)]),
+        2 => { g.text(&hhmm(st.now.mins()), r(24.0, 56.0, w - 48.0, 90.0), 82.0, 700, WHITE, 0); g.rect(r(26.0, 326.0, w - 52.0, 1.0), 0.0, wa(0.18)) }
+        3 => { g.disc(z.cx(), z.cy(), 24.0, base); g.circle(z.cx(), z.cy(), 24.0, 1.5, wa(0.25)) }
+        4 => g.stroke(z.inset(0.5), 3.5, 1.0, wa(0.22)),
+        _ => {}
+    }
     let q = r(12.0, 12.0, 32.0, 32.0);
     let hv = u.hit(q, A::Back);
     g.rect(q, 16.0, Col(0.0, 0.0, 0.0, 0.45 + 0.2 * hv));
@@ -320,7 +402,7 @@ fn tools(u: &mut Ui, w: f32) {
     let iw = w - 2.0 * PAD;
     let q = r(PAD, 56.0, iw, 104.0);
     let hv = u.hit(q, A::TimerGo);
-    g.rect(q, 18.0, wa(CARD + 0.04 * hv));
+    u.plate(q, 18.0, CARD + 0.04 * hv);
     g.text("Concentración", r(q.x + 18.0, q.y + 14.0, 200.0, 20.0), 13.0, 500, wa(0.75), 0);
     let t = st.timer.text();
     g.text(&t, r(q.x + 18.0, q.y + 38.0, 200.0, 48.0), 40.0, 700, WHITE, 0);
@@ -595,12 +677,12 @@ fn spaces(u: &mut Ui, w: f32, h: f32) {
 pub fn icon_key(launch: &str, exe: &str, aumid: &str) -> String { if launch.ends_with(".lnk") || launch.starts_with(crate::shell::APPS) { launch.into() } else if !exe.is_empty() && !exe.to_lowercase().contains("applicationframehost") && !exe.contains("WindowsApps") { exe.into() } else if !aumid.is_empty() { format!("shell:AppsFolder\\{aumid}") } else { exe.into() } }
 
 // ───────────── Centro de control: tres diseños ─────────────
-pub const DESIGNS: [(&str, &str); 3] = [("Bloque", "Tarjetas grandes y deslizadores blancos"), ("Destello", "Esferas que se leen de un vistazo"), ("Tinta", "Tipografía, un número grande y aire")];
+pub const DESIGNS: [(&str, &str); 6] = [("Bloque", "Tarjetas grandes y serenas: el de siempre"), ("Destello", "Un brillo de tu color y esferas de un vistazo"), ("Tinta", "Tipografía, líneas finas y aire"), ("Cantos", "Piezas redondas y grandes, cada una de un tono"), ("Grafito", "Bordes rectos y medidores de muescas"), ("Cartel", "Colores planos y números enormes")];
 const TILES: [(&[&str], &str); 12] = [(ic::PLANE, "Avión"), (ic::LEAF, "Ahorro"), (ic::MOON, "Nocturna"), (ic::LAYOUT_PANEL_TOP, "Mosaico"), (ic::RADIO_TOWER, "Zona wifi"), (ic::SHIELD, "VPN"), (ic::MONITOR_UP, "Pantallas"), (ic::CAST, "Transmitir"), (ic::SCAN_LINE, "Recorte"), (ic::VIDEO, "Grabar"), (ic::HEADPHONES, "Sonido"), (ic::LOCK, "Bloquear")];
 
 pub fn control_size(st: &State, d: u8) -> (f32, f32) {
     let b = st.sys.bright.is_some() as u8 as f32;
-    match d { 1 => (356.0, 470.0), 2 => (330.0, 420.0 + 34.0 * b), _ => (372.0, 54.0 + 142.0 + 208.0 + 58.0 + 58.0 * b + 56.0) }
+    match d { 3 => (360.0, 422.0), 4 => (344.0, 346.0 + 64.0 * b), 5 => (356.0, 456.0), 1 => (356.0, 470.0), 2 => (330.0, 420.0 + 34.0 * b), _ => (372.0, 54.0 + 142.0 + 208.0 + 58.0 + 58.0 * b + 56.0) }
 }
 fn bt_text(st: &State) -> &'static str { match st.sys.bt_on { Some(true) => "Activado", Some(false) => "Desactivado", None => "No disponible" } }
 
@@ -651,6 +733,98 @@ fn control(u: &mut Ui, w: f32, design: u8) {
                 y += 34.0;
             }
             foot(u, y + 6.0, w);
+        }
+        3 => {
+            let hw = (iw - 8.0) / 2.0;
+            let two = u.acc;
+            let [h, sat, _] = crate::walls::hsv_of(two);
+            for (k, (i, a, b, on, act, more, c)) in [(net_icon(st), net, net_txt, s.online, A::Wifi, A::Net, hue(h, (sat * 0.95).min(0.8), 0.70)), (ic::BLUETOOTH, "Bluetooth", bt_text(st), s.bt_on == Some(true), A::Bt, A::Tile(20), hue((h + 0.13).fract(), (sat * 0.75).min(0.62), 0.66))].into_iter().enumerate() {
+                let q = r(PAD + k as f32 * (hw + 8.0), PAD, hw, 118.0);
+                let hv = u.hit(q, act);
+                g.rect(q, 30.0, if on { c.mix(WHITE, 0.10 * hv) } else { wa(0.10 + 0.05 * hv) });
+                g.disc(q.x + 34.0, q.y + 34.0, 19.0, wa(0.18));
+                g.icon(i, q.x + 34.0, q.y + 34.0, 18.0, WHITE);
+                u.ghost(q.x + q.w - 26.0, q.y + 34.0, 15.0, ic::CHEVRON_RIGHT, wa(0.8), more);
+                g.text(a, r(q.x + 18.0, q.y + 64.0, q.w - 30.0, 20.0), 15.0, 700, WHITE, 0);
+                g.text(b, r(q.x + 18.0, q.y + 84.0, q.w - 30.0, 18.0), 12.5, 500, wa(0.82), 0);
+            }
+            for (k, (v, i, a)) in [(st.vol, vol_icon(st.vol, st.mute), A::Vol), (s.bright.unwrap_or(s.mem), if s.bright.is_some() { ic::SUN } else { ic::MEMORY_STICK }, if s.bright.is_some() { A::Bright } else { A::None })].into_iter().enumerate() {
+                let q = r(PAD + k as f32 * 72.0, 138.0, 64.0, 150.0);
+                u.hit(q, a);
+                g.rect(q, 26.0, wa(0.13));
+                g.push(q, 26.0, 1.0, None);
+                g.rect(r(q.x, q.y + q.h * (1.0 - v), q.w, q.h * v), 0.0, WHITE);
+                g.pop();
+                g.icon(i, q.cx(), q.y + q.h - 26.0, 19.0, if v > 0.2 { INK } else { WHITE });
+                g.text(&format!("{:.0}", v * 100.0), r(q.x, q.y + 10.0, q.w, 20.0), 13.0, 700, if v > 0.88 { INK } else { WHITE }, 1);
+            }
+            for (k, t) in [2usize, 0, 3, 6, 8, 11].into_iter().enumerate() {
+                let (cx, cy) = (PAD + 144.0 + 32.0 + (k % 3) as f32 * 64.0, 168.0 + (k / 3) as f32 * 76.0);
+                let hv = u.hit(r(cx - 29.0, cy - 29.0, 58.0, 72.0), A::Tile(t as u8));
+                g.disc(cx, cy, 26.0 + hv, wa(0.11 + 0.07 * hv));
+                g.icon(TILES[t].0, cx, cy, 18.0, WHITE);
+                g.text(TILES[t].1, r(cx - 32.0, cy + 27.0, 64.0, 16.0), 11.0, 500, wa(0.85), 1);
+            }
+            let q = r(PAD, 298.0, iw, 56.0);
+            u.plate(q, 20.0, CARD);
+            g.icon(ic::HEADPHONES, q.x + 28.0, q.cy(), 18.0, WHITE);
+            g.text(if st.out_name.is_empty() { "Sonido" } else { &st.out_name }, r(q.x + 50.0, q.y, q.w - 170.0, q.h), 14.0, 600, WHITE, 0);
+            match s.bat { Some((p, _)) => g.text(&format!("{p} %"), r(q.x, q.y, q.w - 58.0, q.h), 13.0, 600, GREEN, 2), None => g.text("Con corriente", r(q.x, q.y, q.w - 58.0, q.h), 12.5, 500, wa(0.7), 2) }
+            u.round_btn(q.x + q.w - 30.0, q.cy(), 18.0, if st.mute { ic::VOLUME_X } else { ic::VOLUME_2 }, A::Mute);
+            foot(u, 366.0, w);
+        }
+        4 => {
+            let hw = (iw - 8.0) / 2.0;
+            for (k, (i, a, b, on, act, more)) in [(net_icon(st), net, net_txt, s.online, A::Wifi, A::Net), (ic::BLUETOOTH, "Bluetooth", bt_text(st), s.bt_on == Some(true), A::Bt, A::Tile(20))].into_iter().enumerate() {
+                let q = r(PAD + k as f32 * (hw + 8.0), PAD, hw, 84.0);
+                let hv = u.hit(q, act);
+                let ink = if on { on_acc(u) } else { WHITE };
+                if on { g.rect(q, 6.0, u.acc.mix(WHITE, 0.15 * hv)) } else { u.plate(q, 6.0, CARD + 0.07 * hv) }
+                g.icon(i, q.x + 22.0, q.y + 22.0, 17.0, ink);
+                let e = r(q.x + q.w - 32.0, q.y + 8.0, 26.0, 26.0);
+                let hv = u.hit(e, more);
+                g.rect(e, 5.0, ink.a(0.12 * hv));
+                g.icon(ic::ARROW_UP_RIGHT, e.cx(), e.cy(), 14.0, ink.a(0.8));
+                g.text(a, r(q.x + 13.0, q.y + 41.0, q.w - 24.0, 18.0), 13.5, 700, ink, 0);
+                g.text(b, r(q.x + 13.0, q.y + 59.0, q.w - 24.0, 16.0), 12.0, 500, ink.a(0.75), 0);
+            }
+            let mut y = 104.0;
+            for (n, v, a) in [("Volumen", Some(st.vol), A::Vol), ("Brillo", s.bright, A::Bright)] {
+                let Some(v) = v else { continue };
+                let q = r(PAD, y, iw, 56.0);
+                u.card(q);
+                g.text(n, r(q.x + 12.0, q.y + 6.0, 160.0, 20.0), 12.5, 500, DIM, 0);
+                g.text(&format!("{:.0}", v * 100.0), r(q.x + 12.0, q.y + 6.0, q.w - 24.0, 20.0), 14.0, 700, WHITE, 2);
+                let z = r(q.x + 12.0, q.y + 30.0, q.w - 24.0, 15.0);
+                u.hit(r(z.x, z.y - 4.0, z.w, z.h + 12.0), a);
+                notches(g, z, v, if a == A::Vol && st.mute { DIM } else { u.acc });
+                y += 64.0;
+            }
+            tiles(u, r(PAD, y, iw, 0.0), &[0, 2, 3, 6, 8, 9, 10, 11], 54.0);
+            y += 124.0;
+            foot(u, y, w);
+        }
+        5 => {
+            let a = u.acc;
+            let ink = on_acc(u);
+            let q = r(PAD, PAD, 206.0, 148.0);
+            u.hit(q, A::Vol);
+            g.rect(q, 3.0, a);
+            g.text(if st.mute { "En silencio" } else { "Volumen" }, r(q.x + 14.0, q.y + 10.0, 160.0, 20.0), 13.0, 700, ink, 0);
+            g.text(&format!("{:.0}", st.vol * 100.0), r(q.x + 11.0, q.y + 36.0, 190.0, 84.0), 78.0, 700, ink, 0);
+            g.rect(r(q.x, q.y + q.h - 12.0, q.w, 12.0), 0.0, ink.a(0.22)); g.rect(r(q.x, q.y + q.h - 12.0, q.w * st.vol, 12.0), 0.0, ink);
+            let q = r(PAD + 214.0, PAD, iw - 214.0, 148.0);
+            let (n, v, act) = match s.bright { Some(b) => ("Brillo", b, A::Bright), None => ("Memoria", s.mem, A::None) };
+            u.hit(q, act);
+            g.rect(q, 3.0, Col::hex(0xF1EFE8));
+            g.text(n, r(q.x + 12.0, q.y + 10.0, q.w - 16.0, 20.0), 13.0, 700, INK, 0);
+            g.text(&format!("{:.0}", v * 100.0), r(q.x + 10.0, q.y + 62.0, q.w - 12.0, 56.0), 46.0, 700, INK, 0);
+            g.rect(r(q.x, q.y + q.h - 12.0, q.w, 12.0), 0.0, INK.a(0.16)); g.rect(r(q.x, q.y + q.h - 12.0, q.w * v, 12.0), 0.0, INK);
+            for (k, (i, n, b, on, act, more)) in [(net_icon(st), net, net_txt, s.online, A::Wifi, A::Net), (ic::BLUETOOTH, "Bluetooth", bt_text(st), s.bt_on == Some(true), A::Bt, A::Tile(20))].into_iter().enumerate() {
+                net_row(u, r(PAD, 168.0 + k as f32 * 60.0, iw, 52.0), i, n, b, on, act, more, 16.0);
+            }
+            tiles(u, r(PAD, 288.0, iw, 0.0), &[0, 2, 3, 6, 8, 9, 10, 11], 50.0);
+            foot(u, 404.0, w);
         }
         _ => {
             match s.bat {
@@ -720,28 +894,65 @@ fn look(u: &mut Ui, w: f32, h: f32) {
     u.head("Aspecto");
     let iw = w - 2.0 * PAD;
     let area = r(0.0, 54.0, w, h - 60.0);
-    let content = 1478.0 + 47.0 + 47.0 + 47.0 + 47.0 + 36.0 + 100.0 + 47.0 + if c.edge != 0 { 47.0 } else { 0.0 } + if c.air != 0 { 94.0 } else { 0.0 } + 114.0 + if c.beat != 0 { 94.0 } else { 0.0 };
+    let content = 1478.0 + 120.0 + 47.0 + 78.0 + 47.0 + 47.0 + 47.0 + 47.0 + 47.0 + 47.0 + 36.0 + 100.0 + 47.0 + if c.edge != 0 { 47.0 } else { 0.0 } + if c.air != 0 { 94.0 } else { 0.0 } + 114.0 + if c.beat != 0 { 94.0 } else { 0.0 } + if c.ia { 47.0 } else { 0.0 };
     let dy = u.scroll(P::Look, area, content);
     let mut y = 54.0 - dy;
-    // Vista previa: el panel de verdad, en pequeño
+    // De qué panel se elige
+    let sel = st.look % FAMS.len();
+    let q = r(PAD, y, iw, 112.0);
+    u.card(q);
+    let cw = (iw - 8.0) / 6.0;
+    for (k, (_, n, i)) in FAMS.into_iter().enumerate() {
+        let b = r(q.x + 4.0 + (k % 6) as f32 * cw, q.y + 4.0 + (k / 6) as f32 * 52.0, cw, 52.0);
+        let hv = u.hit(b, A::LookOf(k as u8));
+        g.rect(b, 14.0, if k == sel { WHITE } else { wa(0.06 * hv) });
+        let ink = if k == sel { INK } else { WHITE };
+        g.icon(i, b.cx(), b.y + 19.0, 16.0, ink);
+        g.text(n, r(b.x, b.y + 32.0, b.w, 15.0), 11.0, 600, if k == sel { INK } else { wa(0.72) }, 1);
+    }
+    y += 120.0;
+    // Vista previa: el panel de verdad, en pequeño, con los diseños de al lado asomando
     let q = r(PAD, y, iw, 330.0);
     u.card(q);
-    let (pw, ph) = control_size(st, c.design);
-    let k = 236.0 / ph;
-    let (px, py) = (q.cx() - pw * k / 2.0, q.y + 14.0);
-    g.scaled(px + u.ox, py + u.oy, k, || {
-        g.rect(r(0.0, 0.0, pw, ph), 26.0, tone(c));
-        g.stroke(r(0.0, 0.0, pw, ph), 26.0, 1.5, wa(0.14));
-        let mut fake = Inter::default();
-        control(&mut Ui { g, st, a: u.a, i: &mut fake, ox: 0.0, oy: 0.0, live: false, acc: u.acc, clip: None }, pw, c.design);
-    });
+    let p = FAMS[sel].0;
+    let now = c.look_of(p);
+    let n = DESIGNS.len() as f32;
+    let far = (now as f32 - u.i.slide + n / 2.0).rem_euclid(n) - n / 2.0;
+    if far.abs() < 0.004 || c.anim == 2 { u.i.slide = now as f32 } else { u.i.slide = (u.i.slide + far * (1.0 - (-u.i.dt * 13.0).exp())).rem_euclid(n); u.i.anim = true }
+    let mut near: Vec<(f32, u8)> = (0..DESIGNS.len() as u8).map(|d| ((d as f32 - u.i.slide + n / 2.0).rem_euclid(n) - n / 2.0, d)).filter(|x| x.0.abs() < 1.7).collect();
+    near.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+    let try_it = r(q.cx() - 90.0, q.y + 10.0, 180.0, 240.0);
+    let hv = u.hit(try_it, A::Open(p));
+    g.push(q, 18.0, 1.0, None);
+    for (off, d) in near {
+        let (pw, ph) = if p == P::Control { control_size(st, d) } else { size(p, st) };
+        let t = off.abs().min(1.0);
+        let k = (236.0 / ph).min(250.0 / pw) * (1.0 - 0.20 * t) * (1.0 + 0.015 * hv * (1.0 - t));
+        let (px, py) = (q.cx() + off * 168.0 - pw * k / 2.0, q.y + 132.0 - ph * k / 2.0);
+        g.scaled(px + u.ox, py + u.oy, k, || {
+            let z = r(0.0, 0.0, pw, ph);
+            g.push(z, 26.0, 1.0 - 0.62 * t - 0.38 * (off.abs() - 1.0).clamp(0.0, 1.0), None);
+            g.rect(z, 0.0, tone(c));
+            let mut fake = Inter { mouse: (-1.0, -1.0), ..Default::default() };
+            draw_as(&mut Ui { g, st, a: u.a, i: &mut fake, ox: 0.0, oy: 0.0, live: false, acc: u.acc, clip: None, d: 0 }, p, pw, ph, d);
+            g.stroke(z.inset(0.75), 25.5, 1.5, wa(0.14));
+            g.pop();
+        });
+    }
+    g.pop();
     u.round_btn(q.x + 26.0, q.y + 132.0, 16.0, ic::CHEVRON_LEFT, A::Design(-1));
     u.round_btn(q.x + q.w - 26.0, q.y + 132.0, 16.0, ic::CHEVRON_RIGHT, A::Design(1));
-    let (n, d) = DESIGNS[c.design as usize % 3];
+    let (n, d) = DESIGNS[now as usize];
     g.text(n, r(q.x, q.y + 258.0, q.w, 22.0), 15.0, 600, WHITE, 1);
     g.text(d, r(q.x, q.y + 279.0, q.w, 18.0), 12.5, 400, DIM, 1);
-    for k in 0..3 { let on = k == c.design as usize % 3; let x = q.cx() + (k as f32 - 1.0) * 16.0; let ww = if on { 16.0 } else { 6.0 }; g.rect(r(x - ww / 2.0, q.y + 310.0, ww, 6.0), 3.0, wa(if on { 0.95 } else { 0.25 })) }
-    y += 342.0;
+    for k in 0..DESIGNS.len() { let on = k == now as usize; let x = q.cx() + (k as f32 - 2.5) * 18.0; let ww = if on { 16.0 } else { 6.0 }; let hv = u.hit(r(x - 9.0, q.y + 301.0, 18.0, 22.0), A::DesignAt(k as u8)); g.rect(r(x - ww / 2.0, q.y + 309.0, ww, 6.0), 3.0, wa(if on { 0.95 } else { 0.25 + 0.35 * hv })) }
+    y += 335.0;
+    let q = r(PAD, y, iw, 42.0);
+    let all = FAMS.iter().all(|f| c.look_of(f.0) == now);
+    u.btn(q, 18.0, CARD, if all { A::None } else { A::DesignAll });
+    g.text(&if all { format!("«{n}» está en todos los paneles") } else { format!("Usar «{n}» en todos") }, r(q.x + 16.0, q.y, iw - 60.0, 42.0), 13.0, 600, if all { DIM } else { WHITE }, 0);
+    g.icon(if all { ic::CHECK } else { ic::CHEVRON_RIGHT }, q.x + q.w - 22.0, q.cy(), 15.0, DIM);
+    y += 54.0;
     let q = r(PAD, y, iw, 42.0);
     u.btn(q, 18.0, CARD, A::Open(P::Walls));
     g.text("Fondos de pantalla", r(q.x + 16.0, q.y, 200.0, 42.0), 13.0, 600, WHITE, 0);
@@ -842,11 +1053,16 @@ fn look(u: &mut Ui, w: f32, h: f32) {
     }
     ink_row(u, r(PAD, y, iw, 42.0), "Color de los efectos", &c.fxink, A::InkOpen(1)); y += 47.0;
     y += 8.0;
+    let e = |k: u8| (["Carrusel", "Cinta", "Lista", "Windows"][k as usize], A::AltTab(k), c.alt == k);
+    seg(u, "Alt + Tab", &[e(0), e(1), e(2), e(3)], y);
+    y += 78.0;
     seg(u, "Animación de la barra", &[("Elástica", A::Anim(0), c.anim == 0), ("Suave", A::Anim(1), c.anim == 1), ("Ninguna", A::Anim(2), c.anim == 2)], y);
     y += 78.0;
     seg(u, "Posición", &[("Abajo", A::Top(false), !c.top), ("Arriba", A::Top(true), c.top)], y);
     y += 78.0;
-    for (s, on, a) in [("Avisos en la barra", c.popups, A::Popups), ("La tecla Windows abre el lanzador", c.win_key, A::WinKey), ("Win + N, A, S, Q, H, B y W abren Rustydows", c.win_panels, A::WinPanels), ("Guardar lo que copias en Win + Q", c.clips, A::Clips), ("Una barra en cada pantalla", c.all_monitors, A::Monitors), ("Abrir al iniciar Windows", st.autostart, A::Autostart)] {
+    let mut opts = vec![("Avisos en la barra", c.popups, A::Popups), ("La tecla Windows abre el lanzador", c.win_key, A::WinKey), ("Win + N, A, S, Q, H, B y W abren Rustydows", c.win_panels, A::WinPanels), ("Hablarle con Win + J", c.voice, A::Voice), ("Lo que no entienda, pedírselo a Claude", c.ia, A::Ia), ("Guardar lo que copias en Win + Q", c.clips, A::Clips), ("Una barra en cada pantalla", c.all_monitors, A::Monitors), ("Abrir al iniciar Windows", st.autostart, A::Autostart)];
+    if c.ia { opts.insert(5, ("Modo libre: que Claude maneje el PC por ti", c.ia_libre, A::IaFree)) }
+    for (s, on, a) in opts {
         let q = r(PAD, y, iw, 42.0);
         u.card(q);
         g.text(s, r(q.x + 16.0, q.y, iw - 80.0, 42.0), 13.0, 600, WHITE, 0);
@@ -1068,8 +1284,8 @@ fn notifs(u: &mut Ui, w: f32) {
         if q.y > area.y + area.h || q.y + q.h < area.y { continue }
         let hv = u.hit(q, A::NotifGo(k));
         let c = notif_col(&t.app);
-        g.rect(q, 18.0, wa(CARD + 0.04 * hv));
-        g.grad(q, 18.0, (q.x, 0.0), (q.x + q.w * 0.7, 0.0), &[(0.0, c.a(0.20)), (1.0, c.a(0.0))]);
+        u.plate(q, 18.0, CARD + 0.04 * hv);
+        if u.d < 2 { g.grad(q, 18.0, (q.x, 0.0), (q.x + q.w * 0.7, 0.0), &[(0.0, c.a(0.20)), (1.0, c.a(0.0))]) }
         u.app_icon(&if t.aumid.is_empty() { String::new() } else { format!("shell:AppsFolder\\{}", t.aumid) }, q.x + 32.0, q.cy(), 36.0);
         g.text(if t.title.is_empty() { &t.app } else { &t.title }, r(q.x + 62.0, q.y + 13.0, q.w - 126.0, 20.0), 14.0, 600, WHITE, 0);
         g.text(&t.body.replace('\n', " "), r(q.x + 62.0, q.y + 34.0, q.w - 76.0, 19.0), 12.5, 400, wa(0.78), 0);

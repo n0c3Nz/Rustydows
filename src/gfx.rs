@@ -205,6 +205,8 @@ impl Gfx {
         let Some((l, _, h)) = self.layout(s, size, weight, align, q.w) else { return };
         self.dc.DrawTextLayout(Vector2 { X: q.x, Y: q.y + (q.h - h) / 2.0 }, &l, self.br(c), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
     } }
+    /// Lo que ocupará un párrafo de alto.
+    pub fn para_h(&self, s: &str, w: f32, size: f32, weight: i32) -> f32 { self.layout(s, size, weight, 4, w).map_or(0.0, |l| l.2) }
     /// Párrafo desde arriba; devuelve la altura.
     pub fn para(&self, s: &str, x: f32, y: f32, w: f32, size: f32, weight: i32, c: Col) -> f32 { unsafe {
         let Some((l, _, h)) = self.layout(s, size, weight, 4, w) else { return 0.0 };
@@ -330,34 +332,51 @@ fn first_in_line(d: &IDXGIDevice1) { unsafe {
 } }
 /// Aviso de la gráfica al terminar cada imagen, común a todo lo que dibuja un dispositivo. Si se presenta otra antes de
 /// tiempo, el controlador de NVIDIA espera dando vueltas: de 3 a 40 ms de procesador por fotograma. Aquí se duerme.
-pub struct Gate { ctx: ID3D11DeviceContext4, fence: ID3D11Fence, ev: HANDLE, n: std::cell::Cell<u64> }
+pub struct Gate { ctx: ID3D11DeviceContext4, fence: ID3D11Fence, ev: HANDLE, n: std::cell::Cell<u64>, /** Imágenes seguidas que no se han podido enseñar. */ late: std::cell::Cell<u32> }
 impl Gate {
     pub fn new(dev: &ID3D11Device) -> Result<std::rc::Rc<Gate>> { unsafe {
         let mut f: Option<ID3D11Fence> = None;
         dev.cast::<ID3D11Device5>()?.CreateFence(0, D3D11_FENCE_FLAG_NONE, &mut f)?;
-        Ok(std::rc::Rc::new(Gate { ctx: dev.GetImmediateContext()?.cast()?, fence: f.ok_or(Error::from(E_FAIL))?, ev: windows::Win32::System::Threading::CreateEventW(None, false, false, None)?, n: std::cell::Cell::new(0) }))
+        Ok(std::rc::Rc::new(Gate { ctx: dev.GetImmediateContext()?.cast()?, fence: f.ok_or(Error::from(E_FAIL))?, ev: windows::Win32::System::Threading::CreateEventW(None, false, false, None)?, n: std::cell::Cell::new(0), late: Default::default() }))
     } }
     /// ¿Ha terminado ya la imagen anterior?
     pub fn free(&self) -> bool { unsafe { self.fence.GetCompletedValue() >= self.n.get() } }
     /// Aviso que salta cuando termine, para esperar sin dejar de atender al teclado y al ratón.
     pub fn bell(&self) -> HANDLE { unsafe { let _ = self.fence.SetEventOnCompletion(self.n.get(), self.ev); } self.ev }
-    fn wait(&self) { unsafe { if !self.free() && self.fence.SetEventOnCompletion(self.n.get(), self.ev).is_ok() { windows::Win32::System::Threading::WaitForSingleObject(self.ev, 100); } } }
+    fn wait(&self) { unsafe { if !self.free() && self.fence.SetEventOnCompletion(self.n.get(), self.ev).is_ok() { windows::Win32::System::Threading::WaitForSingleObject(self.ev, 40); } } }
+    const TIRED: u32 = 60;
+    pub fn late(&self) -> bool { self.late.get() > 0 }
+    /// Se había dejado de insistir: toca volver a probar.
+    pub fn retry(&self) -> bool { let t = self.late.get() >= Self::TIRED; if t { self.late.set(0) } t }
     fn mark(&self) { let n = self.n.get() + 1; if unsafe { self.ctx.Signal(&self.fence, n) }.is_ok() { self.n.set(n) } }
 }
 impl Drop for Gate { fn drop(&mut self) { unsafe { let _ = CloseHandle(self.ev); } } }
 
 /// Cadena de imágenes con una sola en cola, que duerme hasta que toca la siguiente.
-pub struct Flip { swap: IDXGISwapChain2, ready: HANDLE, gate: std::rc::Rc<Gate> }
+pub struct Flip { swap: IDXGISwapChain2, ready: HANDLE, gate: std::rc::Rc<Gate>, /** Ya se ha dado el turno y no se ha gastado. */ turn: std::cell::Cell<bool>, miss: std::cell::Cell<bool> }
 impl Flip {
     pub const FLAGS: u32 = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0 as u32;
-    pub fn new(s: IDXGISwapChain1, gate: &std::rc::Rc<Gate>) -> Result<Flip> { let swap: IDXGISwapChain2 = s.cast()?; let ready = unsafe { swap.GetFrameLatencyWaitableObject() }; Ok(Flip { swap, ready, gate: gate.clone() }) }
-    /// Enseña lo dibujado. Las esperas tienen tope por si la pantalla está apagada o la gráfica, ocupada.
+    pub fn new(s: IDXGISwapChain1, gate: &std::rc::Rc<Gate>) -> Result<Flip> { let swap: IDXGISwapChain2 = s.cast()?; let ready = unsafe { swap.GetFrameLatencyWaitableObject() }; Ok(Flip { swap, ready, gate: gate.clone(), turn: Default::default(), miss: Default::default() }) }
+    /// Enseña lo dibujado, si se puede sin quedarse parado. Con un juego llenando la gráfica, `Present` llega a tardar casi
+    /// un segundo, y varios seguidos hacen que Windows dé la barra por colgada: esa imagen se salta y se vuelve a pedir (`missed`).
     pub fn show(&self, sync: u32) -> Result<()> { unsafe {
+        use windows::Win32::System::Threading::WaitForSingleObject;
         self.gate.wait();
-        windows::Win32::System::Threading::WaitForSingleObject(self.ready, 60);
+        if !self.turn.get() && self.gate.free() { self.turn.set(WaitForSingleObject(self.ready, 30) == WAIT_OBJECT_0) }
+        let go = self.turn.get() && self.gate.free();
+        // También lo dibujado y no enseñado ocupa la gráfica
         self.gate.mark();
-        self.swap.Present(sync, DXGI_PRESENT(0)).ok()
+        let h = if go { self.swap.Present(sync, DXGI_PRESENT_DO_NOT_WAIT) } else { DXGI_ERROR_WAS_STILL_DRAWING };
+        let miss = h == DXGI_ERROR_WAS_STILL_DRAWING;
+        if !miss { self.turn.set(false) }
+        self.miss.set(miss);
+        self.gate.late.set(if miss { self.gate.late.get() + 1 } else { 0 });
+        if miss { Ok(()) } else { h.ok() }
     } }
+    /// La última imagen no ha llegado a verse y hay que repetirla. Tras muchas seguidas (pantalla apagada) se deja de insistir.
+    pub fn missed(&self) -> bool { self.miss.get() && self.gate.late.get() < Gate::TIRED }
+    /// Para lo que se dibuja una sola vez: insiste un rato.
+    pub fn show_sure(&self, sync: u32) -> Result<()> { for _ in 0..12 { self.show(sync)?; if !self.miss.get() { break } } Ok(()) }
 }
 impl Drop for Flip { fn drop(&mut self) { unsafe { let _ = CloseHandle(self.ready); } } }
 
@@ -474,3 +493,43 @@ fn svg_path(fac: &ID2D1Factory1, d: &str) -> Result<ID2D1PathGeometry1> { unsafe
     s.Close()?;
     Ok(g)
 } }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    /// Cuánto puede llegar a tardar en enseñarse una imagen si nadie la recoge: ventana oculta, o tapada por lo que haya
+    /// delante (al fondo del todo y sin tomar el teclado). Con `RUSTY_A_PELO`, sin esperar antes a que haya hueco.
+    #[test] #[ignore] fn presentar() { unsafe {
+        let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        extern "system" fn p(w: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESULT { unsafe { DefWindowProcW(w, m, a, b) } }
+        let c = WNDCLASSW { lpfnWndProc: Some(p), lpszClassName: w!("RustyPresenta"), ..Default::default() }; RegisterClassW(&c);
+        let g = Gfx::new().unwrap();
+        for (name, x, y, show) in [("oculta", 200, 200, false), ("al fondo, principal", 200, 200, true), ("al fondo, segunda", -1700, 800, true)] {
+            for how in 0..3 {
+                let w = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("RustyPresenta"), w!("x"), WS_POPUP, x, y, 900, 500, None, None, None, None).unwrap();
+                let s = Surface::new(&g, w, 900, 500, 96.0).unwrap();
+                if show { let _ = SetWindowPos(w, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW); }
+                // Lo peor de cada paso: esperar, dibujar, presentar
+                let (mut worst, mut n, mut skip, mut still) = ([0u128; 3], 0, 0, 0);
+                let t0 = std::time::Instant::now();
+                while t0.elapsed().as_millis() < 3500 {
+                    use windows::Win32::System::Threading::*;
+                    let mut m = MSG::default(); while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); }
+                    let mut lap = std::time::Instant::now();
+                    let mut mark = |k: usize| { worst[k] = worst[k].max(lap.elapsed().as_millis()); lap = std::time::Instant::now() };
+                    // 0: como ahora. 1: solo si la imagen anterior ha acabado y hay hueco. 2: igual y sin dejar esperar a Present
+                    if how > 0 { if !g.gate.free() || WaitForSingleObject(s.swap.ready, 0) != WAIT_OBJECT_0 { skip += 1; std::thread::sleep(std::time::Duration::from_millis(4)); continue } }
+                    mark(0);
+                    g.begin(&s.target, 96.0); g.rect(r((n % 300) as f32, 0.0, 300.0, 300.0), 10.0, Col(1.0, 0.0, 0.0, 1.0)); g.end().unwrap();
+                    mark(1);
+                    if how == 0 { s.swap.show(1).unwrap() } else { g.gate.mark(); let h = s.swap.swap.Present(1, if how == 2 { DXGI_PRESENT_DO_NOT_WAIT } else { DXGI_PRESENT(0) }); if h == DXGI_ERROR_WAS_STILL_DRAWING { still += 1 } else { h.unwrap() } }
+                    mark(2);
+                    n += 1;
+                }
+                println!("{name}, manera {how}: {n} imagenes, peor espera/dibujo/presentar {worst:?} ms, saltadas {skip}, devueltas {still}");
+                drop(s); let _ = DestroyWindow(w);
+            }
+        }
+    } }
+}

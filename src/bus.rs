@@ -11,11 +11,17 @@ pub type Px = (u32, u32, Vec<u8>);
 pub enum Msg {
     Media(Option<Media>), Art(Option<Px>), Sys(Sys), Notifs(Vec<Notif>), Vol(f32, bool, bool), Icon(String, Option<Px>), Apps(Vec<Entry>), Files(Vec<Entry>),
     Tray(crate::tray::Op), WinKey, Hot(char), Busy(Option<String>), Laid(Vec<(String, usize)>),
+    /// Ventanas de unas apps que se han pedido, cómo ponerlas, en qué pantalla se estaba y las que no han abierto.
+    Ready(Vec<isize>, crate::habla::Como, usize, Vec<String>),
+    /// Hablar: tecla pulsada o soltada, y lo que va entendiendo. Llamada: lo que se oye y lo que cuenta Discord.
+    Talk(bool), Voz(crate::voz::Ev), Eco(Option<crate::llamada::Eco>), Discord(crate::discord::Ev), /** Ya se ha terminado de escribir en Discord, bien o mal. */ Typed(bool),
+    /// Claude: lo que pide o contesta, y la tecla de parar.
+    Ia(crate::ia::Ev), IaStop, /** Lo que ha puesto Spotify, o por qué no. */ Spoti(Result<String, String>),
     /// Portapapeles: lo guardado, algo recién copiado, y algo del historial ya puesto (bien o mal, y si hay que pegarlo).
     Clips(Vec<crate::porta::Clip>), Clip(Box<crate::porta::Clip>), ClipOut(bool, bool),
     Windows, Foreground(isize),
     /// Una ventana empieza o termina de moverse; atajos de plantilla y de dirección.
-    Move(isize, bool), Snap(u8), Dir(crate::zones::Dir), Grow(bool),
+    Move(isize, bool), /** Alt + Tab: 1 y -1 pasan de ventana, 0 va a la elegida y 2 lo deja. */ Tab(i8), Snap(u8), Dir(crate::zones::Dir), Grow(bool),
     /// Efectos: imagen nueva de la ventana activa, ventana que aparece, que se minimiza o vuelve, y que desaparece.
     Shot, Cam(u32, Option<crate::fx::Cam>), Shown(isize), Iconic(isize, bool), Gone(isize),
     /// Fondos: una escena compilada, y el usuario ha puesto una imagen suya.

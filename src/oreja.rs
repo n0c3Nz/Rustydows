@@ -1,0 +1,177 @@
+//! El oído de Claude Code: una sesión suya, tal cual, esperando en una consola sin ventana. Win + J hace de su tecla de dictado:
+//! él abre el micro y lo transcribe con la cuenta de cada uno, y lo dicho llega a la barra por sus avisos (hooks) antes de que empiece.
+use crate::bus::{post, Msg};
+use crate::consola::{bare, Consola};
+use crate::ia::{self, Ev};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+pub enum Cmd {
+    /// Tenerlo preparado con ese modelo, o cerrarlo.
+    Keep(Option<String>),
+    /// Empezar a grabar, mandar lo dicho, tirarlo.
+    Rec, Sent, Drop,
+    /// Parar lo que esté haciendo; escribirle algo.
+    Stop, Type(String),
+}
+static TX: OnceLock<Mutex<Sender<Cmd>>> = OnceLock::new();
+pub fn send(c: Cmd) {
+    let t = TX.get_or_init(|| { let (t, r) = channel(); let _ = std::thread::Builder::new().name("oreja".into()).spawn(move || run(r)); Mutex::new(t) });
+    if let Ok(t) = t.lock() { let _ = t.send(c); }
+}
+/// 0 cerrado, 1 arrancando, 2 listo.
+static STATE: AtomicU8 = AtomicU8::new(0);
+pub fn ready() -> bool { STATE.load(Relaxed) == 2 }
+/// Ya ha conectado con las funciones de la barra; ha llegado lo que se dijo.
+pub static LISTED: AtomicBool = AtomicBool::new(false);
+pub static HEARD: AtomicBool = AtomicBool::new(false);
+
+/// Pruebas: en vez de abrir el micro se teclean estas frases, una cada vez. Una vacía es que no ha oído nada.
+fn fake() -> Option<String> {
+    #[cfg(debug_assertions)] { static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0); if let Ok(v) = std::env::var("RUSTY_DICHO") { let v: Vec<&str> = v.split(';').collect(); return Some(v[N.fetch_add(1, Relaxed) / 2 % v.len()].into()) } }
+    None
+}
+fn folder() -> PathBuf {
+    #[cfg(debug_assertions)] if let Some(d) = std::env::var_os("RUSTY_CARPETA") { return d.into() }
+    ia::place()
+}
+/// Claude Code pregunta una vez si se confía en la carpeta donde se abre. Eso lo acepta la persona, no la barra.
+pub fn trusted() -> bool {
+    let f = std::env::var_os("CLAUDE_CONFIG_DIR").map_or_else(ia::home, PathBuf::from).join(".claude.json");
+    let Some(v) = std::fs::read_to_string(f).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) else { return false };
+    let d = folder().to_string_lossy().replace('\\', "/").to_lowercase() + "/";
+    v["projects"].as_object().is_some_and(|p| p.iter().any(|(k, v)| v["hasTrustDialogAccepted"] == true && d.starts_with(&(k.replace('\\', "/").to_lowercase() + "/"))))
+}
+/// Abre Claude Code a la vista en su carpeta, para que la persona lo acepte.
+pub fn ask_trust() { if let Some(e) = ia::find() {
+    use std::os::windows::process::CommandExt;
+    let mut c = std::process::Command::new(e);
+    for (k, _) in std::env::vars_os() { let n = k.to_string_lossy().to_uppercase(); if n.starts_with("CLAUDE") && n != "CLAUDE_CONFIG_DIR" { c.env_remove(k); } }
+    let _ = c.current_dir(folder()).creation_flags(0x10).spawn();
+} }
+
+#[derive(PartialEq)]
+enum Fase { Quieta, Oye, /** Desde cuándo se espera lo dicho, y si ya se ha pulsado Intro. */ Espera(Instant, bool) }
+struct Oreja { con: Consola, pipe: String, model: String, at: Instant, used: bool, up: Option<Instant>, fase: Fase, mark: usize, mine: bool }
+impl Drop for Oreja { fn drop(&mut self) { STATE.store(0, Relaxed); let _ = std::fs::OpenOptions::new().read(true).write(true).open(&self.pipe); } }
+impl Oreja {
+    fn new(model: &str) -> Result<Oreja, String> {
+        let exe = ia::find().ok_or("sin Claude Code")?;
+        let (pipe, conf) = ia::pipe(true)?;
+        let d = folder();
+        let hook = |tool: &str, input: Value| json!([{ "hooks": [{ "type": "mcp_tool", "server": "barra", "tool": tool, "input": input, "timeout": 20 }] }]);
+        let set = json!({ "language": "spanish", "voice": { "enabled": true, "mode": "tap" }, "promptSuggestionEnabled": false, "spinnerTipsEnabled": false, "prefersReducedMotion": true,
+            "hooks": { "UserPromptSubmit": hook("dicho", json!({ "texto": "${prompt}" })), "Stop": hook("fin", json!({ "texto": "${last_assistant_message}" })), "StopFailure": hook("fallo", json!({ "texto": "${error}" })) } });
+        let put = |n: &str, t: &str| { let f = d.join(n); std::fs::write(&f, t).map(|_| f.to_string_lossy().to_string()).map_err(|e| e.to_string()) };
+        let (set, conf, how) = (put("oido.json", &set.to_string())?, put("oido-funciones.json", &conf)?, put("ayudante.txt", &ia::how())?);
+        let args = ["--ax-screen-reader", "--no-chrome", "--model", model, "--effort", "low", "--tools=", "--strict-mcp-config", "--mcp-config", &conf, "--setting-sources=", "--settings", &set, "--allowedTools", "mcp__barra", "--permission-mode", "dontAsk", "--system-prompt-file", &how];
+        let mut env: Vec<(String, String)> = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).filter(|(k, _)| { let n = k.to_uppercase(); !k.is_empty() && !k.starts_with('=') && (!n.starts_with("CLAUDE") || n == "CLAUDE_CONFIG_DIR") && n != "USERPROFILE" }).collect();
+        env.extend([("USERPROFILE", ia::home().to_string_lossy().as_ref()), ("ENABLE_TOOL_SEARCH", "false"), ("DISABLE_AUTOUPDATER", "1"), ("CLAUDE_CODE_SKIP_PROMPT_HISTORY", "1"), ("CLAUDE_CODE_DISABLE_TERMINAL_TITLE", "1"), ("CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY", "1")].map(|(k, v)| (k.to_string(), v.to_string())));
+        LISTED.store(false, Relaxed);
+        STATE.store(1, Relaxed);
+        let con = Consola::new(&exe, &args, &d, &env).map_err(|e| { STATE.store(0, Relaxed); e.to_string() })?;
+        Ok(Oreja { con, pipe, model: model.into(), at: Instant::now(), used: false, up: None, fase: Fase::Quieta, mark: 0, mine: false })
+    }
+    fn text(&self) -> String { self.con.out.lock().map(|o| o.text.clone()).unwrap_or_default() }
+    /// Lo que ha salido desde que se empezó a grabar.
+    fn news(&self) -> String { let t = self.text(); let mut k = self.mark.min(t.len()); while !t.is_char_boundary(k) { k += 1 } bare(&t[k..]) }
+    fn clean(&mut self) { self.con.key("\x15"); std::thread::sleep(Duration::from_millis(40)); }
+    /// Avanza lo que esté a medias.
+    fn step(&mut self) {
+        if STATE.load(Relaxed) == 1 {
+            if LISTED.load(Relaxed) && self.up.is_none() { self.up = Some(Instant::now()) }
+            if self.up.is_some_and(|t| t.elapsed().as_millis() > 500) { STATE.store(2, Relaxed); #[cfg(debug_assertions)] eprintln!("oreja lista en {} ms", self.at.elapsed().as_millis()) }
+            return
+        }
+        let Fase::Espera(t, sent) = self.fase else { return };
+        if HEARD.swap(false, Relaxed) { self.fase = Fase::Quieta; note(&format!("oído en {} ms", t.elapsed().as_millis()), ""); return }
+        let ms = t.elapsed().as_millis();
+        let bad = wrong(&self.news());
+        if bad.is_some() || ms > 7000 {
+            note(bad.unwrap_or("sin respuesta"), &self.news());
+            self.fase = Fase::Quieta; self.clean();
+            return post(Msg::Ia(Ev::Deaf))
+        }
+        // Con menos de tres palabras Claude Code las deja escritas y espera a que se pulse Intro
+        if !sent && ms > 1300 { self.con.key("\r"); self.fase = Fase::Espera(t, true) }
+    }
+}
+/// Si el dictado se ha quejado de algo.
+fn wrong(t: &str) -> Option<&'static str> {
+    let t: String = t.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    [("nospeechdetected", "no ha oído palabras"), ("noaudiodetected", "el micro no da sonido"), ("voiceconnectionfailed", "sin conexión"), ("voicestreamerror", "error del dictado"), ("dictationerror", "error del dictado"), ("voicemodeneeds", "falta la cuenta"), ("voicemodeisntready", "dictado aún sin preparar"), ("voicemodeis", "dictado apagado"), ("voicemodecouldnt", "falta la cuenta"), ("couldntstartrecording", "no puede abrir el micro"), ("couldntrecord", "no puede abrir el micro"), ("dictationstopped", "dictado cortado"), ("voiceinputispaused", "en pausa por fallos"), ("microphoneaccess", "sin permiso del micro"), ("voiceinputisfailing", "en pausa por fallos")].into_iter().find(|x| t.contains(x.0)).map(|x| x.1)
+}
+/// Diagnóstico: solo si la persona ha creado ese archivo, y solo guarda la última vez.
+fn note(what: &str, text: &str) {
+    #[cfg(debug_assertions)] eprintln!("oreja: {what}\n{text}");
+    if cfg!(test) { return }
+    let f = crate::state::dir().join("oido.txt"); if f.exists() { let _ = std::fs::write(f, format!("{what}\n{}\n{text}", MEASURE.lock().map(|m| m.clone()).unwrap_or_default())); }
+}
+/// Cómo ha llegado el sonido la última vez: solo números y el nombre del micro, nunca lo dicho.
+static MEASURE: Mutex<String> = Mutex::new(String::new());
+pub fn measure(t: String) { if let Ok(mut m) = MEASURE.lock() { *m = t } note("escuchado por la barra", "") }
+fn run(r: Receiver<Cmd>) {
+    let mut me: Option<Oreja> = None;
+    let mut want: Option<String> = None;
+    let (mut fails, mut last) = (0u32, Instant::now());
+    loop {
+        let hot = STATE.load(Relaxed) == 1 || me.as_ref().is_some_and(|m| m.fase != Fase::Quieta);
+        let c = match r.recv_timeout(Duration::from_millis(if hot { 50 } else { 3000 })) { Ok(c) => Some(c), Err(RecvTimeoutError::Timeout) => None, Err(_) => return };
+        if me.as_ref().is_some_and(|m| !m.con.alive() || (STATE.load(Relaxed) == 1 && m.at.elapsed().as_secs() > 25)) {
+            let m = me.take().unwrap();
+            note("se ha cerrado", &bare(&m.text()));
+            if m.mine { ia::end(false, "Claude Code se ha cerrado. Prueba otra vez".into()) }
+            if m.fase != Fase::Quieta { post(Msg::Ia(Ev::Deaf)) }
+            fails += 1; last = Instant::now();
+        }
+        let Some(c) = c else {
+            if let Some(m) = &mut me {
+                m.step();
+                if ready() { fails = 0 }
+                // Olvida la conversación a los cinco minutos: lo siguiente empieza de cero
+                if m.used && m.fase == Fase::Quieta && !ia::busy() && m.at.elapsed().as_secs() > 300 { m.clean(); m.con.key("/clear"); std::thread::sleep(Duration::from_millis(150)); m.con.key("\r"); m.used = false; ia::forget() }
+            } else if let Some(w) = &want {
+                // Si se cae, vuelve; si falla seguido, cada vez espera más
+                if fails == 0 || last.elapsed().as_secs() > 5 * 4u64.pow(fails.min(4)) { last = Instant::now(); me = if trusted() { Oreja::new(w).ok() } else { None }; if me.is_none() { fails = fails.max(1) } }
+            }
+            continue
+        };
+        match c {
+            Cmd::Keep(w) => { if me.as_ref().is_some_and(|m| Some(&m.model) != w.as_ref()) { me = None } fails = 0; want = w; if let (None, Some(w)) = (&me, &want) { if trusted() { me = Oreja::new(w).ok() } } }
+            c => {
+                let Some(m) = &mut me else { if matches!(c, Cmd::Sent) { post(Msg::Ia(Ev::Deaf)) } continue };
+                match c {
+                    Cmd::Rec => {
+                        if m.at.elapsed().as_millis() < 400 { std::thread::sleep(Duration::from_millis(250)) }
+                        HEARD.store(false, Relaxed);
+                        m.clean();
+                        m.mark = m.text().len();
+                        if fake().is_none() { m.con.key(" "); } m.fase = Fase::Oye; m.at = Instant::now(); m.used = true; m.mine = true
+                    }
+                    Cmd::Sent => if m.fase == Fase::Oye { m.con.key(&fake().unwrap_or(" ".into())); m.fase = Fase::Espera(Instant::now(), false) },
+                    Cmd::Drop => if m.fase != Fase::Quieta { m.con.key("\x1b"); m.fase = Fase::Quieta; m.at = Instant::now() },
+                    Cmd::Stop => if m.mine { m.con.key("\x1b"); m.mine = false; m.at = Instant::now() },
+                    Cmd::Type(t) => {
+                        if m.at.elapsed().as_millis() < 400 { std::thread::sleep(Duration::from_millis(250)) }
+                        m.clean();
+                        // Una sola línea y sin que parezca una orden de Claude Code
+                        let t: String = t.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+                        let t = if t.trim_start().starts_with(['/', '!', '#', '@', '?', '&']) { format!("Petición: {t}") } else { t };
+                        m.con.key(&t); std::thread::sleep(Duration::from_millis(120)); m.con.key("\r");
+                        m.at = Instant::now(); m.used = true; m.mine = true
+                    }
+                    Cmd::Keep(_) => {}
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test] fn quejas() { assert_eq!(super::wrong("⚠ No speech detected."), Some("no ha oído palabras")); assert_eq!(super::wrong("Couldn't start recording. Check that your microphone is accessible."), Some("no puede abrir el micro")); assert_eq!(super::wrong("Voice mode isn't ready yet"), Some("dictado aún sin preparar")); assert_eq!(super::wrong("$ abre el cuaderno ● REC · tap to send"), None) }
+}

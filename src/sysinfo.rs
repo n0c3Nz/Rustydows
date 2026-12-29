@@ -58,8 +58,11 @@ pub fn run(rx: Receiver<Cmd>) {
             let mut p = SYSTEM_POWER_STATUS::default();
             s.bat = (GetSystemPowerStatus(&mut p).is_ok() && p.BatteryFlag & 128 == 0 && p.BatteryLifePercent <= 100).then_some((p.BatteryLifePercent, p.ACLineStatus == 1));
             if n % 15 == 0 {
-                let (mut fr, mut tt) = (0u64, 0u64);
-                if GetDiskFreeSpaceExW(w!("C:\\"), Some(&mut fr), Some(&mut tt), None).is_ok() { s.disk_free = (fr as f32 / 1073741824.0).round(); s.disk_used = 1.0 - fr as f32 / tt.max(1) as f32 }
+                s.disks = crate::shell::fixed_drives().into_iter().filter_map(|d| {
+                    let (mut fr, mut tt) = (0u64, 0u64);
+                    GetDiskFreeSpaceExW(&HSTRING::from(d.as_path()), Some(&mut fr), Some(&mut tt), None).ok()?;
+                    Some(crate::state::Disk { c: d.to_string_lossy().chars().next()?, free: (fr as f32 / 1073741824.0).round(), used: ((1.0 - fr as f32 / tt.max(1) as f32) * 200.0).round() / 200.0 })
+                }).collect();
             }
         }
         if n % 2 == 0 {

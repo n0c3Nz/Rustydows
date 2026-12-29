@@ -19,7 +19,7 @@ pub fn state() -> State {
     s.active = 3;
     s.media = Some(Media { title: "Marea alta".into(), artist: "Canción de prueba".into(), app: "Spotify".into(), playing: true, pos: 92.0, dur: 213.0, at: None, can_seek: true, ..Default::default() });
     s.levels = [0.9, 0.7, 0.35, 0.3]; s.vol = 0.62; s.out_name = "Altavoces".into();
-    s.sys = Sys { mem: 0.38, mem_gb: 12.0, cpu: 0.07, disk_free: 199.0, disk_used: 0.62, bat: None, net: "Estudio".into(), wifi: true, online: true, wifi_on: Some(true), bt_on: Some(true), bright: Some(0.7) };
+    s.sys = Sys { mem: 0.38, mem_gb: 12.0, cpu: 0.07, disks: vec![Disk { c: 'C', free: 199.0, used: 0.62 }, Disk { c: 'D', free: 1240.0, used: 0.33 }], bat: None, net: "Estudio".into(), wifi: true, online: true, wifi_on: Some(true), bt_on: Some(true), bright: Some(0.7) };
     let t = |s: &str, d| Todo { text: s.into(), done: d };
     s.cfg.todos = vec![t("Enviar la factura", true), t("Llamar al estudio", false), t("Recoger las copias", false)];
     for (k, (n, d, h)) in [("Películas", 23, None), ("Revisión del equipo", 23, Some(570)), ("Llamada con Ana", 23, Some(600)), ("Dentista", 23, Some(960)), ("Cena", 25, Some(1260))].into_iter().enumerate() { s.cfg.events.push(Event { id: k as u64, title: n.into(), date: Date::new(2026, 12, d), time: h, done: k == 1, rang: false, end: (k == 1).then_some(660), rep: if k == 2 { crate::state::Rep::Days(4) } else { crate::state::Rep::No }, ticks: vec![], seen: None }) }
@@ -48,6 +48,7 @@ pub fn shots(dir: &str) -> windows::core::Result<()> {
     a.icons.insert("clip:2".into(), g.bitmap(256, 256, &px));
     let mut base = state();
     base.art_col = crate::media::art_color(256, 256, &px);
+    { let k = crate::ia::badge(); let i = crate::shell::load_icon(k).and_then(|(w, h, p)| g.bitmap(w, h, &p)); a.icons.insert(k.into(), i); }
     for app in &base.apps { let i = crate::shell::load_icon(&app.icon).and_then(|(w, h, p)| g.bitmap(w, h, &p)); a.icons.insert(app.icon.clone(), i); }
     let (w, h, dpi) = (1100.0f32, 720.0f32, 144.0f32);
     let snap = |name: &str, st: &State, panel: Option<P>, mouse: (f32, f32), from: Option<f32>| {
@@ -94,8 +95,8 @@ pub fn shots(dir: &str) -> windows::core::Result<()> {
     s.search.set("pa"); s.run_search(); snap("3_busca", &s, Some(P::Launcher), no, None)?;
     {
         use crate::centro::{scene, size, Face};
-        for (name, face, text, mode, glass) in [("c_vacio", Face::Find, "", 0u8, false), ("c_busca", Face::Find, "pa", 0, true), ("c_web", Face::Find, "faro de noche", 4, false), ("c_archivos", Face::Find, "", 3, false), ("c_atajos", Face::Keys, "", 0, false), ("c_orden", Face::Find, "apagar en 30 min", 0, false), ("c_pista", Face::Find, "apa", 0, false), ("c_modo", Face::Find, "jug", 0, false), ("c_porta", Face::Find, "", 5, false), ("c_porta0", Face::Find, "zzz", 5, true), ("c_atajos2", Face::Keys, "", 0, true)] {
-            let mut s = state(); s.search.set(text); s.focus = Some(Field::Search); s.mode = mode;
+        for (name, face, text, mode, glass) in [("c_vacio", Face::Find, "", 0u8, false), ("c_busca", Face::Find, "pa", 0, true), ("c_web", Face::Find, "faro de noche", 4, false), ("c_archivos", Face::Find, "", 3, false), ("c_atajos", Face::Keys, "", 0, false), ("c_ia", Face::Find, "ponme algo para estudiar", 0, false), ("c_orden", Face::Find, "apagar en 30 min", 0, false), ("c_pista", Face::Find, "apa", 0, false), ("c_modo", Face::Find, "jug", 0, false), ("c_porta", Face::Find, "", 5, false), ("c_porta0", Face::Find, "zzz", 5, true), ("c_atajos2", Face::Keys, "", 0, true)] {
+            let mut s = state(); s.search.set(text); s.focus = Some(Field::Search); s.mode = mode; s.cfg.ia = name == "c_ia";
             if glass { s.cfg.glass = true; s.cfg.opacity = 0.8; s.cfg.only_ours = true }
             s.found = if text == "pa" { [(r"C:\Yo\Documentos\Pagos 2026.pdf", "Archivo"), (r"D:\Fotos\Paris", "Carpeta")].into_iter().map(|(p, k)| Entry { name: p.rsplit('\\').next().unwrap().into(), kind: k, icon: base.apps[1].icon.clone(), launch: p.into() }).collect() } else { vec![] };
             let c = |id: u64, t: &str, size, app: &str, pin, ago: u64| crate::porta::Clip { id, text: t.into(), size, hash: id, when: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() - ago, app: app.into(), pin };
@@ -117,6 +118,74 @@ pub fn shots(dir: &str) -> windows::core::Result<()> {
             let mut s = state(); s.art_col = base.art_col;
             if n == "nueva" || n == "baja" { s.upd.rel = Some(crate::actualiza::sample()) }
             s.upd.step = step; snap(&format!("k_act_{n}"), &s, Some(P::Update), no, None)?;
+        }
+        // Llamada de Discord: sin conectar, conectada y los pasos; y la barra escuchando
+        {
+            use crate::{discord::{Link, Persona, Sala}, llamada::{Call, Eco}, voz::Voz};
+            let mut c = Call::new(); c.since = Instant::now().checked_sub(Duration::from_secs(1512)).unwrap_or_else(Instant::now); c.eco = Eco { vol: 0.8, me: 0.3, them: 0.5 };
+            let p = |id: &str, n: &str, talking, mic_off, me| Persona { id: id.into(), name: n.into(), vol: 100.0, talking, mic_off, me, ..Default::default() };
+            let sala = Sala { id: "1".into(), name: "Partidita".into(), people: vec![p("11", "Nora", true, false, false), p("27", "Leo", false, true, false), p("35", "Tú", false, false, true), p("48", "Iris", false, false, false)], ..Default::default() };
+            let mut s = state(); s.art_col = base.art_col; s.cfg.order.insert(2, Isl::Call); s.call = Some(c.clone());
+            snap("l_barra1", &s, None, no, None)?; snap("l_panel1", &s, Some(P::Call), no, None)?;
+            s.focus = Some(Field::Cid); s.cid_ed.set("1234567890123456789"); s.sec_ed.set("abcdefghijklmnopqrstuvwxyz"); snap("l_conectar", &s, Some(P::CallLink), no, None)?;
+            s.focus = None; c.sala = Some(sala); c.mic_off = true; s.call = Some(c); s.link = Link::On("Tú".into());
+            snap("l_barra2", &s, None, no, None)?; snap("l_panel2", &s, Some(P::Call), no, None)?; snap("l_conectada", &s, Some(P::CallLink), no, None)?;
+            // En un servidor, con sus canales; y una llamada directa: sin permiso para el chat, con él y con un fallo al enviar
+            {
+                use crate::discord::{Canal, Mensaje};
+                let k = |id: &str, n: &str, limit, people| Canal { id: id.into(), name: n.into(), pos: 0, limit, people };
+                let base = s.call.clone().unwrap(); let sala = base.sala.clone().unwrap();
+                let mut c = base.clone(); let q = c.sala.as_mut().unwrap(); q.server = "La Cueva".into(); q.guild = "9".into();
+                q.canales = vec![k("0", "General", 0, vec![p("51", "Bruno", false, false, false), p("52", "Alma", false, false, false)]), k("1", "Partidita", 5, vec![]), k("2", "Dúos", 2, vec![p("53", "Iker", false, false, false), p("54", "Vera", false, false, false)]), k("3", "Música", 0, vec![]), k("4", "Trabajo en silencio con nombre larguísimo", 0, vec![]), k("5", "Ausentes", 0, vec![])];
+                s.call = Some(c.clone()); snap("l_canales", &s, Some(P::Call), no, None)?; snap("l_canales2", &s, Some(P::Call), (190.0, 100.0), None)?;
+                c.sala.as_mut().unwrap().people.truncate(1); c.sala.as_mut().unwrap().people[0].me = true; s.call = Some(c); snap("l_canales3", &s, Some(P::Call), no, None)?;
+                let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64 - 1_420_070_400_000;
+                let t = |ago: u64, who: &str, n: &str, t: &str, f: &str| Mensaje { id: (ms - ago * 60_000) << 22, who: who.into(), name: n.into(), pic: String::new(), me: who == "35", text: t.into(), file: f.into() };
+                let mut c = base; c.mic_off = false; let q = c.sala.as_mut().unwrap(); *q = Sala { id: "d".into(), direct: true, people: vec![sala.people[2].clone(), sala.people[0].clone()], ..Default::default() };
+                s.call = Some(c.clone()); snap("l_directa1", &s, Some(P::Call), no, None)?;
+                s.chat.wait = true; snap("l_directa2", &s, Some(P::Call), no, None)?; s.chat.wait = false;
+                c.sala.as_mut().unwrap().chat = Some(vec![t(40, "11", "Nora", "¿Echamos una?", ""), t(22, "35", "Tú", "Dame cinco minutos que termino una cosa y me conecto, que hoy sí que toca ganar", ""), t(21, "35", "Tú", "ya", ""), t(12, "11", "Nora", "Mira esto 😂", "captura.png"), t(3, "11", "Nora", "https://es.wikipedia.org/wiki/Faro", ""), t(1, "35", "Tú", "jajaja", "")]);
+                s.call = Some(c); s.focus = Some(Field::Dm); s.dm_ed.set("voy para allá"); snap("l_directa3", &s, Some(P::Call), no, None)?;
+                s.chat.note = "No sé si ha salido: míralo en Discord".into(); snap("l_directa4", &s, Some(P::Call), no, None)?; s.chat.note.clear(); s.focus = None;
+            }
+            for (n, t, w, end) in [("l_voz1", "", [0.4, 0.8, 1.0, 0.7, 0.3], None), ("l_voz2", "abre discord y spotify en mosaico en la pantalla dos", [0.3, 0.6, 0.9, 0.8, 0.5], None), ("l_voz3", "Abre discord y spotify en mosaico en la pantalla dos", [0.0; 5], Some(true)), ("l_voz4", "No te he entendido", [0.0; 5], Some(false))] {
+                s.voz = Some(Voz { text: t.into(), wave: w, end: end.map(|b| (b, Instant::now() + Duration::from_secs(9))), free: false }); snap(n, &s, None, no, None)?;
+            }
+        }
+        // Claude: pensando, a medias, preguntando, con la respuesta y sin poder
+        {
+            use crate::ia::{Charla, Paso, Pregunta};
+            let st = |i: &str, t: &str, ok| Paso { icon: i.into(), text: t.into(), ok };
+            let (ex, nt) = (r"C:\Windows\explorer.exe", r"C:\Windows\System32\notepad.exe");
+            for (n, ask, pasos, say, q, end) in [
+                ("i_piensa", "Prepárame la pantalla pequeña para estudiar y pon algo tranquilo", vec![], "", false, None),
+                ("i_pasos", "Prepárame la pantalla pequeña para estudiar y pon algo tranquilo", vec![st("web", "Buscar «música tranquila para estudiar»", Some(true)), st(nt, "Abrir Bloc de notas · en la pantalla izquierda", Some(true)), st("reloj", "Temporizador de 25 min", None)], "", false, None),
+                ("i_pregunta", "Cierra todo lo del trabajo", vec![st("o_open", "Mirando las ventanas", Some(true))], "", true, None),
+                ("i_fin", "Prepárame la pantalla pequeña para estudiar y pon algo tranquilo", vec![st("web", "Buscar «música tranquila para estudiar»", Some(true)), st(nt, "Abrir Bloc de notas · en la pantalla izquierda", Some(true)), st("reloj", "Temporizador de 25 min", Some(true)), st(ex, "Traer Explorador de archivos", Some(true))], "Tienes las notas y los apuntes en la pantalla pequeña, música tranquila en YouTube y 25 minutos en marcha.", false, Some(true)),
+                ("i_mal", "Mándale un mensaje a Leo", vec![], "No puedo enviar mensajes; puedo abrirte Discord para que se lo escribas.", false, Some(true)),
+                ("i_falla", "Abre lo de ayer", vec![], "Has llegado al límite de tu plan de Claude. Prueba más tarde", false, Some(false)),
+            ] {
+                let mut s = state(); s.art_col = base.art_col;
+                let mut c = Charla::new(1, ask); c.pasos = pasos; c.say = say.into(); c.end = end.map(|b| (b, Instant::now() + Duration::from_secs(9)));
+                if q { c.q = Some(Pregunta { text: "¿Cierro Explorador de archivos, Bloc de notas, Paint?".into(), opts: vec!["Sí".into(), "No".into()], tx: std::sync::mpsc::channel().0, at: Instant::now(), then: None }) }
+                s.ia = Some(c); snap(n, &s, None, no, None)?;
+            }
+            // Modo libre: a medias, preguntando antes de comprar y al encenderlo
+            for (n, ask, pasos, q, opts) in [
+                ("i_libre", "Busca en YouTube cómo hacer pan y pon el primer vídeo", vec![st("web", "youtube.com", Some(true)), st("o_ojo", "Mirando la ventana", Some(true)), st("o_tecla", "Escribir «cómo hacer pan»", Some(true)), st("o_dedo", "Pulsar «Pan casero fácil, paso a paso»", None)], "", vec![]),
+                ("i_libre_duda", "Compra la camiseta de la tienda", vec![st("o_ojo", "Mirando la ventana", Some(true))], "¿Pulso «Comprar ahora» en Opera?", vec!["Sí", "No"]),
+                ("i_libre_spoti", "Pon mi lista de correr", vec![st("o_nota", "Correr, tu lista", Some(true))], "", vec![]),
+                ("i_libre_si", "Modo libre", vec![], crate::app::LIBRE_AVISO, vec!["Encenderlo", "Ahora no"]),
+            ] {
+                let mut s = state(); s.art_col = base.art_col;
+                let mut c = Charla::new(1, ask); c.pasos = pasos;
+                if !q.is_empty() { c.q = Some(Pregunta { text: q.into(), opts: opts.iter().map(|o| o.to_string()).collect(), tx: std::sync::mpsc::channel().0, at: Instant::now(), then: None }) }
+                s.ia = Some(c); snap(n, &s, None, no, None)?;
+            }
+            let mut s = state(); s.cfg.ia = true; s.cfg.ia_libre = true; s.cfg.voice = true; let mut bar = Bar::new(w, h); bar.panel = Some(P::Look);
+            for _ in 0..2 { let _ = g.shot(8, 8, dpi, &format!("{dir}/_.bmp"), || for _ in 0..120 { bar.i.scroll.insert(P::Look, (1960.0, 1960.0, 3000.0)); bar.draw(&g, &s, &a, 0.016); }); }
+            g.shot((w * dpi / 96.0) as u32, (h * dpi / 96.0) as u32, dpi, &format!("{dir}/i_libre_ajuste.bmp"), || { wallpaper(&g, w, h); bar.draw(&g, &s, &a, 0.0); })?;
+            g.shot(900, 260, dpi, &format!("{dir}/i_dedo.bmp"), || { wallpaper(&g, 600.0, 174.0); for (k, t) in [0.2f32, 0.36, 0.5, 1.2].into_iter().enumerate() { let q = r(30.0 + 145.0 * k as f32, 60.0, 100.0, 34.0); g.rect(q, 6.0, WHITE.a(0.9)); crate::overlay::paint(&g, ACCENTS[0], (q.cx() - 60.0 * (1.0 - (t / 0.34).min(1.0)), q.cy()), q, t, 0.34, 1.0) } })?;
         }
         let mut s = state(); s.ctx = cx(&s, (760.0, 420.0), false); snap("k_lista", &s, Some(P::Launcher), (800.0, 470.0), None)?;
         s.search.set("pa"); s.run_search(); s.ctx = cx(&s, (1200.0, 720.0), true); snap("k_busca", &s, Some(P::Launcher), no, None)?;
@@ -155,7 +224,9 @@ pub fn shots(dir: &str) -> windows::core::Result<()> {
             println!("centro {face:?} reposo {air} {part}: {} us", t.elapsed().as_micros() / 60);
         }
     } }
-    for d in 1..3 { let mut s = state(); s.cfg.design = d; s.cfg.accent = [0, 5, 3][d as usize]; snap(&format!("4_diseno{d}"), &s, Some(P::Control), no, None)? }
+    for d in 1..6 { let mut s = state(); s.cfg.design = d; s.cfg.accent = [0, 5, 3, 0, 4, 2][d as usize]; snap(&format!("4_diseno{d}"), &s, Some(P::Control), no, None)? }
+    for (d, p) in [(1, P::Dash), (2, P::Dash), (3, P::Dash), (4, P::Dash), (5, P::Dash), (3, P::Tools), (5, P::Notifs), (4, P::Calendar), (1, P::Music), (2, P::Music), (3, P::Music), (4, P::Music), (5, P::Music), (2, P::Tools)] { let mut s = state(); for f in crate::panels::FAMS { s.cfg.set_look(f.0, d) } snap(&format!("4_{p:?}_{d}"), &s, Some(p), no, None)? }
+    for (k, d) in [(0, 3), (1, 1), (4, 5), (10, 2)] { let mut s = state(); s.look = k; s.cfg.set_look(crate::panels::FAMS[k].0, d); snap(&format!("4_aspecto{k}"), &s, Some(P::Look), no, None)? }
     for (k, kind) in [ToastKind::Code, ToastKind::Resume, ToastKind::Notif, ToastKind::Update].into_iter().enumerate() {
         let mut s = state();
         s.toast = Some(Toast { kind, icon: s.apps[3].icon.clone(), app: "GitHub".into(), title: ["731046", "¿Seguir donde lo dejaste?", "Maya", "Versión 1.2.0 lista"][k].into(), body: "¿Seguimos quedando a las 12:30?".into(), copied: false, until: Instant::now() + Duration::from_secs(60) });
@@ -174,7 +245,7 @@ pub fn shots(dir: &str) -> windows::core::Result<()> {
         g.shot((w * dpi / 96.0) as u32, (h * dpi / 96.0) as u32, dpi, &format!("{dir}/8_miniaturas.bmp"), || { wallpaper(&g, w, h); bar.draw(&g, &base, &a, 0.0); })?;
     }
     // Aspecto por tramos, estilos de la barra y efectos de ventana fotograma a fotograma
-    for (k, at) in [330.0, 640.0, 1000.0].into_iter().enumerate() {
+    for (k, at) in [330.0, 640.0, 1000.0, 1400.0, 1900.0].into_iter().enumerate() {
         let mut s = state(); s.cfg.fx = [3, 1, 4, 6]; s.cfg.tone = 3;
         let mut bar = Bar::new(w, h); bar.panel = Some(P::Look); bar.i.scroll.insert(P::Look, (at, at, 2000.0));
         let _ = g.shot(8, 8, dpi, &format!("{dir}/_.bmp"), || { for _ in 0..120 { bar.i.scroll.insert(P::Look, (at, at, 2000.0)); bar.draw(&g, &s, &a, 0.016); } });

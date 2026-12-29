@@ -334,7 +334,7 @@ fn session(rx: &Receiver<Option<Order>>, o: &mut Order, inst: HINSTANCE, t: &mut
         if (any && o.scene.speed > 0.0 && gate.free()) || force {
             for s in v.iter().filter(|s| s.seen || force) {
                 { let _p = span("pintar"); p.draw(&s.rtv, s.w, s.h, k, &o.scene, *t); }
-                { let _p = span("presentar"); s.swap.show(0)?; }
+                { let _p = span("presentar"); if force { s.swap.show_sure(0)? } else { s.swap.show(0)? } }
             }
             frames += 1;
             if !shown { for s in &v { let _ = ShowWindow(s.hwnd, SW_SHOWNA); } shown = true; old.clear() }

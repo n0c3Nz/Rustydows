@@ -1,0 +1,449 @@
+//! Hablarle a la barra: el reconocedor de voz de Windows, sin internet, con una gramática hecha de lo que se le puede pedir.
+//! El micrófono solo se abre mientras se mantiene Win + J (o tras un toque, hasta que entiende algo).
+use crate::bus::{post, Msg};
+use crate::state::dir;
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use windows::core::*;
+use windows::Win32::Media::Audio::*;
+use windows::Win32::Media::Speech::*;
+use windows::Win32::System::Com::*;
+
+/// Escuchar: la gramática de las órdenes y, si luego puede entenderlo Claude, la de hablar libre.
+pub enum Cmd { Go(String, Option<String>), End, Stop,
+    /// Solo escuchar (y enseñar el volumen): entiende otro. Si no puede, `Again` lo intenta aquí con lo mismo que se ha oído.
+    Solo(String, Option<String>), Again }
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ev { Level(f32), Heard(String), Done(String, f32), Nothing, Fail(String), /** Se ha callado a propósito. */ Off, /** Ha terminado de hablar. */ Quiet,
+    /// No es ninguna orden: lo que parece que ha dicho (una o dos versiones) y lo más parecido a una orden, con su seguridad.
+    Libre(Vec<String>, String, f32) }
+/// Lo que se ve en la isla mientras se habla.
+#[derive(Clone, Debug, Default)]
+pub struct Voz { pub text: String, pub wave: [f32; 5], pub end: Option<(bool, Instant)>, pub free: bool }
+/// Por debajo de esto no se hace caso; para lo que abre, cierra, cuelga o apaga, hay que oírlo más claro.
+pub const SURE: f32 = 0.42;
+pub const SURER: f32 = 0.57;
+
+static TX: OnceLock<Mutex<Sender<Cmd>>> = OnceLock::new();
+pub fn send(c: Cmd) {
+    let t = TX.get_or_init(|| { let (t, r) = channel(); crate::bus::com_thread("voz", false, move || run(r)); Mutex::new(t) });
+    if let Ok(t) = t.lock() { let _ = t.send(c); }
+}
+
+const FLAGS: u64 = 1 << 30 | 1 << 33;
+
+// ───────────── El oído ─────────────
+/// Lo que entra por el micrófono, desde que se pulsa la tecla: el reconocedor lo va leyendo cuando está listo y no se pierde el principio.
+#[derive(Default)]
+struct Buf { q: Vec<u8>, pos: usize, over: bool, end: Option<Instant>, cut: bool, level: f32, top: f32, loud: f32, gain: f32, bad: Option<Error>, name: String, /** Silenciado en Windows. */ shut: bool }
+#[derive(Default)]
+struct Oido { b: Mutex<Buf>, c: Condvar }
+const RATE: u32 = 16000;
+/// Por debajo de `MUTE` no llega nada (micro cerrado); por debajo de `LOW` llega, pero demasiado bajo para fiarse.
+const MUTE: f32 = 0.0004;
+const LOW: f32 = 0.008;
+/// Otro toque antes de esto es «déjalo»; después, «ya está».
+const TARDE: u128 = 900;
+/// Distingue la voz del ruido de fondo, venga alta o bajita: cuenta lo que destaca sobre lo más callado de los últimos momentos.
+#[derive(Default)]
+struct Voces { last: std::collections::VecDeque<f32>, spoke: u32 }
+impl Voces {
+    /// Volumen de ahora (cada 25 ms). Devuelve si se está hablando.
+    fn step(&mut self, l: f32) -> bool {
+        if l > 0.0 { if self.last.len() == 60 { self.last.pop_front(); } self.last.push_back(l) }
+        let floor = self.last.iter().copied().fold(f32::MAX, f32::min);
+        let on = l > (floor * 4.0).clamp(0.005, 0.15);
+        self.spoke += on as u32;
+        on
+    }
+    fn some(&self) -> bool { self.spoke > 8 }
+}
+impl Oido {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Buf> { self.b.lock().unwrap_or_else(|e| e.into_inner()) }
+    /// Guarda sonido, subiéndolo si llega bajito.
+    fn push(&self, v: &[i16]) {
+        let mut b = self.lock();
+        let p = v.iter().map(|x| (*x as f32 / 32768.0).abs()).fold(0.0, f32::max);
+        b.level = p; b.top = b.top.max(p);
+        b.loud = if b.gain == 0.0 { 0.08 } else { b.loud * 0.999 }.max(p).max(0.03);
+        let to = (0.32 / b.loud).clamp(1.0, 10.0);
+        let from = if b.gain == 0.0 { to } else { b.gain };
+        for (k, x) in v.iter().enumerate() { let g = from + (to - from) * k as f32 / v.len() as f32; let y = (*x as f32 * g).clamp(-32767.0, 32767.0) as i16; b.q.extend(y.to_le_bytes()) }
+        b.gain = to;
+        self.c.notify_all()
+    }
+    /// Ya no se escucha más: un poco de silencio para que cierre la frase, y fin.
+    fn close(&self, rate: u32) { let mut b = self.lock(); if !b.over { let n = b.q.len() + rate as usize * 2 * 8 / 10; b.q.resize(n, 0); b.over = true } self.c.notify_all() }
+    /// Lo oído al final, para saber por qué no se ha entendido nada: nombre del micro y qué decir de él.
+    fn weak(b: &Buf) -> Option<Ev> {
+        let n = b.name.split(" (").next().filter(|n| !n.is_empty()).unwrap_or("tu micrófono");
+        if b.top < MUTE && b.shut { Some(Ev::Fail(format!("Tienes {n} silenciado en Windows"))) } else if b.top < MUTE { Some(Ev::Fail(format!("No me llega sonido de {n}"))) } else if b.top < LOW { Some(Ev::Fail(format!("Te oigo muy bajito por {n}. Súbele el volumen"))) } else { None }
+    }
+    /// Volumen para enseñarlo: tal como se le sube al reconocedor, que con un micro bajito parecería que no se oye nada.
+    fn shown(&self) -> f32 { let b = self.lock(); (b.level * b.gain.max(1.0)).min(1.0).sqrt() }
+    fn finish(&self) { self.lock().end.get_or_insert_with(Instant::now); }
+    fn cut(&self) { let mut b = self.lock(); b.cut = true; b.over = true; b.pos = b.q.len(); self.c.notify_all() }
+}
+/// Abre el micrófono predeterminado y lo va guardando hasta que se suelta la tecla.
+fn ear() -> Arc<Oido> {
+    let o = Arc::new(Oido::default());
+    let me = o.clone();
+    crate::bus::com_thread("oido", false, move || { if let Err(e) = unsafe { hear(&me) } { me.lock().bad = Some(e) } me.close(RATE) });
+    o
+}
+unsafe fn hear(o: &Oido) -> Result<()> { unsafe {
+    let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+    let d = en.GetDefaultAudioEndpoint(eCapture, eConsole)?;
+    if let Ok(n) = d.OpenPropertyStore(STGM_READ).and_then(|p| p.GetValue(&windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName)) { o.lock().name = n.to_string() }
+    let shut = d.Activate::<windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume>(CLSCTX_ALL, None);
+    let c: IAudioClient = d.Activate(CLSCTX_ALL, None)?;
+    let f = wave(RATE);
+    c.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, 5_000_000, 0, &f, None)?;
+    let g: IAudioCaptureClient = c.GetService()?;
+    c.Start()?;
+    loop {
+        while g.GetNextPacketSize()? > 0 {
+            let (mut p, mut n, mut fl) = (std::ptr::null_mut(), 0u32, 0u32);
+            g.GetBuffer(&mut p, &mut n, &mut fl, None, None)?;
+            if n > 0 { if fl & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 { o.push(&vec![0; n as usize]) } else { o.push(std::slice::from_raw_parts(p as *const i16, n as usize)) } }
+            g.ReleaseBuffer(n)?;
+        }
+        // Se suelta la tecla con la última sílaba: se oye un poco más
+        { let b = o.lock(); if b.cut || b.end.is_some_and(|t| t.elapsed().as_millis() > 300) { break } }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    if let Ok(v) = shut { o.lock().shut = v.GetMute().is_ok_and(|m| m.as_bool()) }
+    let _ = c.Stop();
+    Ok(())
+} }
+fn wave(rate: u32) -> WAVEFORMATEX { WAVEFORMATEX { wFormatTag: 1, nChannels: 1, nSamplesPerSec: rate, nAvgBytesPerSec: rate * 2, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 } }
+/// Lo oído, en la forma que sabe leer el reconocedor.
+#[implement(IStream)]
+struct Grifo(Arc<Oido>);
+impl ISequentialStream_Impl for Grifo_Impl {
+    fn Read(&self, pv: *mut core::ffi::c_void, cb: u32, got: *mut u32) -> HRESULT { unsafe {
+        let mut b = self.0.lock();
+        while b.q.len() - b.pos < cb as usize && !b.over { b = self.0.c.wait_timeout(b, Duration::from_millis(500)).unwrap_or_else(|e| e.into_inner()).0 }
+        let n = (b.q.len() - b.pos).min(cb as usize);
+        std::ptr::copy_nonoverlapping(b.q[b.pos..].as_ptr(), pv as *mut u8, n);
+        b.pos += n;
+        if !got.is_null() { *got = n as u32 }
+        windows::Win32::Foundation::S_OK
+    } }
+    fn Write(&self, _: *const core::ffi::c_void, _: u32, _: *mut u32) -> HRESULT { windows::Win32::Foundation::E_NOTIMPL }
+}
+impl IStream_Impl for Grifo_Impl {
+    fn Seek(&self, _: i64, _: STREAM_SEEK, at: *mut u64) -> Result<()> { if !at.is_null() { unsafe { *at = self.0.lock().pos as u64 } } Ok(()) }
+    fn SetSize(&self, _: u64) -> Result<()> { Err(windows::Win32::Foundation::E_NOTIMPL.into()) }
+    fn CopyTo(&self, _: Ref<IStream>, _: u64, _: *mut u64, _: *mut u64) -> Result<()> { Err(windows::Win32::Foundation::E_NOTIMPL.into()) }
+    fn Commit(&self, _: &STGC) -> Result<()> { Ok(()) }
+    fn Revert(&self) -> Result<()> { Ok(()) }
+    fn LockRegion(&self, _: u64, _: u64, _: &LOCKTYPE) -> Result<()> { Ok(()) }
+    fn UnlockRegion(&self, _: u64, _: u64, _: u32) -> Result<()> { Ok(()) }
+    fn Stat(&self, s: *mut STATSTG, _: &STATFLAG) -> Result<()> { if !s.is_null() { unsafe { *s = STATSTG { r#type: STGTY_STREAM.0 as u32, ..Default::default() } } } Ok(()) }
+    fn Clone(&self) -> Result<IStream> { Err(windows::Win32::Foundation::E_NOTIMPL.into()) }
+}
+
+struct Motor { rec: ISpRecognizer, ctx: ISpRecoContext, gram: ISpRecoGrammar, lang: String, text: String, /** Para hablar libre: la mezclada con nombres y el dictado a secas. */ free: Option<(ISpRecoGrammar, ISpRecoGrammar, String)> }
+unsafe fn text(p: PWSTR) -> String { unsafe { let s = p.to_string().unwrap_or_default(); CoTaskMemFree(Some(p.0 as _)); s } }
+impl Motor {
+    /// El reconocedor en español que tenga este Windows: el de España primero.
+    unsafe fn new() -> Result<Motor> { unsafe {
+        let cat: ISpObjectTokenCategory = CoCreateInstance(&SpObjectTokenCategory, None, CLSCTX_ALL)?;
+        cat.SetId(SPCAT_RECOGNIZERS, false)?;
+        let mut found = None;
+        for (lcid, lang) in [("C0A", "es-ES"), ("40A", "es-ES"), ("80A", "es-MX"), ("540A", "es-US")] {
+            let Ok(e) = cat.EnumTokens(&HSTRING::from(format!("Language={lcid}")), None) else { continue };
+            let mut t = None;
+            if e.Next(1, &mut t, None).is_ok() { if let Some(t) = t { found = Some((t, lang)); break } }
+        }
+        let (token, lang) = found.ok_or_else(|| Error::new(HRESULT(0x8004503Au32 as i32), "sin español"))?;
+        let rec: ISpRecognizer = CoCreateInstance(&SpInprocRecognizer, None, CLSCTX_ALL)?;
+        rec.SetRecognizer(&token)?;
+        let ctx = rec.CreateRecoContext()?;
+        let want = FLAGS | 1 << SPEI_RECOGNITION.0 | 1 << SPEI_FALSE_RECOGNITION.0 | 1 << SPEI_HYPOTHESIS.0 | 1 << SPEI_END_SR_STREAM.0;
+        ctx.SetInterest(want, want)?;
+        let gram = ctx.CreateGrammar(1)?;
+        Ok(Motor { rec, ctx, gram, lang: lang.into(), text: String::new(), free: None })
+    } }
+    unsafe fn learn(&mut self, g: &str) -> Result<()> { unsafe {
+        if self.text == g { return self.gram.SetRuleState(None, std::ptr::null_mut(), SPRS_ACTIVE) }
+        self.load(&self.gram, g)?;
+        self.gram.SetRuleState(None, std::ptr::null_mut(), SPRS_ACTIVE)?;
+        self.text = g.into();
+        Ok(())
+    } }
+    unsafe fn load(&self, to: &ISpRecoGrammar, g: &str) -> Result<()> { unsafe {
+        let f = dir().join("voz.xml");
+        std::fs::write(&f, g.replace("es-ES", &self.lang)).map_err(|_| Error::from(windows::Win32::Foundation::E_FAIL))?;
+        let r = to.LoadCmdFromFile(&HSTRING::from(f.as_os_str()), SPLO_STATIC);
+        let _ = std::fs::remove_file(&f);
+        r
+    } }
+    /// Vuelve a oír lo mismo, ahora sin frases fijas. Da una o dos versiones.
+    unsafe fn again(&mut self, g: &str, o: &Oido, rate: u32) -> Result<Vec<String>> { unsafe {
+        self.shut();
+        if self.free.as_ref().is_none_or(|f| f.2 != g) {
+            let (a, b) = match self.free.take() { Some(f) => (f.0, f.1), None => { let (a, b) = (self.ctx.CreateGrammar(2)?, self.ctx.CreateGrammar(3)?); b.LoadDictation(None, SPLO_STATIC)?; (a, b) } };
+            self.load(&a, g)?;
+            self.free = Some((a, b, g.into()));
+        }
+        let (a, b, _) = self.free.as_ref().unwrap();
+        self.gram.SetRuleState(None, std::ptr::null_mut(), SPRS_INACTIVE)?;
+        let mut v: Vec<String> = vec![];
+        for k in 0..2 {
+            if k == 0 { a.SetRuleState(None, std::ptr::null_mut(), SPRS_ACTIVE)? } else { b.SetDictationState(SPRS_ACTIVE)? }
+            let c = Arc::new(Oido::default());
+            { let mut b = c.lock(); b.q = o.lock().q.clone(); b.over = true }
+            self.open(&c, rate)?;
+            let (t0, mut said) = (Instant::now(), String::new());
+            'l: while t0.elapsed().as_millis() < 6000 {
+                while let Some(e) = self.event() { match e { What::Done(t, _) => { if !said.is_empty() { said.push(' ') } said += t.trim() } What::Over => break 'l, _ => {} } }
+                std::thread::sleep(Duration::from_millis(8));
+            }
+            c.cut(); self.shut();
+            if k == 0 { a.SetRuleState(None, std::ptr::null_mut(), SPRS_INACTIVE)? } else { b.SetDictationState(SPRS_INACTIVE)? }
+            if !said.is_empty() && !v.iter().any(|x| crate::frases::plain(x) == crate::frases::plain(&said)) { v.push(said) }
+        }
+        Ok(v)
+    } }
+    unsafe fn open(&self, o: &Arc<Oido>, rate: u32) -> Result<()> { unsafe {
+        let s: ISpStream = CoCreateInstance(&SpStream, None, CLSCTX_ALL)?;
+        let i: IStream = Grifo(o.clone()).into();
+        s.SetBaseStream(&i, &GUID::from_u128(0xc31adbae_527f_4ff5_a230_f62bb61ff70c), &wave(rate))?;
+        self.rec.SetInput(&s, true)?;
+        self.rec.SetRecoState(SPRST_ACTIVE)
+    } }
+    /// Suelta el micrófono del todo.
+    unsafe fn shut(&self) { unsafe {
+        let _ = self.rec.SetRecoState(SPRST_INACTIVE_WITH_PURGE);
+        let _ = self.rec.SetInput(None, true);
+        while self.event().is_some() {}
+    } }
+    unsafe fn event(&self) -> Option<What> { unsafe {
+        let (mut e, mut n) = (SPEVENT::default(), 0u32);
+        self.ctx.GetEvents(1, &mut e, &mut n).ok()?;
+        if n == 0 { return None }
+        let (id, kind) = (SPEVENTENUM(e._bitfield & 0xffff), e._bitfield as u32 >> 16);
+        // El resultado llega con una referencia que hay que soltar
+        let res = (kind == 2 && e.lParam.0 != 0).then(|| IUnknown::from_raw(e.lParam.0 as _)).and_then(|u| u.cast::<ISpRecoResult>().ok());
+        let said = |r: &ISpRecoResult| -> (String, f32) {
+            let mut p = PWSTR::null();
+            let t = if r.GetText(SPPR_ALL_ELEMENTS.0 as u32, SPPR_ALL_ELEMENTS.0 as u32, false, &mut p, None).is_ok() && !p.is_null() { text(p) } else { String::new() };
+            let c = r.GetPhrase().ok().filter(|p| !p.is_null()).map_or(0.0, |p| { let c = (*p).Base.Rule.SREngineConfidence; CoTaskMemFree(Some(p as _)); c });
+            (t, c)
+        };
+        Some(match id {
+            SPEI_RECOGNITION => res.map_or(What::Bad, |r| { let (t, c) = said(&r); What::Done(t, c) }),
+            SPEI_HYPOTHESIS => res.map_or(What::Other, |r| What::Maybe(said(&r).0)),
+            SPEI_FALSE_RECOGNITION => { #[cfg(test)] if let Some(r) = &res { println!("   rechazada: {:?}", said(r)); } What::Bad } SPEI_END_SR_STREAM => What::Over, _ => What::Other,
+        })
+    } }
+}
+enum What { Done(String, f32), Maybe(String), Bad, Over, Other }
+
+/// Pruebas: en vez del micrófono, los archivos de una lista, uno cada vez.
+#[cfg(debug_assertions)]
+fn wav() -> Option<String> {
+    static K: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let v = std::env::var("RUSTY_VOZ").ok()?;
+    let f: Vec<&str> = v.split(';').collect();
+    Some(f[K.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % f.len()].into())
+}
+
+/// Pruebas: un archivo de sonido como si fuera el micrófono.
+#[cfg(debug_assertions)]
+fn from_file(f: &str) -> (Arc<Oido>, u32) {
+    let b = std::fs::read(f).unwrap_or_default();
+    let rate = b.get(24..28).map_or(RATE, |r| u32::from_le_bytes(r.try_into().unwrap()));
+    let k = b.windows(4).position(|w| w == b"data").map_or(b.len(), |k| k + 8);
+    let v: Vec<i16> = b[k.min(b.len())..].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
+    let o = Arc::new(Oido::default());
+    for c in v.chunks(rate as usize / 100) { o.push(c) }
+    o.close(rate);
+    (o, rate)
+}
+fn begin() -> (Arc<Oido>, u32) {
+    #[cfg(debug_assertions)] if let Some(f) = wav() { return from_file(&f) }
+    (ear(), RATE)
+}
+
+/// Escucha una vez, hasta que entiende algo o se acaba el sonido.
+/// Con `all`, mientras se mantiene la tecla se sigue escuchando aunque ya haya entendido algo.
+unsafe fn listen(m: &Motor, r: &Receiver<Cmd>, o: &Oido, from: Instant, all: bool) -> Ev { unsafe {
+    let mut got: Option<(String, f32)> = None;
+    let (mut free, mut end, mut some): (bool, Option<Instant>, bool) = (false, None, false);
+    let none = || {
+        let b = o.lock();
+        if let Some(e) = &b.bad { return Ev::Fail(if e.code().0 as u32 == 0x80070005 { "Windows no deja usar el micrófono".into() } else { "No hay ningún micrófono disponible".into() }) }
+        Oido::weak(&b).unwrap_or(Ev::Nothing)
+    };
+    loop {
+        post(Msg::Voz(Ev::Level(o.shown())));
+        while let Some(e) = m.event() { match e {
+            What::Done(t, c) if all && !free => got = Some(match got.take() { None => (t, c), Some(g) => { some = false; (format!("{} {t}", g.0), 0.1) } }),
+            What::Done(t, c) => return Ev::Done(t, c),
+            What::Maybe(t) => { some = true; let t = match &got { Some(g) => format!("{} {t}", g.0), None => t }; post(Msg::Voz(Ev::Heard(t))) }
+            // Un ruido suelto, como el de la tecla, no cuenta: se sigue escuchando
+            What::Bad => { if let Some(g) = got.as_mut().filter(|_| some) { g.1 = 0.1 } else if free && some { return none() } some = false }
+            What::Over => return got.take().map_or_else(none, |g| Ev::Done(g.0, g.1)),
+            What::Other => {}
+        } }
+        if end.is_none() && from.elapsed().as_secs() >= if free { if all { 12 } else { 8 } } else { 25 } { o.finish(); end = Some(Instant::now()) }
+        if end.is_some_and(|t| t.elapsed().as_millis() > 4000) { return got.take().map_or_else(none, |g| Ev::Done(g.0, g.1)) }
+        match r.recv_timeout(Duration::from_millis(25)) {
+            // Un toque corto: manos libres
+            Ok(Cmd::End) if from.elapsed().as_millis() < 380 => free = true,
+            Ok(Cmd::End) if !free => { o.finish(); end = Some(Instant::now()) }
+            // Otro toque cuando ya se ha hablado es «ya está», no «déjalo»
+            Ok(Cmd::Stop) if from.elapsed().as_millis() > TARDE => if end.is_none() { o.finish(); end = Some(Instant::now()) },
+            Ok(Cmd::Stop) => return Ev::Off,
+            Ok(_) | Err(RecvTimeoutError::Timeout) => {}
+            Err(_) => return Ev::Nothing,
+        }
+    }
+} }
+/// Escucha hasta que se suelta la tecla o, con manos libres, hasta que se deja de hablar.
+fn solo(r: &Receiver<Cmd>, o: &Oido, from: Instant) -> Ev {
+    let (mut free, mut end) = (false, false);
+    // Cuánto se ha hablado y desde cuándo hay silencio
+    let (mut v, mut still): (Voces, Option<Instant>) = (Voces::default(), None);
+    let data = |v: &Voces, why: &str| { let b = o.lock(); crate::oreja::measure(format!("{why}; {} ms, pico {:.4}, voz {} ms, {}", from.elapsed().as_millis(), b.top, v.spoke * 25, b.name)) };
+    loop {
+        let (l, over, bad, top) = { let b = o.lock(); (b.level, b.over, b.bad.is_some(), b.top) };
+        post(Msg::Voz(Ev::Level(o.shown())));
+        if over {
+            data(&v, if bad { "el micro no se abre" } else if top < MUTE { "el micro no da sonido" } else { "grabado" });
+            if bad { let b = o.lock(); return Ev::Fail(if b.bad.as_ref().is_some_and(|e| e.code().0 as u32 == 0x80070005) { "Windows no deja usar el micrófono".into() } else { "No hay ningún micrófono disponible".into() }) }
+            // Aunque llegue bajito se intenta: quien decide si había palabras es quien lo transcribe
+            if top < MUTE { return Oido::weak(&o.lock()).unwrap_or(Ev::Nothing) }
+            return Ev::Quiet
+        }
+        let ms = from.elapsed().as_millis();
+        // El golpe de la propia tecla no es voz
+        if ms < 250 {} else if v.step(l) { still = None } else { still.get_or_insert_with(Instant::now); }
+        if !end && ((free && ((v.some() && still.is_some_and(|t| t.elapsed().as_millis() > 1500)) || (!v.some() && ms > 8000) || ms > 40_000)) || ms > 90_000) { o.finish(); end = true }
+        match r.recv_timeout(Duration::from_millis(25)) {
+            Ok(Cmd::End) if from.elapsed().as_millis() < 380 => free = true,
+            Ok(Cmd::End) if !free && !end => { o.finish(); end = true }
+            // Con manos libres, otro toque es «ya está»
+            Ok(Cmd::Stop) if v.some() || ms > TARDE => if !end { o.finish(); end = true },
+            Ok(Cmd::Stop) => { data(&v, "dejado con otro toque"); o.cut(); return Ev::Off }
+            Ok(_) | Err(RecvTimeoutError::Timeout) => {}
+            Err(_) => return Ev::Off,
+        }
+    }
+}
+fn run(r: Receiver<Cmd>) { unsafe {
+    let mut m: Option<Motor> = None;
+    let mut kept: Option<(String, Option<String>, Vec<u8>, u32, f32, String)> = None;
+    loop {
+        // Tras un rato sin usarse se suelta la memoria del reconocedor
+        let c = if m.is_some() { match r.recv_timeout(Duration::from_secs(600)) { Ok(c) => c, Err(RecvTimeoutError::Timeout) => { m = None; continue } Err(_) => return } } else { match r.recv() { Ok(c) => c, Err(_) => return } };
+        let from = Instant::now();
+        let (g, free, heard) = match c {
+            Cmd::Go(g, f) => { kept = None; (g, f, None) }
+            Cmd::Solo(g, f) => { let (o, rate) = begin(); let e = solo(&r, &o, from); o.cut(); kept = (e == Ev::Quiet).then(|| { let b = o.lock(); (g, f, b.q.clone(), rate, b.top, b.name.clone()) }); post(Msg::Voz(e)); continue }
+            Cmd::Again => { let Some((g, f, q, rate, top, name)) = kept.take() else { post(Msg::Voz(Ev::Nothing)); continue }; let o = Arc::new(Oido::default()); { let mut b = o.lock(); b.q = q; b.over = true; b.top = top; b.name = name } (g, f, Some((o, rate))) }
+            Cmd::Stop => { kept = None; continue }
+            _ => continue,
+        };
+        // Primero el oído: preparar el reconocedor tarda, y mientras ya se está hablando
+        let (o, rate) = heard.unwrap_or_else(begin);
+        let ready = (|| { if m.is_none() { m = Some(Motor::new()?) } let x = m.as_mut().unwrap(); x.learn(&g)?; x.open(&o, rate) })();
+        #[cfg(debug_assertions)] eprintln!("voz lista en {} ms: {ready:?}", from.elapsed().as_millis());
+        let e = match (&ready, &m) {
+            (Ok(()), Some(x)) => { let e = listen(x, &r, &o, from, free.is_some()); o.cut(); x.shut(); e }
+            (Err(_), Some(x)) => { o.cut(); x.shut(); m = None; Ev::Fail("La voz de Windows no responde. Prueba otra vez".into()) }
+            _ => Ev::Fail("Falta la voz en español de Windows".into()),
+        };
+        o.cut();
+        // No ha sonado a ninguna orden: se vuelve a oír sin frases fijas
+        let e = match (e, free, &mut m) {
+            (e @ (Ev::Nothing | Ev::Done(..)), Some(f), Some(x)) if !matches!(&e, Ev::Done(_, c) if *c >= SURER) => {
+                let (g, c) = if let Ev::Done(t, c) = &e { (t.clone(), *c) } else { (String::new(), 0.0) };
+                let t0 = Instant::now();
+                let v = x.again(&f, &o, rate);
+                #[cfg(debug_assertions)] eprintln!("voz libre en {} ms: {v:?}; orden más parecida «{g}» {c:.2}", t0.elapsed().as_millis());
+                let _ = t0;
+                match v { Ok(v) if !v.is_empty() => Ev::Libre(v, g, c), Ok(_) => e, Err(_) => { x.free = None; e } }
+            }
+            (e, _, _) => e,
+        };
+        // Pulsaciones que llegaron tarde
+        post(Msg::Voz(e));
+    }
+} }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Sílabas de unos 150 ms con pausas entre ellas, a ese volumen y con ese ruido de fondo. `at`: cuándo se empieza a hablar.
+    fn say(peak: f32, noise: f32, at: u32) -> u32 {
+        let mut v = Voces::default();
+        for k in 0..100u32 {
+            let n = noise * [1.0, 0.7, 0.85, 0.6][k as usize % 4];
+            let s = if k >= at && (k - at) % 9 < 6 { peak * [0.5, 1.0, 0.8, 0.9, 0.6, 0.3][((k - at) % 9) as usize] } else { 0.0 };
+            v.step(n.max(s));
+        }
+        v.spoke
+    }
+    #[test] fn voz_bajita() {
+        // Alta, normal y muy bajita; empezando enseguida o tras un segundo
+        for p in [0.5, 0.1, 0.035, 0.015] { for at in [0, 40] { assert!(say(p, 0.001, at) > 20, "{p} {at}: {}", say(p, 0.001, at)) } }
+        assert!(say(0.2, 0.02, 0) > 15);
+        // Ruido de fondo solo, bajo o alto: no es voz
+        for n in [0.0005, 0.0015, 0.01, 0.05] { assert!(say(0.0, n, 0) == 0, "{n}") }
+    }
+    /// Con el micro de mentira (un archivo, a su ritmo): otro toque manda lo dicho en vez de tirarlo.
+    #[test] fn otro_toque() {
+        let run = |peak: f32, stop: u64| {
+            let o = Arc::new(Oido::default());
+            let (me, t) = (o.clone(), Instant::now());
+            std::thread::spawn(move || { let mut k = 0u32; while me.lock().end.is_none() && !me.lock().cut { let l = if k % 22 < 15 { peak } else { 0.0008 }; me.push(&[(l * 32768.0) as i16; 160]); k += 1; std::thread::sleep(Duration::from_millis(10)) } me.close(RATE) });
+            let (tx, r) = channel();
+            std::thread::spawn(move || { let nap = |ms| std::thread::sleep(Duration::from_millis(ms)); nap(120); let _ = tx.send(Cmd::End); nap(stop - 120); let _ = tx.send(Cmd::Stop); nap(3000) });
+            solo(&r, &o, t)
+        };
+        assert_eq!(run(0.02, 1600), Ev::Quiet);
+        assert_eq!(run(0.002, 1600), Ev::Quiet);
+        assert_eq!(run(0.02, 400), Ev::Off);
+        assert!(matches!(run(0.0, 1600), Ev::Quiet | Ev::Fail(_)));
+    }
+    /// Con la voz de Windows guardada en archivos: `RUSTY_VOZ=a.wav;b.wav cargo test voz -- --ignored --nocapture`.
+    #[test] #[ignore] fn escuchar_archivos() { unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let v = crate::habla::sample();
+        let mut m = Motor::new().unwrap();
+        m.learn(&v.grammar()).unwrap();
+        for _ in 0..std::env::var("RUSTY_VOZ").unwrap().split(';').count() {
+            let t = Instant::now();
+            let (o, rate) = begin(); m.open(&o, rate).unwrap();
+            let (_t, r) = channel();
+            let e = listen(&m, &r, &o, t, false); o.cut();
+            println!("{e:?} en {} ms", t.elapsed().as_millis());
+            m.shut();
+            if std::env::var("RUSTY_LIBRE").is_ok() { let t = Instant::now(); println!("   libre: {:?} en {} ms", m.again(&v.libre(), &o, rate), t.elapsed().as_millis()); m.learn(&v.grammar()).unwrap() }
+        }
+    } }
+    /// El micrófono de verdad se abre desde el primer momento, llega sonido y se suelta. No guarda ni enseña lo que oye.
+    #[test] #[ignore] fn microfono() { unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap();
+        let me = std::process::id();
+        let on = |s: &str| println!("{s}: micro en uso por la barra = {}", crate::audio::sessions(&en, eCapture, |p| p == me).iter().any(|s| s.GetState().is_ok_and(|s| s == AudioSessionStateActive)));
+        for _ in 0..2 {
+            let t = Instant::now(); let o = ear();
+            while o.lock().q.is_empty() && t.elapsed().as_secs() < 3 { std::thread::sleep(Duration::from_millis(2)) }
+            println!("primer sonido a los {} ms", t.elapsed().as_millis());
+            let mut m = Motor::new().unwrap(); m.learn(&crate::habla::sample().grammar()).unwrap(); m.open(&o, RATE).unwrap();
+            println!("reconocedor listo a los {} ms", t.elapsed().as_millis());
+            let (tx, r) = channel(); std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(1500)); let _ = tx.send(Cmd::End); std::thread::sleep(Duration::from_secs(5)) });
+            on("escuchando");
+            let e = listen(&m, &r, &o, t, false);
+            { let b = o.lock(); println!("{} en {} ms; {} ms de sonido, leido {} de {}, {} pico {:.4}, ganancia {:.1}, error {:?}", match e { Ev::Fail(t) => t, Ev::Nothing => "sin orden".into(), _ => "orden".into() }, t.elapsed().as_millis(), b.q.len() / 32, b.pos, b.q.len(), b.name, b.top, b.gain, b.bad) }
+            o.cut(); m.shut(); std::thread::sleep(Duration::from_millis(300)); on("al soltar");
+        }
+    } }
+}

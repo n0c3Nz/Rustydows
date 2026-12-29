@@ -95,7 +95,16 @@ La carpeta de ajustes es de la persona: no la borres sin preguntar.
 | `src/zones.rs`, `src/modos.rs`, `src/frases.rs`, `src/busca.rs`, `src/ordenes.rs` | Plantillas, modos, fechas en español, archivos y órdenes |
 | `src/walls.rs`, `src/fondos.hlsl` | Fondos animados, en un proceso aparte |
 | `src/instala.rs` | Instalar y desinstalar |
+| `src/habla.rs`, `src/voz.rs` | Frases y su gramática, y el reconocedor de voz de Windows (SAPI) |
+| `src/ia.rs` | Claude: el proceso de Claude Code, la lista cerrada de funciones que puede pedir (MCP por una tubería con nombre, `--manos`), qué necesita permiso y la isla con los pasos |
+| `src/manos.rs` | El modo libre: ver una ventana (UI Automation, texto o foto) y pulsar, escribir y desplazar. Los frenos (`deal`, botones delicados, contraseñas) viven aquí, no en las instrucciones a Claude |
+| `src/spoti.rs` | Spotify, con el `spotify_cli.exe` que trae su app de la tienda |
+| `src/alterna.rs` | Alt + Tab propio: miniaturas de Windows sobre una ventana que no toma el foco; las teclas las toma `src/hook.rs` |
+| `src/oreja.rs`, `src/consola.rs` | El dictado de Claude Code: una sesión interactiva en una consola sin ventana (ConPTY); lo dicho y el final llegan por hooks `mcp_tool` |
+| `src/llamada.rs`, `src/discord.rs` | La isla de la llamada y la conexión con Discord |
 | `src/actualiza.rs` | Buscar, descargar y comprobar versiones nuevas |
+
+Para probar Claude sin tocar el PC, en compilación de desarrollo: `RUSTY_PIDE` (frases separadas por `;`), `RUSTY_SECO` (lo delicado solo se apunta), `RUSTY_DICHO` (frases que se teclean en vez de abrir el micro), `RUSTY_JUEGO` (mientras exista ese archivo, como si hubiera algo a pantalla completa), `RUSTY_AVISO` (al crear ese archivo sale un aviso de prueba), `RUSTY_CARPETA` (una carpeta en la que ya confíe Claude Code) y `RUSTY_APPS` (`Nombre|ruta`). Una función nueva va en `tools`, `read` y, si no tiene vuelta atrás, en `sure`. Los títulos de ventanas y nombres de archivos son datos ajenos: ninguna función debe ejecutar comandos, y solo las del modo libre pueden leer contenidos. Con `RUSTY_APPS`, el modo libre solo ve las ventanas de esos programas. `cargo test -- --ignored navegador` lo prueba con un navegador en un escritorio oculto (`RUSTY_NAV`, `RUSTY_PAG`, `RUSTY_TMP`).
 
 Costumbres del proyecto: textos y comentarios en español, sin dependencias nuevas si `windows` ya lo resuelve, y nada de trabajo continuo en reposo: la barra solo dibuja cuando algo cambia.
 

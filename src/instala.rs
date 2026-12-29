@@ -201,7 +201,7 @@ fn scene(g: &Gfx, st: &State, a: &Assets, i: &mut Inter, off: bool, old: bool, p
     base(g, &st.cfg, q, 28.0);
     g.shift(q.x, q.y);
     let rust = Col::hex(0xF7702B);
-    let mut u = Ui { g, st, a, i, ox: q.x, oy: q.y, live: true, acc: rust, clip: None };
+    let mut u = Ui { g, st, a, i, ox: q.x, oy: q.y, live: true, acc: rust, clip: None, d: 0 };
     let cx = W / 2.0;
     if *page != Page::Busy { u.ghost(W - 30.0, 30.0, 15.0, ic::X, DIM, A::Quit) }
     if let Some(Some(b)) = a.icons.get("yo") { g.image(b, r(cx - 44.0, 34.0, 88.0, 88.0), 0.0, 1.0) }
@@ -248,7 +248,7 @@ impl Win {
         self.g.begin(&self.surf.target, self.k * 96.0);
         scene(&self.g, &self.st, &self.a, &mut self.i, self.off, self.old, &self.page, self.t0.elapsed().as_secs_f32(), dt);
         let _ = self.g.end();
-        let _ = self.surf.swap.show(1);
+        let _ = self.surf.swap.show_sure(1);
     }
     fn at(&self, x: f32, y: f32) -> Option<A> { self.i.hits.iter().rev().find(|h| h.0.has(x / self.k - 0.0, y / self.k)).map(|h| h.1) }
 }

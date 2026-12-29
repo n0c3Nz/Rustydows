@@ -81,7 +81,7 @@ pub fn base(g: &Gfx, c: &Cfg, q: R, rad: f32) {
 pub const CARD: f32 = 0.075;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum P { Launcher, AppMenu, Dash, Music, Tools, Calc, Notes, Spaces, Zones, ZoneEdit, Goxlr, Modos, ModoEdit, ModoWeb, Control, Look, Ink, InkW, Walls, Update, Tray, Notifs, Calendar }
+pub enum P { Launcher, AppMenu, Dash, Music, Tools, Calc, Notes, Spaces, Zones, ZoneEdit, Goxlr, Modos, ModoEdit, ModoWeb, Control, Look, Ink, InkW, Walls, Update, Tray, Notifs, Calendar, Call, CallLink }
 impl P {
     pub fn host(self) -> Isl {
         match self {
@@ -89,12 +89,13 @@ impl P {
             P::Dash | P::Music | P::Tools | P::Calc | P::Notes | P::Spaces | P::Zones | P::ZoneEdit | P::Goxlr | P::Modos | P::ModoEdit | P::ModoWeb => Isl::Hub,
             P::Control | P::Look | P::Ink | P::InkW | P::Walls | P::Update | P::Tray => Isl::Status,
             P::Notifs | P::Calendar => Isl::Clock,
+            P::Call | P::CallLink => Isl::Call,
         }
     }
     pub fn parent(self) -> Option<P> {
-        match self { P::Music | P::Tools | P::Modos => Some(P::Dash), P::ModoEdit => Some(P::Modos), P::ModoWeb => Some(P::ModoEdit), P::Calc | P::Notes | P::Spaces | P::Zones | P::Goxlr => Some(P::Tools), P::ZoneEdit => Some(P::Zones), P::Look | P::Walls => Some(P::Control), P::Ink | P::Update => Some(P::Look), P::InkW => Some(P::Walls), P::Calendar => Some(P::Notifs), _ => None }
+        match self { P::Music | P::Tools | P::Modos => Some(P::Dash), P::ModoEdit => Some(P::Modos), P::ModoWeb => Some(P::ModoEdit), P::Calc | P::Notes | P::Spaces | P::Zones | P::Goxlr => Some(P::Tools), P::ZoneEdit => Some(P::Zones), P::Look | P::Walls => Some(P::Control), P::Ink | P::Update => Some(P::Look), P::InkW => Some(P::Walls), P::Calendar => Some(P::Notifs), P::CallLink => Some(P::Call), _ => None }
     }
-    pub const ALL: [P; 23] = [P::Launcher, P::AppMenu, P::Dash, P::Music, P::Tools, P::Calc, P::Notes, P::Spaces, P::Zones, P::ZoneEdit, P::Goxlr, P::Modos, P::ModoEdit, P::ModoWeb, P::Control, P::Look, P::Ink, P::InkW, P::Walls, P::Update, P::Tray, P::Notifs, P::Calendar];
+    pub const ALL: [P; 25] = [P::Launcher, P::AppMenu, P::Dash, P::Music, P::Tools, P::Calc, P::Notes, P::Spaces, P::Zones, P::ZoneEdit, P::Goxlr, P::Modos, P::ModoEdit, P::ModoWeb, P::Control, P::Look, P::Ink, P::InkW, P::Walls, P::Update, P::Tray, P::Notifs, P::Calendar, P::Call, P::CallLink];
 }
 
 /// Todo lo que se puede pulsar.
@@ -105,7 +106,7 @@ pub enum A {
     Todo(usize), TodoDel(usize), TodoAdd, Edit(Field), Day(Date), Month(i32), EvTick(u64), EvDel(u64), EvAdd,
     Key(char), Tape(usize), Res(usize), All(usize), Ask(u8), Yes, No, Win(isize), WinX(isize), PinIt, NewWin, CloseAll,
     NotifClear, NotifX(u32), NotifGo(usize), ToastCopy, ToastX, ToastGo, ResumeYes, ResumeNo, Note(usize), NoteNew, NoteDel,
-    TrayI(usize), Accent(u8), Anim(u8), Top(bool), Design(i8), Popups, WinKey, WinPanels, Monitors, Autostart, Quit, Space(usize), SpaceSave, SpaceDel(usize), Settings,
+    TrayI(usize), Accent(u8), Anim(u8), Top(bool), Design(i8), DesignAt(u8), DesignAll, LookOf(u8), AltTab(u8), Disk(char), Popups, WinKey, WinPanels, Monitors, Autostart, Quit, Space(usize), SpaceSave, SpaceDel(usize), Settings,
     Layout(usize), LayoutEdit(usize), LayoutNew, LayoutDel(usize), ZSplit(usize, bool), ZDel(usize), ZCut(usize), ZSave, ZGap, ZAlways, Screen(u8), Install, OnlyOurs, Tone(u8), Hue, Glass(bool), Edge(u8), FxStep(u8, i8), FxAll(u8), FxTry(u8), Melt(u8), Undo,
     /// Editor de color: abrir uno, seguir al acento, muestra y sus deslizadores. Efecto de reposo. Fondos.
     InkOpen(u8), InkOwn, InkSw(u8), Ink(u8), Air(u8), AirAmt, Beat(u8), BeatAmt, BeatArt(bool), Wall(u8), WallPal(u8), WallS(u8), WallPick, WallFps(u8), WallFine(bool), WallReset, Mosaic, Zone(u8, u8), TileApp(usize),
@@ -123,10 +124,14 @@ pub enum A {
     ClipPin(u64), ClipDel(u64), ClipWipe, Clips,
     /// Versión nueva: buscarla, descargarla e instalarla, y si se busca sola cada día.
     UpdLook, UpdGo, UpdAuto,
+    /// Llamada: micro, oír, ir a Discord, colgar, volumen de todo y de cada persona, y conectar con Discord.
+    CallMic, CallDeaf, CallSee, CallHang, CallAll, CallVol(u8), CallHush(u8), CallLink, CallUnlink, CallSite, /** Entrar en un canal, pedir permiso para el chat y enviar lo escrito. */ CallGo(u8), CallChat, CallSay, Voice,
+    /// Claude: activarlo, pararlo (o quitar lo que ha contestado) y contestar a su pregunta.
+    Ia, IaFree, IaStop, IaOpt(u8),
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum V { Pill, Osd, Toast, Busy, Zones, Panel(P) }
+pub enum V { Pill, Osd, Toast, Busy, Zones, Voz, Ia, Panel(P) }
 
 pub struct IslUi { pub id: Isl, pub x: Spring, pub w: Spring, pub h: Spring, pub view: V, pub prev: Option<V>, pub t: f32, pub shown: bool, pub reg: R, fresh: bool }
 
@@ -137,7 +142,7 @@ pub struct FieldBox { pub f: Field, pub q: R, pub x: f32, pub y: f32, pub w: f32
 
 /// Interacción de una barra: zonas pulsables del último fotograma y animaciones de hover.
 #[derive(Default)]
-pub struct Inter { pub hits: Vec<(R, A)>, pub hover: HashMap<A, f32>, pub mouse: (f32, f32), pub fields: Vec<FieldBox>, pub scroll: HashMap<P, (f32, f32, f32)>, pub dt: f32, pub anim: bool, pub blink: bool, pub maxa: usize, pub tip: Option<(String, f32)>, pub peek: Option<(usize, f32)>, pub canvas: R,
+pub struct Inter { pub hits: Vec<(R, A)>, pub hover: HashMap<A, f32>, pub mouse: (f32, f32), pub fields: Vec<FieldBox>, pub scroll: HashMap<P, (f32, f32, f32)>, pub dt: f32, pub anim: bool, pub blink: bool, pub maxa: usize, pub tip: Option<(String, f32)>, pub peek: Option<(usize, f32)>, pub canvas: R, /** Por dónde va el carrusel de diseños. */ pub slide: f32,
     /// App que se mantiene pulsada, y desde cuándo; app levantada y dónde está su centro; huecos mientras se recolocan.
     pub hold: Option<(String, Instant)>, pub lift: Option<(String, f32)>, pub slots: HashMap<String, Spring> }
 
@@ -146,7 +151,7 @@ pub struct Inter { pub hits: Vec<(R, A)>, pub hover: HashMap<A, f32>, pub mouse:
 pub struct Peek { pub key: String, x: f32, pub v: f32, pub q: R, away: Option<Instant> }
 
 pub struct Bar {
-    pub w: f32, pub h: f32, pub isl: Vec<IslUi>, pub panel: Option<P>, pub i: Inter, pub hide: Spring, pub drag: Option<(Isl, f32)>, pub last: Option<Instant>,
+    pub w: f32, pub h: f32, pub isl: Vec<IslUi>, pub panel: Option<P>, pub i: Inter, pub hide: Spring, /** Lo mismo que `hide`, pero de la isla del centro: con algo a pantalla completa sale ella sola si tiene algo que decir. */ pub only: Spring, pub drag: Option<(Isl, f32)>, pub last: Option<Instant>,
     tip: (String, f32, f32), tip_at: Option<Instant>, pub region: Vec<R>, pub panes: Vec<(R, f32, f32)>,
     /// Se está arrastrando una ventana hacia la barra.
     pub zones: bool,
@@ -157,9 +162,29 @@ pub struct Bar {
     pub peek: Peek, peek_at: Option<Instant>, pub thumbs: Vec<(isize, R, f32)>,
 }
 
-pub struct Ui<'a> { pub g: &'a Gfx, pub st: &'a State, pub a: &'a Assets, pub i: &'a mut Inter, pub ox: f32, pub oy: f32, pub live: bool, pub acc: Col, pub clip: Option<R> }
+pub struct Ui<'a> { pub g: &'a Gfx, pub st: &'a State, pub a: &'a Assets, pub i: &'a mut Inter, pub ox: f32, pub oy: f32, pub live: bool, pub acc: Col, pub clip: Option<R>, /** Diseño con el que se pintan sus piezas: ver `panels::DESIGNS`. */ pub d: u8 }
 
 impl<'a> Ui<'a> {
+    /// Color de una pieza grande en los diseños de bloques. Depende de su forma y su columna, no de su altura: al desplazar una lista no cambia.
+    fn block(&self, q: R) -> Option<Col> {
+        if q.h < 54.0 || q.w < 100.0 { return None }
+        let k = ((q.x / 60.0).round() as usize + (q.h / 23.0) as usize) % 4;
+        let [h, s, _] = crate::walls::hsv_of(self.acc);
+        let c = |d: f32, s: f32, v: f32| hue((h + d).rem_euclid(1.0), s, v);
+        Some(if self.d == 5 { [c(0.0, (s * 1.1).min(0.85), 0.46), c(0.5, 0.10, 0.30), c(0.42, 0.55 * s, 0.40), c(0.08, 0.75 * s, 0.40)][k] } else { [c(0.0, 0.70 * s, 0.42), c(0.10, 0.52 * s, 0.38), c(-0.10, 0.50 * s, 0.36), c(0.0, 0.14, 0.28)][k] })
+    }
+    /// Fondo de una tarjeta o de un botón según el diseño. `a`: lo claro que es.
+    pub fn plate(&self, q: R, rad: f32, a: f32) {
+        let (g, lift) = (self.g, (a - CARD).max(0.0));
+        match self.d {
+            1 => { let rad = rad * 1.2; g.rect(q, rad, wa(a * 0.45)); g.grad(q, rad, (q.x, q.y), (q.x + q.w * 0.8, q.y + q.h), &[(0.0, self.acc.a(0.17 + lift)), (1.0, self.acc.a(0.03 + lift * 0.6))]); g.stroke(q.inset(0.5), rad - 0.5, 1.0, self.acc.a(0.20 + lift)) }
+            2 => { if lift > 0.0 { g.rect(q, 8.0, wa(lift)) } if q.w > 60.0 { g.rect(r(q.x + 4.0, q.y + q.h - 0.5, q.w - 8.0, 1.0), 0.0, wa(0.16)) } }
+            3 => match self.block(q) { Some(c) => g.rect(q, rad * 1.45, c.mix(WHITE, lift)), None => g.rect(q, rad * 1.45, wa(a * 1.3)) },
+            4 => { g.rect(q, rad.min(6.0), wa(a * 0.5)); g.stroke(q.inset(0.5), rad.min(5.5), 1.0, wa(0.13 + lift)) }
+            5 => match self.block(q) { Some(c) => g.rect(q, 3.0, c.mix(WHITE, lift)), None => g.rect(q, 3.0, wa(a * 1.5)) },
+            _ => g.rect(q, rad, wa(a)),
+        }
+    }
     pub fn hit(&mut self, q: R, a: A) -> f32 {
         if !self.live { return 0.0 }
         let mut z = q.off(self.ox, self.oy);
@@ -175,9 +200,9 @@ impl<'a> Ui<'a> {
         if (*v - to).abs() < 0.01 { *v = to } else { *v += (to - *v) * (1.0 - (-self.i.dt * 20.0).exp()); self.i.anim = true }
         *v
     }
-    pub fn card(&self, q: R) { self.g.rect(q, 18.0, wa(CARD)) }
+    pub fn card(&self, q: R) { self.plate(q, 18.0, CARD) }
     /// Botón de fondo gris que se aclara al pasar por encima.
-    pub fn btn(&mut self, q: R, rad: f32, base: f32, a: A) -> f32 { let h = self.hit(q, a); self.g.rect(q, rad, wa(base + 0.07 * h)); h }
+    pub fn btn(&mut self, q: R, rad: f32, base: f32, a: A) -> f32 { let h = self.hit(q, a); if self.d == 0 { self.g.rect(q, rad, wa(base + 0.07 * h)) } else { self.plate(q, rad, base + 0.07 * h) } h }
     pub fn label_btn(&mut self, q: R, s: &str, a: A) { self.btn(q, q.h / 2.0, 0.09, a); self.g.text(s, q, 13.0, 600, WHITE, 1) }
     pub fn round_btn(&mut self, cx: f32, cy: f32, rad: f32, icon: &'static [&'static str], a: A) {
         self.btn(r(cx - rad, cy - rad, rad * 2.0, rad * 2.0), rad, 0.09, a);
@@ -196,13 +221,23 @@ impl<'a> Ui<'a> {
     pub fn app_icon(&self, key: &str, cx: f32, cy: f32, size: f32) {
         let q = r(cx - size / 2.0, cy - size / 2.0, size, size);
         let own: Option<(&'static [&'static str], Col)> = match key { "calc" => Some((ic::CALCULATOR, WHITE)), "web" => Some((ic::GLOBE, WHITE)), "ajustes" => Some((ic::SETTINGS, WHITE)), "reloj" => Some((ic::TIMER, ORANGE)), "campana" => Some((ic::BELL, self.acc)), "archivo" => Some((ic::FILE_TEXT, WHITE)), "" => Some((ic::APP_WINDOW, DIM)),
-            "o_power" => Some((ic::POWER, RED)), "o_again" => Some((ic::REFRESH_CW, ORANGE)), "o_x" => Some((ic::X, WHITE)), "o_down" => Some((ic::ARROW_DOWN, GREEN)), "o_moon" => Some((ic::MOON, WHITE)), "o_lock" => Some((ic::LOCK, WHITE)), "o_leaf" => Some((ic::LEAF, GREEN)), "o_vol" => Some((ic::VOLUME_2, WHITE)), "o_mute" => Some((ic::VOLUME_X, WHITE)), "o_todo" => Some((ic::LIST_CHECKS, GREEN)), "c_text" => Some((ic::FILE_TEXT, WHITE)), "c_link" => Some((ic::LINK, self.acc)), "c_image" => Some((ic::IMAGE, WHITE)), _ => None };
+            "o_power" => Some((ic::POWER, RED)), "o_again" => Some((ic::REFRESH_CW, ORANGE)), "o_x" => Some((ic::X, WHITE)), "o_grid" => Some((ic::LAYOUT_PANEL_TOP, WHITE)), "o_open" => Some((ic::APP_WINDOW, WHITE)), "o_mic" => Some((ic::MIC, WHITE)), "o_ia" => Some((ic::SPARKLES, self.acc)), "o_ojo" => Some((ic::EYE, WHITE)), "o_dedo" => Some((ic::POINTER, WHITE)), "o_tecla" => Some((ic::TECLADO, WHITE)), "o_nota" => Some((ic::NOTA, GREEN)), "o_call" => Some((ic::PHONE, GREEN)), "o_down" => Some((ic::ARROW_DOWN, GREEN)), "o_moon" => Some((ic::MOON, WHITE)), "o_lock" => Some((ic::LOCK, WHITE)), "o_leaf" => Some((ic::LEAF, GREEN)), "o_vol" => Some((ic::VOLUME_2, WHITE)), "o_mute" => Some((ic::VOLUME_X, WHITE)), "o_todo" => Some((ic::LIST_CHECKS, GREEN)), "c_text" => Some((ic::FILE_TEXT, WHITE)), "c_link" => Some((ic::LINK, self.acc)), "c_image" => Some((ic::IMAGE, WHITE)), _ => None };
         let own = own.or_else(|| Some((crate::modos::ICONS[key.strip_prefix("modo")?.parse::<usize>().ok()? % 8], WHITE)));
         if let Some((i, c)) = own { self.g.rect(q, size * 0.28, wa(0.10)); return self.g.icon(i, cx, cy, size * 0.55, c) }
         match self.a.icons.get(key) {
             Some(Some(b)) => self.g.image(b, q, 0.0, 1.0),
             Some(None) => { self.g.rect(q, size * 0.28, wa(0.10)); self.g.icon(ic::APP_WINDOW, cx, cy, size * 0.6, DIM) }
             None => { self.a.want.borrow_mut().push(key.to_string()); self.g.rect(q, size * 0.28, wa(0.06)) }
+        }
+    }
+    /// Foto redonda de alguien de Discord. Mientras no está, `false`.
+    pub fn photo(&self, pic: &str, cx: f32, cy: f32, d: f32) -> bool {
+        if pic.is_empty() { return false }
+        let k = format!("{}{pic}", crate::discord::PIC);
+        match self.a.icons.get(&k) {
+            Some(Some(b)) => { self.g.image(b, r(cx - d / 2.0, cy - d / 2.0, d, d), d / 2.0, 1.0); true }
+            Some(None) => false,
+            None => { self.a.want.borrow_mut().push(k); false }
         }
     }
     pub fn art(&self, q: R, rad: f32) {
@@ -230,6 +265,9 @@ impl<'a> Ui<'a> {
         let multi = f == Field::Note;
         let on = self.st.focus == Some(f) && self.live;
         let e = self.st.edit_ref(f);
+        // Lo secreto se escribe con puntos
+        let dots;
+        let e = if f == Field::Sec { let k = |n: usize| e.text[..n].chars().count() * 3; dots = Edit { text: "•".repeat(e.text.chars().count()), caret: k(e.caret), anchor: k(e.anchor) }; &dots } else { e };
         self.hit(q, A::Edit(f));
         self.g.push(q, 0.0, 1.0, None);
         let (mut x, mut y) = (q.x, if multi { q.y } else { q.y + (q.h - size * 1.21) / 2.0 });
@@ -267,29 +305,38 @@ impl<'a> Ui<'a> {
 }
 
 /// ¿Es un deslizador? (se arrastra en vez de pulsarse)
-pub fn slider(a: A) -> bool { matches!(a, A::Vol | A::Bright | A::Seek | A::Opacity | A::Hue | A::ZGap | A::Ink(_) | A::AirAmt | A::BeatAmt | A::WallS(_)) }
+pub fn slider(a: A) -> bool { matches!(a, A::Vol | A::Bright | A::Seek | A::Opacity | A::Hue | A::ZGap | A::Ink(_) | A::AirAmt | A::BeatAmt | A::WallS(_) | A::CallAll | A::CallVol(_)) }
 thread_local!(static CARET: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) });
 impl Inter { pub fn anim_caret(&self, c: usize, l: usize) -> bool { CARET.replace((c, l)) != (c, l) } }
 
 impl Bar {
-    pub fn new(w: f32, h: f32) -> Bar { Bar { w, h, isl: vec![], panel: None, i: Inter { mouse: (-1.0, -1.0), ..Default::default() }, hide: Spring::at(0.0), drag: None, snap: false, last: None, tip: Default::default(), tip_at: None, region: vec![], panes: vec![], zones: false, split: false, peek: Peek::default(), peek_at: None, thumbs: vec![] } }
+    pub fn new(w: f32, h: f32) -> Bar { Bar { w, h, isl: vec![], panel: None, i: Inter { mouse: (-1.0, -1.0), ..Default::default() }, hide: Spring::at(0.0), only: Spring::at(0.0), drag: None, snap: false, last: None, tip: Default::default(), tip_at: None, region: vec![], panes: vec![], zones: false, split: false, peek: Peek::default(), peek_at: None, thumbs: vec![] } }
 
+    /// ¿Tiene la isla del centro algo que decir?
+    pub fn says(&self, st: &State) -> bool { self.zones || st.voz.is_some() || st.ia.is_some() || st.busy.is_some() || st.osd.until.is_some() || st.toast.is_some() }
+    /// ¿Se ve la barra, entera o solo la isla del centro?
+    pub fn up(&self) -> bool { self.hide.to == 0.0 || self.only.to == 0.0 || self.panel.is_some() }
     fn view(&self, st: &State, id: Isl) -> V {
+        if id == Isl::Hub && st.voz.is_some() { return V::Voz }
+        if id == Isl::Hub && st.ia.as_ref().is_some_and(|c| c.q.is_some()) { return V::Ia }
         if let Some(p) = self.panel { if p.host() == id { return V::Panel(p) } }
         if id == Isl::Hub {
             if self.zones { return V::Zones }
+            if st.ia.is_some() { return V::Ia }
             if st.busy.is_some() { return V::Busy }
             if st.osd.until.is_some() { return V::Osd }
             if st.toast.is_some() { return V::Toast }
         }
         V::Pill
     }
-    fn visible(&self, st: &State, id: Isl) -> bool { id != Isl::Timer || st.timer.active() }
+    fn visible(&self, st: &State, id: Isl) -> bool { match id { Isl::Timer => st.timer.active(), Isl::Call => st.call.is_some() || self.panel.is_some_and(|p| p.host() == id), _ => true } }
 
     fn size(g: &Gfx, st: &State, id: Isl, v: V, maxh: f32, maxa: usize) -> (f32, f32) {
         match v {
             V::Panel(p) => { let (w, h) = panels::size(p, st); (w, h.min(maxh)) }
             V::Osd => (272.0, BAR),
+            V::Voz => (94.0 + g.measure(voz_text(st), 13.5, 600).clamp(120.0, 620.0), BAR),
+            V::Ia => st.ia.as_ref().map_or((272.0, BAR), |c| crate::ia::size(g, c)),
             V::Zones => (12.0 + st.cfg.layouts.len() as f32 * (mini_w(st) + 8.0), 104.0),
             V::Busy => (g.measure(st.busy.as_deref().unwrap_or(""), 13.5, 600) + 60.0, BAR),
             V::Toast => match st.toast.as_ref().map(|t| t.kind) {
@@ -302,6 +349,7 @@ impl Bar {
                 Isl::Hub => if st.media.is_some() { 272.0 } else { match next_event(st) { Some(s) => 46.0 + g.measure(&s, 13.0, 500).min(200.0), None => 44.0 } },
                 Isl::Timer => 40.0 + g.measure(&st.timer.text().replace(|c: char| c.is_ascii_digit(), "0"), 14.0, 600),
                 Isl::Status => 14.0 + 30.0 * status_icons(st) as f32 + if st.sys.bat.is_some() { 58.0 } else { 0.0 },
+                Isl::Call => crate::llamada::pill_w(g, st),
                 Isl::Clock => 28.0 + clock_w(g, st) + if st.notifs.is_empty() { 0.0 } else { 26.0 },
             }, BAR),
         }
@@ -321,7 +369,7 @@ impl Bar {
         self.i.anim = false;
         self.i.tip = None;
         self.i.peek = None;
-        let mut moving = self.hide.step(dt, mode.max(1));
+        let mut moving = self.hide.step(dt, mode.max(1)) | self.only.step(dt, mode.max(1));
         let maxh = self.h - 2.0 * MARGIN;
 
         // Islas presentes y tamaño de destino
@@ -365,10 +413,11 @@ impl Bar {
         let acc = ACCENTS[st.cfg.accent as usize % 8];
         self.region.clear();
         self.panes.clear();
-        let slide = self.hide.v * if st.cfg.top { -1.0 } else { 1.0 };
+        let out = if st.cfg.top { -1.0 } else { 1.0 };
         for k in 0..self.isl.len() {
             let i = &self.isl[k];
             if i.w.v < 1.0 { continue }
+            let slide = out * if i.id == Isl::Hub { self.only.v } else { self.hide.v };
             let (w, h) = (i.w.v, i.h.v.clamp(8.0, self.h));
             let y = if st.cfg.top { MARGIN } else { self.h - MARGIN - h } + slide;
             let q = r(i.x.v, y, w, h);
@@ -383,9 +432,9 @@ impl Bar {
                 let oy = if st.cfg.top { q.y } else { q.y + q.h - vh };
                 g.push(q, rad, op, fade);
                 g.shift(ox, oy);
-                let mut u = Ui { g, st, a, i: inter, ox, oy, live, acc, clip: None };
+                let mut u = Ui { g, st, a, i: inter, ox, oy, live, acc, clip: None, d: 0 };
                 if live { u.i.hits.push((q, A::Island(id))) }
-                match v { V::Panel(p) => panels::draw(&mut u, p, vw, vh), V::Toast => toast(&mut u, vw, vh), V::Zones => drop_zones(&mut u), _ => pill(&mut u, id, v, vw) }
+                match v { V::Panel(p) => panels::draw(&mut u, p, vw, vh), V::Toast => toast(&mut u, vw, vh), V::Zones => drop_zones(&mut u), V::Ia => crate::ia::draw(&mut u, vw, vh), _ => pill(&mut u, id, v, vw) }
                 g.shift(0.0, 0.0);
                 g.pop();
             };
@@ -406,6 +455,7 @@ impl Bar {
         let free = self.panel.is_none() && self.drag.is_none() && !self.zones;
         let peek = self.i.peek.take().filter(|_| free);
         moving |= self.draw_peek(g, st, a, dt, peek, free);
+        // La ventana en vivo sale cuando el panel ha terminado de abrirse
         let want = self.i.tip.take().filter(|_| free && self.peek.v < 0.05);
         match want {
             Some((s, x)) => {
@@ -464,7 +514,7 @@ impl Bar {
         if !self.split { base(g, &st.cfg, q, 22.0) }
         self.panes.push((q, 22.0, e));
         g.shift(q.x, q.y);
-        let mut u = Ui { g, st, a, i: &mut self.i, ox: q.x, oy: q.y, live: free, acc: ACCENTS[st.cfg.accent as usize % 8], clip: None };
+        let mut u = Ui { g, st, a, i: &mut self.i, ox: q.x, oy: q.y, live: free, acc: ACCENTS[st.cfg.accent as usize % 8], clip: None, d: 0 };
         if free { u.i.hits.push((q, A::None)) }
         for (j, (hw, t)) in app.wins.iter().take(n).enumerate() {
             let c = r(9.0 + j as f32 * (cw + 6.0), 9.0, cw, 32.0 + th);
@@ -538,6 +588,7 @@ pub fn battery(g: &Gfx, x: f32, cy: f32, pct: u8, charging: bool) {
     g.rect(r(x + 26.5, cy - 2.5, 2.0, 5.0), 1.0, wa(0.32));
 }
 
+fn voz_text(st: &State) -> &str { match &st.voz { Some(v) if !v.text.is_empty() => &v.text, _ => "Te escucho…" } }
 fn pill(u: &mut Ui, id: Isl, v: V, w: f32) {
     let g = u.g;
     let st = u.st;
@@ -551,10 +602,21 @@ fn pill(u: &mut Ui, id: Isl, v: V, w: f32) {
             g.rect(r(48.0, c - 3.5, (bw * o.value).max(7.0), 7.0), 3.5, if o.muted { DIM } else { WHITE });
             return g.text(&format!("{}", (o.value * 100.0).round()), r(w - 50.0, 0.0, 34.0, BAR), 14.0, 600, WHITE, 2);
         }
+        V::Voz => {
+            let Some(z) = &st.voz else { return };
+            let c0 = match z.end { Some((true, _)) => GREEN, Some(_) => ORANGE, None => u.acc };
+            let e = z.wave.iter().fold(0.0f32, |a, b| a.max(*b));
+            if z.end.is_none() { g.disc(22.0, c, 12.0 + 6.0 * e, c0.a(0.16)) }
+            g.icon(match z.end { Some((true, _)) => ic::CHECK, Some(_) => ic::X, None => ic::MIC }, 22.0, c, 16.0, c0);
+            g.text(voz_text(st), r(42.0, 0.0, w - 82.0, BAR), 13.5, 600, if z.text.is_empty() && z.end.is_none() { DIM } else { WHITE }, 0);
+            if z.end.is_none() { for (k, v) in z.wave.iter().enumerate() { let h = 3.0 + 15.0 * v; g.rect(r(w - 32.0 + k as f32 * 4.5, c - h / 2.0, 2.5, h), 1.25, c0) } }
+            return
+        }
         V::Busy => { g.circle(24.0, c, 7.0, 2.4, wa(0.25)); g.arc(24.0, c, 7.0, 2.4, 0.0, 0.3, u.acc); return g.text(st.busy.as_deref().unwrap_or(""), r(42.0, 0.0, w - 48.0, BAR), 13.5, 600, WHITE, 0) }
         _ => {}
     }
     match id {
+        Isl::Call => crate::llamada::pill(u, w),
         Isl::Apps => {
             let mut x = 6.0;
             let cell = |u: &mut Ui, a: A, x: f32| { let q = r(x + 1.0, 3.0, 34.0, 34.0); let h = u.hit(r(x, 0.0, 36.0, BAR), a); if h > 0.0 { g.rect(q, 11.0, wa(0.11 * h)) } h };

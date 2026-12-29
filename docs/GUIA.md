@@ -18,6 +18,10 @@ Tus ajustes, tareas y notas están en `%USERPROFILE%\Rustydows`. Borra esa carpe
 ## Actualizaciones
 Una vez al día Rustydows pregunta a GitHub si hay una versión nueva; no manda ningún dato. Si la hay, sale un aviso con «Actualizar» y «Luego» (al día siguiente lo recuerda). Al actualizar descarga el instalador, comprueba que coincide con la suma publicada, guarda una copia de tus ajustes en `%USERPROFILE%\Rustydows\copias`, cambia el programa y lo vuelve a abrir. Todo eso está también en Centro de control > Aspecto > Actualizaciones, donde se puede apagar el aviso, y escribiendo `actualizar` en el buscador del centro.
 
+## Si se queda parada
+
+Si la barra deja de responder 12 segundos, o se cierra por un fallo, vuelve la de Windows y Rustydows se abre otra vez sola, con tus ajustes. Lo que estaba haciendo queda apuntado en `errores.txt`, en la carpeta `Rustydows` de tu usuario. Si falla antes de llevar un minuto abierta, no insiste: ábrela tú desde Inicio. Si la cierras tú, no vuelve.
+
 ## Colocar ventanas
 - **Arrastra una ventana hasta la barra:** aparecen todas las plantillas; suéltala en la zona que quieras.
 - **Arrástrala con Mayús:** se ven las zonas de la plantilla activa en toda la pantalla. En el panel puedes hacer que salgan siempre.
@@ -30,6 +34,7 @@ Una vez al día Rustydows pregunta a GitHub si hay una versión nueva; no manda 
 
 ## Aspecto
 Centro de control > Aspecto:
+- **Diseño de cada panel:** arriba se elige el panel y debajo se pasa por los seis diseños (Bloque, Destello, Tinta, Cantos, Grafito y Cartel), con el panel de verdad en pequeño. Un clic en él lo abre. «Usar en todos» lo pone en todos a la vez. Clic derecho en un hueco de cualquier panel lleva a elegir el suyo.
 - **Fondo:** ocho colores y uno a medida. **Material:** sólido o cristal (desenfoca lo que hay detrás). **Marco:** neón, arcoíris, aurora, retro o línea.
 - **Color de cada marco:** tono, saturación, brillo, opacidad, grosor y velocidad, o que siga al color de acento. El marco de la barra, los efectos de las ventanas y el efecto en reposo tienen cada uno el suyo.
 - **Efecto en reposo:** motas, estrellas, constelación, ondas, brillo, respiro o cometa, con cantidad, color, tamaño y velocidad. Apagado de serie.
@@ -37,6 +42,7 @@ Centro de control > Aspecto:
 - **Con la música:** ecualizador, ondas (tres cordilleras que suben con graves, medios y agudos), latido (cada golpe recorre la barra desde el centro), chispas (saltan en cada golpe) o luces (paneles que cambian de color), al ritmo de lo que suena y con el color de la carátula o el de acento. Escucha la salida donde suena el reproductor, no graba nada, y para con la música o a pantalla completa. Apagado de serie; también lo pone el modo Música.
 - **Efectos de las ventanas** al abrir, minimizar, mover y cerrar, cada uno por separado: Lámpara, Elástica, Televisor, Píxeles, Glitch, Agujero negro, Fundido suave y Plasma. El botón ▶ enseña una muestra.
 - Para minimizar y cerrar, Rustydows guarda en memoria la última imagen de la ventana activa y de las dos anteriores. No se escribe en disco ni sale del PC, y no ocurre si esos efectos están en "Las de Windows".
+- **Con un juego o un vídeo a pantalla completa** la barra se aparta. Los avisos, el volumen, la voz y lo que haga Claude siguen saliendo en la isla del centro, sin el resto de la barra. Para verla entera, lleva el ratón al borde y déjalo ahí un momento, o abre un panel con su atajo. Si el juego esconde o encierra el ratón, el borde no la llama.
 - Rustydows reserva su franja en cada pantalla: las ventanas maximizadas y las plantillas acaban donde empieza la barra.
 - Con algún efecto puesto se apagan las animaciones de ventana de Windows; vuelven al cerrar Rustydows.
 
@@ -55,6 +61,7 @@ Centro de control > Fondos:
 | Win + A | Centro de control |
 | Win + S | Buscador |
 | Win + Q | Buscador en el centro de la pantalla: apps, ventanas, archivos y web |
+| Win + J | Hablarle a la barra mientras se mantiene |
 | Win + H | Chuleta con todos los atajos (sustituye al dictado por voz de Windows) |
 | Win + B | Iconos en segundo plano |
 | Win + W | Panel del día |
@@ -73,8 +80,13 @@ Centro de control > Fondos:
 | Win + Alt + flechas | Llevar la ventana a la zona vecina, también a otro monitor |
 | Win + Z, Win + Alt + Z | Panel de plantillas |
 | Ctrl + Alt + G | Ventanas en mosaico |
+| Alt + Tab | Cambiar de ventana (se puede devolver a Windows en Aspecto) |
 
 Win + N, A, S, Q, H, B y W se pueden devolver a Windows en Aspecto > "Win + N, A, S, Q, H, B y W abren Rustydows".
+
+### Alt + Tab
+
+Mantén `Alt` y pulsa `Tab`: sale un carrusel con tus ventanas en vivo, de la última usada a la más antigua. Suelta `Alt` para ir a la del centro. Con `Mayús` o la flecha izquierda va hacia atrás, `Esc` lo deja y también se puede hacer clic en una. Un toque rápido cambia a la ventana anterior sin enseñar nada. En Aspecto > «Alt + Tab» se elige entre carrusel, cinta, lista o el de Windows. Si delante hay un programa abierto como administrador, sale el de Windows: no deja que otros vean sus teclas.
 
 ### Cambiar de sitio las apps
 
@@ -89,6 +101,67 @@ Panel del día > Herramientas > Routing del GoXLR, o `Win + Alt + X`. Las entrad
 El botón de arriba del Panel del día enseña el modo actual o, si no hay ninguno, el último que usaste: un clic lo pone y otro lo quita. La flecha de al lado despliega todos para cambiar. Un modo pone de golpe su perfil del GoXLR, sus apps ya colocadas, su plantilla, su fondo, los efectos de la barra y si salen los avisos de Rustydows. El lápiz abre la lista para crearlos y editarlos; lo que está en «No tocar» se queda como esté. Pulsar otra vez el que está puesto lo quita y devuelve cada cosa a como estaba, salvo lo que hayas cambiado tú a mano entre medias. Las apps que abre no se cierran. Los avisos propios de Windows no los calla.
 
 **Páginas del navegador:** si entre las ventanas guardadas hay alguna de Opera, Chrome, Edge, Brave, Vivaldi o Firefox, el modo tiene la fila «Páginas del navegador». Cada ventana lleva las suyas (hasta 12): una dirección, una palabra suelta (`twitch` abre `twitch.com`) o una búsqueda. Al poner el modo se abren en una ventana nueva, en el sitio guardado; si la que abrió Rustydows sigue ahí, se usa esa aunque hayas navegado a otra parte. Un navegador sin páginas usa la ventana que haya, como antes.
+
+### Hablarle a la barra (Win + J)
+
+Mantén `Win + J`, di lo que quieras y suelta. Con un toque corto escucha hasta entenderte (8 segundos como mucho); otro toque es «ya está» y, si es nada más empezar, la calla. Se apaga en Aspecto > «Hablarle con Win + J».
+
+- **Modos y plantillas:** «ponme el modo directo», «quita el modo», «pon la plantilla mitades en la pantalla dos», «plantilla tres columnas en todas las pantallas», «pon mosaico en la otra pantalla».
+- **Apps:** «abre Discord y Spotify en mosaico», «abre Opera, Steam y Claude con la plantilla cuadrícula en la pantalla izquierda», «cierra Steam». Si ya están abiertas, las trae y las coloca.
+- **Sonido:** «sube el volumen», «volumen al treinta», «baja Spotify un poco», «silencia Discord», «siguiente canción», «pausa la música».
+- **Spotify:** «pon la canción Bohemian Rhapsody de Queen», «pon Thunderstruck en Spotify», «pon algo de Estopa», «pon el disco Thriller», «pon mi lista de correr en aleatorio», «pon mis canciones favoritas», «añade Thunderstruck a la cola». Usa la app de Spotify de la tienda de Microsoft con tu sesión, y si está cerrada la abre minimizada. Suena en este PC. No hay que conectar nada.
+- **Llamada:** «silénciame», «activa el micro», «ensordéceme», «cuelga».
+- **Lo demás:** «avísame en veinte minutos», «apaga el PC en treinta minutos», «pon fondo aurora», «abre el calendario», «minimiza todo», «deshaz», «modo ahorro», «bloquea el PC».
+- **Varias a la vez,** unidas con «y»: «modo directo y baja Discord un poco y avísame en veinte minutos». Si no entiende una parte, no hace ninguna.
+- **Pantallas:** por su número en Windows, «principal», «izquierda», «derecha», «la otra» o «todas».
+- **Escrito** en `Win + Q` funciona igual.
+
+Usa el reconocedor de voz en español que trae Windows (si falta: Configuración > Hora e idioma > Idioma > Español > Opciones > Voz) y el micrófono predeterminado. No necesita internet y no guarda el sonido (con Claude activado, mira el apartado siguiente). Los nombres en inglés se le enseñan tal y como suenan en español; si alguno no lo coge, cuéntalo en el repositorio.
+
+Si dice «Tienes… silenciado en Windows», actívalo en Configuración > Sistema > Sonido. Si dice «No me llega sonido de…», ese es el micrófono predeterminado de Windows: mira que no esté silenciado (en un GoXLR, su botón) o elige otro en Configuración > Sistema > Sonido.
+
+### Pedírselo a Claude
+
+Con Claude activado, lo que la barra no entiende sola se lo pasa a él, y entonces el aviso lleva su icono a la derecha: «prepárame la pantalla pequeña para estudiar y pon algo tranquilo», «pon el Word a la izquierda y el navegador al lado», «abre el último PDF que me he bajado». Las órdenes de arriba siguen saliendo al momento y sin internet.
+
+1. Instala [Claude Code](https://code.claude.com/docs) y entra una vez con tu cuenta.
+2. Activa Aspecto > «Lo que no entienda, pedírselo a Claude».
+3. Habla con `Win + J`, o escríbelo en `Win + Q` y elige «Pedírselo a Claude».
+4. La primera vez, Claude Code pregunta si te fías de su carpeta (`%USERPROFILE%\Rustydows\claude`). La barra te ofrece abrirlo: dile que sí y cierra esa ventana.
+
+Desde entonces quien te escucha es Claude Code, con su [dictado](https://code.claude.com/docs/en/voice-dictation), que entiende mucho mejor que la voz de Windows. Espera en una consola sin ventana (unos 180 MB de memoria y casi nada de procesador) y solo abre el micro mientras hablas. Tu voz se transcribe en los servidores de Anthropic; transcribir no gasta de tu plan. Hace falta entrar con una cuenta de claude.ai. Si no puede, por ejemplo sin internet, lo intenta la voz de Windows con lo mismo que has dicho.
+
+La isla enseña lo que ha entendido, cada paso y la respuesta, y se enciende un marco en las ventanas que toca.
+
+- **Pararlo:** `Esc`, la X de la isla u otra vez `Win + J`. Lo que ya estaba hecho se queda.
+- **Pregunta antes de** apagar, reiniciar o suspender el PC, colgar, cerrar varias apps de golpe o ejecutar un programa que haya encontrado entre tus archivos. Se contesta con el botón o de viva voz («sí», «no»). Sin respuesta en 45 segundos, no lo hace.
+- **Solo puede** usar lo que ya hace la barra, abrir páginas y buscar archivos por su nombre. No usa el ratón ni el teclado, no lee páginas ni archivos, no envía mensajes, no compra y no ejecuta comandos. Para que maneje otras apps está el modo libre.
+- **Gasta de tu plan** de Claude o de tu clave, igual que usar Claude Code. El modelo se cambia en `ajustes.json`, en `ia_modelo` (de serie, `claude-opus-4-8`).
+- **Se acuerda de lo anterior** durante cinco minutos: «y ahora ponlo a la derecha».
+
+### Modo libre
+
+Deja que Claude vea y maneje el navegador y las demás apps: «busca en YouTube cómo hacer pan y pon el primer vídeo», «en la tienda marca solo ofertas y ordena por precio», «escribe esto en el Bloc de notas». Viene apagado. Se enciende en Aspecto > «Modo libre: que Claude maneje el PC por ti», debajo del ajuste de Claude, y antes te explica lo que supone.
+
+Una flecha de color va a cada sitio que toca y lo enmarca, y la isla apunta cada paso. Siempre que puede pulsa sin mover tu ratón. Si escribes o tocas el teclado, espera o se para. `Esc` lo detiene todo.
+
+- **Pregunta antes de** pulsar botones como comprar, enviar, publicar, borrar, aceptar, permitir, instalar o descargar, de enviar un texto con Intro si no es una búsqueda, y de tocar terminales, editores de código o el Registro.
+- **No toca nunca** contraseñas, gestores de contraseñas, los permisos de administrador ni la Seguridad de Windows.
+- **Lo que ve sale de tu PC:** el texto o una foto de la ventana que está usando va a Anthropic con tu cuenta, igual que lo que le pides. No mira las demás ventanas.
+- **Vigílalo.** Reconoce los botones delicados por su nombre, así que uno con un nombre raro se le puede pasar. Y una página puede llevar texto pensado para engañarle. Úsalo delante del PC y no con el banco.
+- **Tarda** unos segundos por paso y gasta más de tu plan que una orden normal.
+
+### Llamadas de Discord
+
+Al entrar en una llamada aparece una isla con el tiempo y tu micro. Al pulsarla se ven los niveles, su volumen y los botones de silenciarte, no oír e ir a Discord.
+
+- **Sin conectar nada,** el silencio lo pone Windows y calla el micro para todos los programas, también para hablarle a la barra. Discord no enseña el icono de micro cerrado. Se quita solo al acabar la llamada o al cerrar Rustydows.
+- **Conectada con Discord,** además se ve quién está y quién habla, con su foto, se cambia el volumen de cada persona, se silencia de verdad y se cuelga. Silenciar a alguien solo te afecta a ti. Y mientras le hablas a la barra con `Win + J`, tu micro de Discord se calla solo.
+- **En un servidor** salen sus canales de voz con quién hay en cada uno. Pulsa en otro para cambiarte. El candado es que está lleno.
+- **En una llamada directa o de grupo** sale su chat de texto. Leerlo pide un permiso más: pulsa «Dar permiso» y acéptalo en Discord, una sola vez.
+- **Escribir en ese chat:** Discord no deja que otros programas manden mensajes. Al pulsar Intro, la barra trae un momento la ventana de Discord, lo escribe ahí y vuelve. Si tenías algo a medias en Discord, lo deja como estaba, y también lo que tuvieras copiado. Si cambias de ventana en ese instante, no lo envía y te lo dice.
+
+Discord solo deja hacer eso a una aplicación tuya. Se crea una vez y es gratis: en la isla, «Conectar con Discord»; abre el [portal de Discord](https://discord.com/developers/applications), pulsa New Application, añade `http://localhost` en OAuth2 > Redirects, y copia el Client ID y el Client Secret en la barra. Se guardan cifrados con tu cuenta de Windows en `discord.bin`. Si los publicas por error, cámbialos en el portal con Reset Secret.
 
 ### Buscador del centro (Win + Q)
 

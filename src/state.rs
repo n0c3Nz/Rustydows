@@ -164,16 +164,25 @@ pub struct Placed { pub name: String, pub launch: String, pub exe: String, pub a
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Space { pub name: String, pub apps: Vec<Placed> }
 
+fn no_call<S: serde::Serializer>(v: &[Isl], s: S) -> Result<S::Ok, S::Error> { s.collect_seq(v.iter().filter(|i| **i != Isl::Call)) }
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Debug, Hash)]
-pub enum Isl { Apps, Hub, Timer, Status, Clock }
+pub enum Isl { Apps, Hub, Timer, Status, Clock, #[serde(skip)] Call }
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Cfg {
-    pub accent: u8, pub opacity: f32, pub anim: u8, pub top: bool, pub design: u8, pub order: Vec<Isl>,
+    pub accent: u8, pub opacity: f32, pub anim: u8, pub top: bool, pub design: u8, /** Diseño de cada panel que no sea el Centro de control, por su nombre. */ pub looks: HashMap<String, u8>, /** Alt + Tab: carrusel, cinta, lista o el de Windows. */ pub alt: u8, #[serde(serialize_with = "no_call")] pub order: Vec<Isl>,
     pub all_monitors: bool, pub popups: bool, pub win_key: bool,
     /// Win + N, A, S… abren los paneles de Rustydows en vez de los de Windows.
     pub win_panels: bool, pub timer_min: u32,
+    /// Hablarle a la barra con Win + J.
+    pub voice: bool,
+    /// Lo que la barra no entiende se le pasa a Claude Code, y con qué modelo.
+    pub ia: bool, pub ia_modelo: String,
+    /// Modo libre: Claude puede ver y manejar las demás ventanas.
+    pub ia_libre: bool,
+    /// Puesto de la isla de la llamada, que no va en `order`: una versión anterior no sabría leerla.
+    pub call_pos: usize,
     pub layouts: Vec<Layout>, pub zone_of: HashMap<String, usize>, pub zone_gap: u8, pub zones_always: bool,
     /// Las plantillas se aplican en todas las pantallas a la vez.
     pub zone_all: bool,
@@ -200,7 +209,7 @@ pub struct Cfg {
 }
 impl Default for Cfg {
     fn default() -> Self {
-        Cfg { accent: 0, opacity: 0.985, anim: 0, top: false, design: 0, order: vec![Isl::Apps, Isl::Hub, Isl::Timer, Isl::Status, Isl::Clock], all_monitors: true, popups: true, win_key: true, win_panels: true, timer_min: 25, layouts: crate::zones::defaults(), zone_of: HashMap::new(), zone_gap: 8, zones_always: false, zone_all: false, only_ours: true, tone: 0, hue: 0.62, glass: false, edge: 0, fx: [0; 4], melt: 1, frame: Ink::default(), fxink: Ink::default(), air: 0, air_amt: 0.5, airink: Ink::default(), wall: Wall::default(), pins: None, todos: vec![], events: vec![], spaces: vec![], modos: crate::modos::defaults(), modo: None, modo_last: 0, updates: true, upd_at: 0, ver: String::new(), modo_put: Default::default(), modo_before: Default::default(), clips: true, beat: 0, beat_amt: 0.5, beat_art: true }
+        Cfg { accent: 0, opacity: 0.985, anim: 0, top: false, design: 0, looks: HashMap::new(), alt: 0, order: vec![Isl::Apps, Isl::Hub, Isl::Timer, Isl::Status, Isl::Clock], all_monitors: true, popups: true, win_key: true, win_panels: true, timer_min: 25, voice: true, ia: false, ia_libre: false, ia_modelo: crate::ia::MODEL.into(), call_pos: 2, layouts: crate::zones::defaults(), zone_of: HashMap::new(), zone_gap: 8, zones_always: false, zone_all: false, only_ours: true, tone: 0, hue: 0.62, glass: false, edge: 0, fx: [0; 4], melt: 1, frame: Ink::default(), fxink: Ink::default(), air: 0, air_amt: 0.5, airink: Ink::default(), wall: Wall::default(), pins: None, todos: vec![], events: vec![], spaces: vec![], modos: crate::modos::defaults(), modo: None, modo_last: 0, updates: true, upd_at: 0, ver: String::new(), modo_put: Default::default(), modo_before: Default::default(), clips: true, beat: 0, beat_amt: 0.5, beat_art: true }
     }
 }
 
@@ -270,8 +279,11 @@ pub struct AppItem { pub key: String, pub name: String, pub icon: String, pub la
 #[derive(Clone, Default, Debug)]
 pub struct Media { pub title: String, pub artist: String, pub app: String, pub playing: bool, pub pos: f64, pub dur: f64, pub at: Option<Instant>, pub shuffle: bool, pub repeat: bool, pub can_seek: bool }
 impl Media { pub fn now_pos(&self) -> f64 { let e = if self.playing { self.at.map_or(0.0, |t| t.elapsed().as_secs_f64()) } else { 0.0 }; (self.pos + e).min(self.dur.max(0.0)) } }
+/// Letra, GB libres y parte ocupada.
 #[derive(Clone, Default, Debug, PartialEq)]
-pub struct Sys { pub mem: f32, pub mem_gb: f32, pub cpu: f32, pub disk_free: f32, pub disk_used: f32, pub bat: Option<(u8, bool)>, pub net: String, pub wifi: bool, pub online: bool, pub wifi_on: Option<bool>, pub bt_on: Option<bool>, pub bright: Option<f32> }
+pub struct Disk { pub c: char, pub free: f32, pub used: f32 }
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Sys { pub mem: f32, pub mem_gb: f32, pub cpu: f32, /** Discos internos. */ pub disks: Vec<Disk>, pub bat: Option<(u8, bool)>, pub net: String, pub wifi: bool, pub online: bool, pub wifi_on: Option<bool>, pub bt_on: Option<bool>, pub bright: Option<f32> }
 #[derive(Clone, Default, Debug)]
 pub struct Notif { pub id: u32, pub app: String, pub aumid: String, pub title: String, pub body: String, pub time: String }
 #[derive(Clone, Default, Debug)]
@@ -288,7 +300,7 @@ impl Timer {
     pub fn active(&self) -> bool { self.end.is_some() || self.left + 0.5 < self.total as f64 }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum Field { Search, Todo, Cal, Note, Zone, Modo, Web }
+pub enum Field { Search, Todo, Cal, Note, Zone, Modo, Web, Cid, Sec, /** Mensaje para el chat de la llamada. */ Dm }
 
 /// Campo de texto editable. `caret` y `anchor` son índices de byte.
 #[derive(Clone, Default, Debug)]
@@ -333,6 +345,8 @@ pub struct State {
     pub screens: Vec<Screen>, pub zone_to: Option<usize>, pub aspect: f32, pub zed: Option<(Option<usize>, Zone)>, pub zone_ed: Edit, pub can_undo: bool,
     /// Qué color se está editando: 0 marcos, 1 efectos de ventana, 2 efecto de reposo, 3 a 7 los del fondo.
     pub ink: u8,
+    /// De qué panel se está eligiendo el diseño (su puesto en `panels::FAMS`).
+    pub look: usize,
     /// Buscador del centro: sección elegida, archivos encontrados y a qué petición responden.
     pub mode: u8, pub found: Vec<Entry>, pub found_seq: u32,
     /// GoXLR: estado, última orden enviada, cambios sin guardar en su perfil y resultado de la última orden.
@@ -342,6 +356,10 @@ pub struct State {
     /// Página que se está escribiendo: en qué ventana del modo y en qué puesto.
     pub web_at: Option<(usize, usize)>, pub web_ed: Edit,
     pub gx_want: Option<String>,
+    /// Llamada en marcha, la conexión con Discord y sus datos mientras se escriben; lo que se le está diciendo a la barra.
+    pub call: Option<crate::llamada::Call>, pub link: crate::discord::Link, pub cid_ed: Edit, pub sec_ed: Edit, pub dm_ed: Edit, pub chat: crate::llamada::Escribe, pub here: usize, pub voz: Option<crate::voz::Voz>,
+    /// Lo que está haciendo Claude.
+    pub ia: Option<crate::ia::Charla>,
     /// Lo que más se abre; orden que espera confirmación; apagado programado.
     pub uso: crate::uso::Uso, pub sure: Option<crate::ordenes::Orden>, pub orders: Vec<crate::ordenes::Orden>, pub off: Option<Off>, pub clips: Vec<crate::porta::Clip>,
 }
@@ -361,13 +379,13 @@ impl State {
     pub fn zone_on(&self, k: usize) -> bool { match self.zone_to { Some(s) => self.screens.get(s).is_some_and(|s| s.zone == k), None => !self.screens.is_empty() && self.screens.iter().all(|s| s.zone == k) } }
     pub fn new(cfg: Cfg) -> Self {
         let t = cfg.timer_min.max(1) * 60;
-        State { cfg, ink: 0, mode: 0, found: vec![], found_seq: 0, gx: None, gx_seq: 0, gx_dirty: false, gx_note: None, med: None, modo_ed: Edit::default(), web_at: None, web_ed: Edit::default(), gx_want: None, uso: Default::default(), sure: None, orders: vec![], off: None, clips: vec![], now: Now::default(), apps: vec![], active: 0, media: None, art_col: [0.35, 0.22, 0.16], levels: [0.2; 4], vol: 0.0, mute: false, out_name: String::new(), sys: Sys::default(),
+        State { cfg, ink: 0, look: 0, mode: 0, found: vec![], found_seq: 0, gx: None, gx_seq: 0, gx_dirty: false, gx_note: None, med: None, modo_ed: Edit::default(), web_at: None, web_ed: Edit::default(), gx_want: None, uso: Default::default(), sure: None, orders: vec![], off: None, clips: vec![], now: Now::default(), apps: vec![], active: 0, media: None, art_col: [0.35, 0.22, 0.16], levels: [0.2; 4], vol: 0.0, mute: false, out_name: String::new(), sys: Sys::default(),
             timer: Timer { total: t, left: t as f64, end: None }, notifs: vec![], toast: None, osd: Osd::default(), search: Edit::default(), todo_ed: Edit::default(), cal_ed: Edit::default(), note_ed: Edit::default(),
             focus: None, results: vec![], sel: 0, all_apps: vec![], files: vec![], calc: String::new(), tape: vec![], cal_day: Date::default(), cal_month: Date::default(), notes: vec![], note_i: 0, saved: true,
-            ctx: None, modo_open: false, upd: Default::default(), ask: None, menu_app: String::new(), tray: vec![], busy: None, autostart: false, screens: vec![], zone_to: None, aspect: 1.78, zed: None, zone_ed: Edit::default(), can_undo: false }
+            ctx: None, call: None, link: Default::default(), cid_ed: Edit::default(), sec_ed: Edit::default(), dm_ed: Edit::default(), chat: Default::default(), here: 0, voz: None, ia: None, modo_open: false, upd: Default::default(), ask: None, menu_app: String::new(), tray: vec![], busy: None, autostart: false, screens: vec![], zone_to: None, aspect: 1.78, zed: None, zone_ed: Edit::default(), can_undo: false }
     }
-    pub fn edit(&mut self, f: Field) -> &mut Edit { match f { Field::Search => &mut self.search, Field::Todo => &mut self.todo_ed, Field::Cal => &mut self.cal_ed, Field::Note => &mut self.note_ed, Field::Zone => &mut self.zone_ed, Field::Modo => &mut self.modo_ed, Field::Web => &mut self.web_ed } }
-    pub fn edit_ref(&self, f: Field) -> &Edit { match f { Field::Search => &self.search, Field::Todo => &self.todo_ed, Field::Cal => &self.cal_ed, Field::Note => &self.note_ed, Field::Zone => &self.zone_ed, Field::Modo => &self.modo_ed, Field::Web => &self.web_ed } }
+    pub fn edit(&mut self, f: Field) -> &mut Edit { match f { Field::Dm => &mut self.dm_ed, Field::Cid => &mut self.cid_ed, Field::Sec => &mut self.sec_ed, Field::Search => &mut self.search, Field::Todo => &mut self.todo_ed, Field::Cal => &mut self.cal_ed, Field::Note => &mut self.note_ed, Field::Zone => &mut self.zone_ed, Field::Modo => &mut self.modo_ed, Field::Web => &mut self.web_ed } }
+    pub fn edit_ref(&self, f: Field) -> &Edit { match f { Field::Dm => &self.dm_ed, Field::Cid => &self.cid_ed, Field::Sec => &self.sec_ed, Field::Search => &self.search, Field::Todo => &self.todo_ed, Field::Cal => &self.cal_ed, Field::Note => &self.note_ed, Field::Zone => &self.zone_ed, Field::Modo => &self.modo_ed, Field::Web => &self.web_ed } }
 
     pub fn run_search(&mut self) {
         let q = plain(self.search.text.trim());

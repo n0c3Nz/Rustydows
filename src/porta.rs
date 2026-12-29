@@ -52,8 +52,8 @@ fn seal(b: &[u8], on: bool) -> Option<Vec<u8>> { unsafe {
     let _ = LocalFree(Some(HLOCAL(o.pbData as _)));
     Some(v)
 } }
-fn write(p: &std::path::Path, b: &[u8]) -> bool { let t = p.with_extension("tmp"); seal(b, true).is_some_and(|b| std::fs::write(&t, b).is_ok() && std::fs::rename(&t, p).is_ok()) }
-fn read_sealed(p: &std::path::Path) -> Option<Vec<u8>> { seal(&std::fs::read(p).ok()?, false) }
+pub fn write(p: &std::path::Path, b: &[u8]) -> bool { let t = p.with_extension("tmp"); seal(b, true).is_some_and(|b| std::fs::write(&t, b).is_ok() && std::fs::rename(&t, p).is_ok()) }
+pub fn read_sealed(p: &std::path::Path) -> Option<Vec<u8>> { seal(&std::fs::read(p).ok()?, false) }
 pub fn thumb(id: u64) -> Option<Px> { crate::media::decode(&read_sealed(&image(id))?, 160).ok() }
 
 // ───────────── Leer y escribir el portapapeles ─────────────
@@ -88,6 +88,25 @@ pub fn copy(s: &str, secret: bool) { unsafe {
     let _ = EmptyClipboard();
     set(UNICODE, &utf16(s));
     if secret { set(format(w!("ExcludeClipboardContentFromMonitorProcessing")), &[1, 0, 0, 0]); set(format(w!("CanIncludeInClipboardHistory")), &[0; 4]) }
+} }
+
+/// Todo lo que hay copiado, tal cual, para poder dejarlo como estaba. Los formatos que no son memoria corriente los rehace Windows a partir de los demás.
+pub fn keep() -> Vec<(u32, Vec<u8>)> { unsafe {
+    let Some(_o) = Open::new() else { return vec![] };
+    let (mut v, mut f) = (vec![], 0);
+    loop {
+        f = EnumClipboardFormats(f);
+        if f == 0 { return v }
+        if !matches!(f, 2 | 3 | 9 | 14 | 0x80..=0x8E | 0x200..=0x3FF) { if let Some(b) = get(f) { v.push((f, b)) } }
+    }
+} }
+/// Lo devuelve a su sitio, sin que los historiales lo apunten otra vez.
+pub fn put_back(v: &[(u32, Vec<u8>)]) { unsafe {
+    let Some(_o) = Open::new() else { return };
+    let _ = EmptyClipboard();
+    if v.is_empty() { return }
+    for (f, b) in v { set(*f, b) }
+    set(format(w!("ExcludeClipboardContentFromMonitorProcessing")), &[1, 0, 0, 0]);
 } }
 
 enum Raw { Text(String), Png(Vec<u8>), Dib(Vec<u8>) }

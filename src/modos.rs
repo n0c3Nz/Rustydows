@@ -125,7 +125,7 @@ pub fn strip(u: &mut Ui, q: R) {
     let c = if on { on_acc(u) } else { WHITE };
     let b = r(q.x, q.y, q.w - 96.0, q.h);
     let hv = u.hit(b, A::Modo(k));
-    g.rect(b, 15.0, if on { u.acc.mix(WHITE, 0.14 * hv) } else { wa(CARD + 0.07 * hv) });
+    if on { g.rect(b, 15.0, u.acc.mix(WHITE, 0.14 * hv)) } else { u.plate(b, 15.0, CARD + 0.07 * hv) }
     g.icon(ICONS[m.icon as usize % 8], b.x + 21.0, b.cy(), 16.0, c);
     g.text(&m.name, r(b.x + 40.0, b.y, b.w - 140.0, b.h), 13.5, 600, c, 0);
     g.text(if on { "Activado" } else { "Desactivado" }, r(b.x, b.y, b.w - 16.0, b.h), 12.0, 500, c.a(0.66), 2);
@@ -174,7 +174,7 @@ pub fn list(u: &mut Ui, w: f32, h: f32) {
         let q = r(PAD, y, iw, 60.0);
         let on = st.cfg.modo == Some(k);
         let hv = u.hit(q, A::Modo(k));
-        g.rect(q, 18.0, if on { u.acc.mix(WHITE, 0.14 * hv) } else { wa(CARD + 0.07 * hv) });
+        if on { g.rect(q, 18.0, u.acc.mix(WHITE, 0.14 * hv)) } else { u.plate(q, 18.0, CARD + 0.07 * hv) }
         let c = if on { on_acc(u) } else { WHITE };
         g.disc(q.x + 32.0, q.cy(), 19.0, c.a(0.13));
         g.icon(ICONS[m.icon as usize % 8], q.x + 32.0, q.cy(), 18.0, c);
