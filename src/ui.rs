@@ -123,7 +123,7 @@ pub enum A {
     /// Portapapeles: fijar, borrar, vaciar lo no fijado y guardar o no lo que se copia.
     ClipPin(u64), ClipDel(u64), ClipWipe, Clips,
     /// Versión nueva: buscarla, descargarla e instalarla, y si se busca sola cada día.
-    UpdLook, UpdGo, UpdAuto,
+    UpdLook, UpdNow, UpdGo, UpdAuto,
     /// Llamada: micro, oír, ir a Discord, colgar, volumen de todo y de cada persona, y conectar con Discord.
     CallMic, CallDeaf, CallSee, CallHang, CallAll, CallVol(u8), CallHush(u8), CallLink, CallUnlink, CallSite, /** Entrar en un canal, pedir permiso para el chat y enviar lo escrito. */ CallGo(u8), CallChat, CallSay, Voice,
     /// Claude: activarlo, pararlo (o quitar lo que ha contestado) y contestar a su pregunta.

@@ -682,7 +682,9 @@ const TILES: [(&[&str], &str); 12] = [(ic::PLANE, "Avión"), (ic::LEAF, "Ahorro"
 
 pub fn control_size(st: &State, d: u8) -> (f32, f32) {
     let b = st.sys.bright.is_some() as u8 as f32;
-    match d { 3 => (360.0, 422.0), 4 => (344.0, 346.0 + 64.0 * b), 5 => (356.0, 456.0), 1 => (356.0, 470.0), 2 => (330.0, 420.0 + 34.0 * b), _ => (372.0, 54.0 + 142.0 + 208.0 + 58.0 + 58.0 * b + 56.0) }
+    let (w, h) = match d { 3 => (360.0, 422.0), 4 => (344.0, 346.0 + 64.0 * b), 5 => (356.0, 456.0), 1 => (356.0, 470.0), 2 => (330.0, 420.0 + 34.0 * b), _ => (372.0, 54.0 + 142.0 + 208.0 + 58.0 + 58.0 * b + 56.0) };
+    // La fila de las actualizaciones
+    (w, h + 48.0)
 }
 fn bt_text(st: &State) -> &'static str { match st.sys.bt_on { Some(true) => "Activado", Some(false) => "Desactivado", None => "No disponible" } }
 
@@ -854,6 +856,14 @@ fn control(u: &mut Ui, w: f32, design: u8) {
 fn foot(u: &mut Ui, y: f32, w: f32) {
     let hw = (w - 2.0 * PAD - 16.0) / 3.0;
     for (k, (s, a)) in [("Aspecto", A::Open(P::Look)), ("Fondos", A::Open(P::Walls)), ("Ajustes", A::Settings)].into_iter().enumerate() { u.label_btn(r(PAD + k as f32 * (hw + 8.0), y, hw, 40.0), s, a) }
+    // Busca al pulsarlo, sin esperar a la vuelta diaria
+    let q = r(PAD, y + 48.0, w - 2.0 * PAD, 40.0);
+    let found = u.st.upd.rel.as_ref().map(|l| format!("Actualizar a la {}", l.ver));
+    let (icon, col, s) = match &found { Some(s) => (ic::ARROW_DOWN, u.acc, s.as_str()), None => (ic::REFRESH_CW, WHITE, "Buscar actualizaciones") };
+    u.btn(q, 20.0, 0.09, A::UpdNow);
+    let tw = u.g.measure(s, 13.0, 600);
+    u.g.icon(icon, q.cx() - tw / 2.0 - 4.0, q.cy(), 15.0, col);
+    u.g.text(s, r(q.cx() - tw / 2.0 + 10.0, q.y, tw + 8.0, q.h), 13.0, 600, col, 0);
 }
 fn net_row(u: &mut Ui, q: R, i: &'static [&'static str], a: &str, b: &str, on: bool, act: A, more: A, rad: f32) {
     let g = u.g;

@@ -47,7 +47,7 @@ Rustydows ocupa el sitio de la barra de Windows mientras está abierta. Cada isl
 ## Salir, actualizar y desinstalar
 
 - **Salir:** Centro de control > Aspecto > «Cerrar Rustydows y volver a la barra de Windows».
-- **Actualizar:** cuando salga una versión nueva te avisa en la barra; pulsa «Actualizar» y se descarga, se comprueba, se instala y se vuelve a abrir con tus ajustes. También en Aspecto > Actualizaciones. La 1.0.0 no avisa: para pasar de ella, abre una vez el instalador nuevo.
+- **Actualizar:** cuando salga una versión nueva te avisa en la barra; pulsa «Actualizar» y se descarga, se comprueba, se instala y se vuelve a abrir con tus ajustes. Para no esperar al aviso, pulsa «Buscar actualizaciones» en el Centro de control (Win + A). La 1.0.0 no avisa: para pasar de ella, abre una vez el instalador nuevo.
 - **Desinstalar:** Ajustes de Windows > Aplicaciones > Aplicaciones instaladas > Rustydows. Tus ajustes, notas y tareas se quedan en `%USERPROFILE%\Rustydows`; borra esa carpeta si no los quieres.
 - **Si algo falla:** un vigilante devuelve la barra de Windows aunque Rustydows se cierre de golpe. Para forzarlo, ejecuta `rustydows.exe --restaurar`.
 

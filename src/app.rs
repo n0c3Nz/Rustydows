@@ -1071,6 +1071,7 @@ impl App {
             A::ToastGo => { let n = self.st.notifs.iter().find(|n| n.id == self.toast_id).cloned(); self.st.toast = None; if let Some(n) = n { self.open_app(&n.aumid); self.act(b, A::NotifX(n.id), false) } }
             A::ToastX => self.st.toast = None,
             A::UpdLook => self.upd_look(true),
+            A::UpdNow => { self.open_panel_on(b, P::Update); self.upd_look(true) }
             A::UpdAuto => { self.st.cfg.updates ^= true; self.dirty_cfg = true }
             A::UpdGo => if let Some(l) = self.st.upd.rel.clone().filter(|_| !self.st.upd.busy()) { self.st.toast = None; self.st.upd.step = Step::Down(0.0); actualiza::fetch(l); if !self.panel_is(&[P::Update]) { self.open_panel_on(b, P::Update) } }
             A::ToastCopy => if let Some(t) = &mut self.st.toast { porta::copy(&t.title, true); t.copied = true; t.until = Instant::now() + Duration::from_secs(2) },
@@ -1924,7 +1925,7 @@ impl App {
             Orden::Sordo(on) => self.call_deaf(on),
             Orden::Cuelga => if self.st.call.as_ref().is_some_and(|c| c.sala.is_some()) { discord::send(discord::Cmd::Hang) } else { let b = self.cursor_bar(); self.open_panel_on(b, P::CallLink) },
             Orden::SinModo => self.modo(None),
-            Orden::Actualizar => { let b = self.cursor_bar(); self.open_panel_on(b, P::Update); self.upd_look(true) }
+            Orden::Actualizar => { let b = self.cursor_bar(); self.act(b, A::UpdNow, false) }
             Orden::Tarea(t) => { say(self, "o_todo", &t, "Está en tus tareas"); self.st.cfg.todos.insert(0, Todo { text: t, done: false }); self.dirty_cfg = true }
             Orden::Evento(t) => { let (_, n, d) = Orden::Evento(t.clone()).show(&self.st); self.st.cal_ed.set(&t); self.act(0, A::EvAdd, false); say(self, "campana", &n, &d) }
         }

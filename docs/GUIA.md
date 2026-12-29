@@ -16,7 +16,7 @@ Tus ajustes, tareas y notas están en `%USERPROFILE%\Rustydows`. Borra esa carpe
   - *Repetir:* `gimnasio todos los lunes y miércoles a las 7`, `alquiler el 1 de cada mes`, `cada dos semanas`, `de lunes a viernes`. La X borra toda la serie.
 
 ## Actualizaciones
-Una vez al día Rustydows pregunta a GitHub si hay una versión nueva; no manda ningún dato. Si la hay, sale un aviso con «Actualizar» y «Luego» (al día siguiente lo recuerda). Al actualizar descarga el instalador, comprueba que coincide con la suma publicada, guarda una copia de tus ajustes en `%USERPROFILE%\Rustydows\copias`, cambia el programa y lo vuelve a abrir. Todo eso está también en Centro de control > Aspecto > Actualizaciones, donde se puede apagar el aviso, y escribiendo `actualizar` en el buscador del centro.
+Una vez al día Rustydows pregunta a GitHub si hay una versión nueva; no manda ningún dato. Si la hay, sale un aviso con «Actualizar» y «Luego» (al día siguiente lo recuerda). Al actualizar descarga el instalador, comprueba que coincide con la suma publicada, guarda una copia de tus ajustes en `%USERPROFILE%\Rustydows\copias`, cambia el programa y lo vuelve a abrir. Para mirarlo en el momento, pulsa «Buscar actualizaciones» abajo en el Centro de control (`Win + A`), o escribe `actualizar` en el buscador del centro. El aviso diario se apaga en Aspecto > Actualizaciones.
 
 ## Si se queda parada
 

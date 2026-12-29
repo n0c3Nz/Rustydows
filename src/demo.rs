@@ -114,6 +114,7 @@ pub fn shots(dir: &str) -> windows::core::Result<()> {
         use crate::menu::*;
         let cx = |s: &State, at, pinned| { let e = Entry { kind: "App", ..s.all_apps.first().cloned().unwrap_or_default() }; let info = Info { target: r"C:\P\x.exe".into(), ..Default::default() }; Some(Ctx { rows: rows(&e, &info, pinned), e, info, at, sel: None }) };
         let mut s = state(); s.art_col = base.art_col; s.cfg.modo = Some(1); s.modo_open = true; snap("k_modos", &s, Some(P::Dash), (550.0, 330.0), None)?;
+        { let mut s = state(); s.upd.rel = Some(crate::actualiza::sample()); snap("k_act_centro", &s, Some(P::Control), no, None)?; }
         for (n, step) in [("nueva", Step::Found), ("baja", Step::Down(0.42)), ("aldia", Step::Latest), ("falla", Step::Fail("No hay conexión con GitHub.".into()))] {
             let mut s = state(); s.art_col = base.art_col;
             if n == "nueva" || n == "baja" { s.upd.rel = Some(crate::actualiza::sample()) }

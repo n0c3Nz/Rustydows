@@ -1,6 +1,6 @@
 [package]
 name = "rustydows"
-version = "1.6.1"
+version = "1.6.2"
 edition = "2021"
 description = "Barra de tareas para Windows 11 hecha de islas que se abren"
 license = "MIT"
