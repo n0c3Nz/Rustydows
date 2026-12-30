@@ -904,7 +904,8 @@ fn look(u: &mut Ui, w: f32, h: f32) {
     u.head("Aspecto");
     let iw = w - 2.0 * PAD;
     let area = r(0.0, 54.0, w, h - 60.0);
-    let content = 1478.0 + 120.0 + 47.0 + 78.0 + 47.0 + 47.0 + 47.0 + 47.0 + 47.0 + 47.0 + 36.0 + 100.0 + 47.0 + if c.edge != 0 { 47.0 } else { 0.0 } + if c.air != 0 { 94.0 } else { 0.0 } + 114.0 + if c.beat != 0 { 94.0 } else { 0.0 } + if c.ia { 94.0 + 78.0 } else { 0.0 };
+    // Lo que ocupa se mide al acabar de dibujarlo: así ninguna fila nueva se queda sin poder alcanzarse
+    let content = u.i.scroll.get(&P::Look).map_or(1e4, |s| s.2 + area.h);
     let dy = u.scroll(P::Look, area, content);
     let mut y = 54.0 - dy;
     // De qué panel se elige
@@ -1083,6 +1084,10 @@ fn look(u: &mut Ui, w: f32, h: f32) {
             let o: Vec<(&str, A, bool)> = crate::ia::MODELS.iter().enumerate().map(|(k, x)| (x.1, A::IaModel(k as u8), m == Some(k))).collect();
             seg(u, &t, &o, y);
             y += 78.0;
+            if c.voice {
+                seg(u, "Actuar mientras hablas (en pruebas)", &[("No", A::IaVivo(0), c.ia_vivo == 0), ("Rápido", A::IaVivo(1), c.ia_vivo == 1), ("Con tu modelo", A::IaVivo(2), c.ia_vivo > 1)], y);
+                y += 78.0;
+            }
         }
         let q = r(PAD, y, iw, 42.0);
         u.card(q);
@@ -1099,6 +1104,7 @@ fn look(u: &mut Ui, w: f32, h: f32) {
     let q = r(PAD, y + 2.0, iw, 40.0);
     u.btn(q, 20.0, CARD, A::Quit);
     g.text("Cerrar Rustydows y volver a la barra de Windows", q, 13.0, 600, RED, 1);
+    u.scroll_len(P::Look, area, q.y + q.h + 14.0 + dy - area.y);
     u.scroll_end();
 }
 

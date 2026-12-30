@@ -300,12 +300,13 @@ pub fn shots(dir: &str) -> windows::core::Result<()> {
     }
     let mut a = a;
     a.walls = (1..=crate::walls::N).map(|k| crate::walls::still(&g, k, &crate::walls::first(k as u8), crate::walls::TW, crate::walls::TH, 40.0).ok()).collect();
-    for (n, p, at, ink) in [("fondos", P::Walls, 0.0, 0u8), ("aspecto_a", P::Look, 1250.0, 0), ("aspecto_b", P::Look, 1700.0, 0), ("aspecto_c", P::Look, 2200.0, 0), ("fondos2", P::Walls, 900.0, 0), ("color", P::Ink, 0.0, 0), ("color2", P::Ink, 0.0, 1), ("color3", P::Ink, 0.0, 2), ("colorf", P::InkW, 0.0, 4), ("asp1", P::Look, 340.0, 0), ("asp2", P::Look, 800.0, 0), ("asp3", P::Look, 1300.0, 0), ("control", P::Control, 0.0, 0)] {
+    for (n, p, at, ink) in [("fondos", P::Walls, 0.0, 0u8), ("aspecto_a", P::Look, 1250.0, 0), ("aspecto_b", P::Look, 1700.0, 0), ("aspecto_c", P::Look, 2200.0, 0), ("fondos2", P::Walls, 900.0, 0), ("color", P::Ink, 0.0, 0), ("color2", P::Ink, 0.0, 1), ("color3", P::Ink, 0.0, 2), ("colorf", P::InkW, 0.0, 4), ("asp1", P::Look, 340.0, 0), ("asp2", P::Look, 800.0, 0), ("asp3", P::Look, 1300.0, 0), ("asp9", P::Look, 9000.0, 0), ("asp8", P::Look, 2050.0, 0), ("control", P::Control, 0.0, 0)] {
         let mut s = state();
         s.cfg.wall.on = 1; s.ink = ink; s.cfg.edge = 1; s.cfg.air = 1;
+        if at > 2040.0 && at != 2200.0 { s.cfg.ia = true; s.cfg.voice = true; s.cfg.ia_vivo = 1 }
         if ink == 2 { s.cfg.air = 3; s.cfg.airink.own = true; s.cfg.edge = 5 }
         let mut bar = Bar::new(w, h); bar.panel = Some(p);
-        for _ in 0..2 { let _ = g.shot(8, 8, dpi, &format!("{dir}/_.bmp"), || for _ in 0..120 { bar.i.scroll.insert(p, (at, at, 3000.0)); bar.draw(&g, &s, &a, 0.016); }); }
+        for _ in 0..2 { let _ = g.shot(8, 8, dpi, &format!("{dir}/_.bmp"), || for k in 0..120 { if at < 9000.0 || k == 0 { bar.i.scroll.insert(p, (at, at, 3000.0)); } bar.draw(&g, &s, &a, 0.016); }); }
         g.shot((w * dpi / 96.0) as u32, (h * dpi / 96.0) as u32, dpi, &format!("{dir}/p_{n}.bmp"), || { wallpaper(&g, w, h); bar.draw(&g, &s, &a, 0.0); })?;
     }
     // Efectos de reposo sobre la barra cerrada

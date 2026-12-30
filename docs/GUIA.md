@@ -86,7 +86,7 @@ Win + N, A, S, Q, H, B y W se pueden devolver a Windows en Aspecto > "Win + N, A
 
 ### Alt + Tab
 
-Mantén `Alt` y pulsa `Tab`: sale un carrusel con tus ventanas en vivo, de la última usada a la más antigua. Suelta `Alt` para ir a la del centro. Con `Mayús` o la flecha izquierda va hacia atrás, `Esc` lo deja y también se puede hacer clic en una. Un toque rápido cambia a la ventana anterior sin enseñar nada. En Aspecto > «Alt + Tab» se elige entre carrusel, cinta, lista o el de Windows. Si delante hay un programa abierto como administrador, sale el de Windows: no deja que otros vean sus teclas.
+Mantén `Alt` y pulsa `Tab`: sale un carrusel con tus ventanas en vivo, de la última usada a la más antigua. Suelta `Alt` para ir a la del centro. Con `Mayús` o la flecha izquierda va hacia atrás, `Esc` lo deja y también se puede hacer clic en una. La X de cada ventana la cierra ahí mismo, sin salir; si pregunta si quieres guardar, queda elegida para que llegues a ella al soltar. Un toque rápido cambia a la ventana anterior sin enseñar nada. En Aspecto > «Alt + Tab» se elige entre carrusel, cinta, lista o el de Windows. Si delante hay un programa abierto como administrador, sale el de Windows: no deja que otros vean sus teclas.
 
 ### Cambiar de sitio las apps
 
@@ -176,6 +176,15 @@ Una flecha de color va a cada sitio que toca y lo enmarca, y la isla apunta cada
 - **Escribe solo donde toca:** en una ventana que haya abierto o mirado para esa petición. Los textos los pega de una vez y deja el portapapeles como estaba.
 - **Encadena los pasos** y los va haciendo mientras piensa los siguientes. Si uno falla o le dices que no, cancela los que iban detrás y vuelve a mirar.
 - **Gasta más de tu plan** que una orden normal.
+
+### Actuar mientras hablas
+
+En pruebas y apagado de serie. Se enciende en Aspecto > «Actuar mientras hablas», con Claude activado. Pulsa `Win + J` y habla seguido: cada cosa se hace en cuanto se entiende, sin esperar a que acabes.
+
+- «Abre Spotify y ponlo a la izquierda… no, a la derecha, y baja el volumen al veinte».
+- «Abre Discord… no, mejor Spotify»: cierra lo que acababa de abrir y pone lo otro en su sitio.
+
+Lo claro (abrir, colocar, volumen, modos, plantillas) lo hace la barra sola. Lo demás se le va pasando a Claude: con «Rápido» usa Haiku 5.5 y con «Con tu modelo», el que hayas elegido. Lo que escribe un texto, apaga el PC o cuelga una llamada espera siempre a que termines. Deja otro Claude Code preparado, que ocupa unos 150 MB de memoria.
 
 ### Modo turbo
 

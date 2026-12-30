@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![allow(dead_code)]
 #[cfg(debug_assertions)] mod pila;
-mod actualiza; mod burbuja; mod rutinas; mod navega; mod encargos; mod alterna; mod app; mod audio; mod bus; mod busca; mod latido; mod centro; mod goxlr; mod habla; mod consola; mod ia; mod oreja; mod discord; mod llamada; mod manos; mod spoti; mod voz; mod instala; mod menu; mod modos; mod ordenes; mod uso; mod porta; mod musica; mod prof; mod demo; mod fx; mod gfx; mod glass; mod hook; mod icons; mod media; mod melt; mod ambient; mod frases; mod walls; mod notif; mod overlay; mod panels; mod shell; mod state; mod sysinfo; mod taskbar; mod tray; mod ui; mod zones;
+mod actualiza; mod burbuja; mod rutinas; mod navega; mod encargos; mod alterna; mod app; mod audio; mod bus; mod busca; mod latido; mod centro; mod goxlr; mod habla; mod consola; mod ia; mod oreja; mod directo; mod discord; mod llamada; mod manos; mod spoti; mod voz; mod instala; mod menu; mod modos; mod ordenes; mod uso; mod porta; mod musica; mod prof; mod demo; mod fx; mod gfx; mod glass; mod hook; mod icons; mod media; mod melt; mod ambient; mod frases; mod walls; mod notif; mod overlay; mod panels; mod shell; mod state; mod sysinfo; mod taskbar; mod tray; mod ui; mod zones;
 
 use app::App;
 use std::cell::RefCell;
@@ -56,6 +56,8 @@ unsafe extern "system" fn bar_proc(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
 unsafe extern "system" fn alt_proc(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT { unsafe {
     match m {
         WM_LBUTTONUP => { let (x, y) = xy(lp); with(|a| a.alt_click(x, y)); LRESULT(0) }
+        WM_MOUSEMOVE => { let p = xy(lp); with(|a| a.alt_over(Some(p))); LRESULT(0) }
+        0x02A3 => { with(|a| a.alt_over(None)); LRESULT(0) }
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         WM_ERASEBKGND => LRESULT(1),
         WM_PAINT => { let _ = windows::Win32::Graphics::Gdi::ValidateRect(Some(w), None); LRESULT(0) }

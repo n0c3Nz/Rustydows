@@ -128,7 +128,7 @@ pub enum A {
     /// Llamada: micro, oír, ir a Discord, colgar, volumen de todo y de cada persona, y conectar con Discord.
     CallMic, CallDeaf, CallSee, CallHang, CallAll, CallVol(u8), CallHush(u8), CallLink, CallUnlink, CallSite, /** Entrar en un canal, pedir permiso para el chat y enviar lo escrito. */ CallGo(u8), CallChat, CallSay, Voice,
     /// Claude: activarlo, pararlo (o quitar lo que ha contestado) y contestar a su pregunta.
-    Ia, IaFree, IaTurbo, IaModel(u8), IaStop, IaOpt(u8),
+    Ia, IaFree, IaTurbo, IaModel(u8), IaVivo(u8), IaStop, IaOpt(u8),
     /// Volumen de quien pone la música, y esquina de la burbuja.
     MusVol, Bub(u8), /** Encargos: abrir su nota, y pararlo o quitarlo. */ EncGo(u8), EncX(u8),
 }
@@ -299,6 +299,8 @@ impl<'a> Ui<'a> {
         self.clip = Some(q.off(self.ox, self.oy));
         v
     }
+    /// Lo que ha resultado medir de verdad el contenido.
+    pub fn scroll_len(&mut self, p: P, q: R, content: f32) { let s = self.i.scroll.entry(p).or_default(); s.2 = (content - q.h).max(0.0); if s.0 > s.2 { s.0 = s.2; self.i.anim = true } }
     pub fn scroll_end(&mut self) { self.g.pop(); self.clip = None }
     pub fn switch(&mut self, x: f32, cy: f32, on: bool, a: A) {
         let h = self.hit(r(x, cy - 12.0, 42.0, 24.0), a);
@@ -320,7 +322,7 @@ impl Bar {
     /// ¿Se ve la barra, entera o solo la isla del centro?
     pub fn up(&self) -> bool { self.hide.to == 0.0 || self.only.to == 0.0 || self.panel.is_some() }
     fn view(&self, st: &State, id: Isl) -> V {
-        if id == Isl::Hub && st.voz.is_some() { return V::Voz }
+        if id == Isl::Hub && st.voz.is_some() && !st.ia.as_ref().is_some_and(|c| c.live) { return V::Voz }
         if id == Isl::Hub && st.ia.as_ref().is_some_and(|c| c.q.is_some()) { return V::Ia }
         if let Some(p) = self.panel { if p.host() == id { return V::Panel(p) } }
         if id == Isl::Hub {

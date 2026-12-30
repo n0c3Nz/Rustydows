@@ -104,6 +104,7 @@ La carpeta de ajustes es de la persona: no la borres sin preguntar.
 | `src/spoti.rs` | Spotify, con el `spotify_cli.exe` que trae su app de la tienda |
 | `src/alterna.rs` | Alt + Tab propio: miniaturas de Windows sobre una ventana que no toma el foco; las teclas las toma `src/hook.rs` |
 | `src/oreja.rs`, `src/consola.rs` | El dictado de Claude Code: una sesión interactiva en una consola sin ventana (ConPTY); lo dicho y el final llegan por hooks `mcp_tool` |
+| `src/directo.rs` | Actuar mientras se habla: parte lo oído en órdenes, decide cuáles ya están claras y qué va a Claude. Sin ventanas ni hilos: se prueba con frases |
 | `src/llamada.rs`, `src/discord.rs` | La isla de la llamada y la conexión con Discord |
 | `src/actualiza.rs` | Buscar, descargar y comprobar versiones nuevas |
 

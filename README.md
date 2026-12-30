@@ -30,13 +30,14 @@ Rustydows ocupa el sitio de la barra de Windows mientras está abierta. Cada isl
 ## Qué trae
 
 - **Buscador** de apps, ventanas, archivos y web, con historial del portapapeles, cuentas y órdenes como `apagar en 30 min`.
-- **Alt + Tab propio**, con las ventanas en vivo: carrusel, cinta o lista. También puedes dejar el de Windows.
+- **Alt + Tab propio**, con las ventanas en vivo: carrusel, cinta o lista, y una X para cerrarlas ahí mismo. También puedes dejar el de Windows.
 - **Plantillas de ventanas**, iguales en todas las pantallas o una distinta en cada una, y mosaicos por aplicación.
 - **Modos y rutinas**: un clic abre tus apps en su sitio, con sus páginas, su lista de Spotify y su fondo. Di «recuerda esto como directo» y lo aprende; puede ponerse solo a una hora, al abrir una app o al entrar en una llamada.
 - **Háblale**: mantén `Win + J` y di `abre Discord y Spotify en mosaico en la pantalla dos`. Sin internet.
 - **Pídeselo a Claude**, si quieres: con tu propio [Claude Code](https://code.claude.com/docs) entiende frases libres, como `prepárame la pantalla pequeña para estudiar`, y ves cada paso en la barra. Viene apagado.
 - **Encargos**: Claude investiga en segundo plano con su propio navegador y te lo deja en una nota. Varios a la vez, cada uno con su burbuja.
 - **Modo libre**, si también lo enciendes: Claude maneja el navegador y tus apps a la vista, y pregunta antes de enviar, comprar o borrar. Con el **modo turbo** solo pregunta lo importante, y puedes elegir el modelo.
+- **Actuar mientras hablas** (en pruebas): cada cosa se hace en cuanto se entiende, y te puedes corregir a mitad: «no, a la derecha».
 - **Spotify por su nombre**: `pon mi lista de correr`, `pon algo de Estopa`. Sin conectar nada.
 - **Llamadas de Discord** en su isla: silenciarte, volumen y, si la conectas, quién habla, los canales de voz del servidor, el chat de la llamada y colgar.
 - **Calendario** que entiende frases: `en dos semanas canto en el karaoke a las 2`.

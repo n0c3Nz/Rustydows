@@ -11,7 +11,7 @@ use windows::Win32::System::Threading::*;
 
 /// Lo último que ha escrito el programa. `n` cuenta los cambios.
 #[derive(Default)]
-pub struct Pantalla { pub text: String, pub n: u64, pub gone: bool }
+pub struct Pantalla { pub text: String, pub n: u64, pub gone: bool, pub grid: Rejilla }
 pub struct Consola { pc: HPCON, proc: HANDLE, input: std::fs::File, pub out: Arc<Mutex<Pantalla>> }
 unsafe impl Send for Consola {}
 const KEEP: usize = 24_000;
@@ -68,7 +68,7 @@ impl Consola {
                 let ok = std::str::from_utf8(&left).map_or_else(|e| if e.error_len().is_some() { left.len() } else { e.valid_up_to() }, |s| s.len());
                 let s: String = String::from_utf8_lossy(&left[..ok]).into();
                 left.drain(..ok);
-                if let Ok(mut t) = to.lock() { t.text += &s; t.n += 1; if t.text.len() > KEEP * 2 { let mut k = t.text.len() - KEEP; while !t.text.is_char_boundary(k) { k += 1 } t.text.drain(..k); } }
+                if let Ok(mut t) = to.lock() { t.text += &s; t.grid.feed(&s); t.n += 1; if t.text.len() > KEEP * 2 { let mut k = t.text.len() - KEEP; while !t.text.is_char_boundary(k) { k += 1 } t.text.drain(..k); } }
             }
             if let Ok(mut t) = to.lock() { t.gone = true }
         });
@@ -86,6 +86,56 @@ impl Drop for Consola { fn drop(&mut self) { unsafe {
 } } }
 unsafe fn own(h: HANDLE) -> OwnedHandle { unsafe { OwnedHandle::from_raw_handle(h.0) } }
 fn raw(h: &OwnedHandle) -> HANDLE { use std::os::windows::io::AsRawHandle; HANDLE(h.as_raw_handle()) }
+
+/// Lo que se ve en la consola ahora mismo, letra a letra.
+pub struct Rejilla { v: Vec<Vec<char>>, x: usize, y: usize, /** Orden a medio llegar. */ esc: Option<String> }
+const ANCHO: usize = 160;
+const ALTO: usize = 40;
+impl Default for Rejilla { fn default() -> Self { Rejilla { v: vec![vec![' '; ANCHO]; ALTO], x: 0, y: 0, esc: None } } }
+impl Rejilla {
+    fn down(&mut self) { if self.y + 1 < ALTO { self.y += 1 } else { self.v.remove(0); self.v.push(vec![' '; ANCHO]) } }
+    pub fn feed(&mut self, s: &str) {
+        for c in s.chars() {
+            if let Some(mut e) = self.esc.take() {
+                e.push(c);
+                // «ESC [ números letra», «ESC ] texto BEL» y las demás, de una letra
+                let end = match e.as_bytes()[0] { b'[' => e.len() > 1 && ('@'..='~').contains(&c), b']' | b'P' => c == '\x07' || c == '\\', b'(' | b')' => e.len() > 1, _ => true };
+                if end { if e.starts_with('[') { self.order(&e[1..]) } } else { self.esc = Some(e) }
+                continue
+            }
+            match c {
+                '\x1b' => self.esc = Some(String::new()), '\r' => self.x = 0, '\n' => self.down(), '\x08' => self.x = self.x.saturating_sub(1),
+                c if c.is_control() => {}
+                c => { if self.x >= ANCHO { self.x = 0; self.down() } self.v[self.y][self.x] = c; self.x += 1 }
+            }
+        }
+    }
+    fn order(&mut self, e: &str) {
+        let (a, k) = e.split_at(e.len() - 1);
+        let n: Vec<usize> = a.split(';').map(|n| n.parse().unwrap_or(0)).collect();
+        let one = n[0].max(1);
+        let x = self.x.min(ANCHO - 1);
+        match k {
+            "H" | "f" => { self.y = one.min(ALTO) - 1; self.x = n.get(1).copied().unwrap_or(1).clamp(1, ANCHO) - 1 }
+            "A" => self.y = self.y.saturating_sub(one), "B" => self.y = (self.y + one).min(ALTO - 1), "C" => self.x = (x + one).min(ANCHO - 1), "D" => self.x = x.saturating_sub(one),
+            "E" => { self.x = 0; self.y = (self.y + one).min(ALTO - 1) } "F" => { self.x = 0; self.y = self.y.saturating_sub(one) } "G" => self.x = one.min(ANCHO) - 1, "d" => self.y = one.min(ALTO) - 1,
+            "K" => { let r = match n[0] { 0 => x..ANCHO, 1 => 0..x + 1, _ => 0..ANCHO }; self.v[self.y][r].fill(' ') }
+            "J" => { let r = match n[0] { 0 => { self.v[self.y][x..].fill(' '); self.y + 1..ALTO } 1 => { self.v[self.y][..=x].fill(' '); 0..self.y } _ => 0..ALTO }; for l in &mut self.v[r] { l.fill(' ') } }
+            "X" => { let to = (x + one).min(ANCHO); self.v[self.y][x..to].fill(' ') }
+            "P" => { let l = &mut self.v[self.y]; let m = one.min(ANCHO - x); l.drain(x..x + m); l.resize(ANCHO, ' ') }
+            "@" => { let l = &mut self.v[self.y]; for _ in 0..one.min(ANCHO - x) { l.insert(x, ' ') } l.truncate(ANCHO) }
+            "L" => for _ in 0..one.min(ALTO - self.y) { self.v.insert(self.y, vec![' '; ANCHO]); self.v.truncate(ALTO) },
+            "M" => for _ in 0..one.min(ALTO - self.y) { self.v.remove(self.y); self.v.push(vec![' '; ANCHO]) },
+            _ => {}
+        }
+    }
+    /// Lo escrito en la casilla de Claude Code: va detrás del último «$» que empieza línea.
+    pub fn prompt(&self) -> Option<String> {
+        let k = self.v.iter().rposition(|l| l[0] == '$' && (l[1] == '\u{a0}' || l[1] == ' '))?;
+        let t: String = self.v[k..].iter().map(|l| l.iter().collect::<String>() + " ").collect();
+        Some(t[1..].split(|c: char| c.is_whitespace()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "))
+    }
+}
 
 /// Quita colores y movimientos del cursor.
 pub fn bare(s: &str) -> String {
@@ -107,6 +157,18 @@ pub fn bare(s: &str) -> String {
 mod tests {
     use super::*;
     #[test] fn comillas() { assert_eq!([quote("a"), quote("a b"), quote(r#"a"b"#), quote(r"c:\x y\")], ["a", "\"a b\"", "\"a\\\"b\"", "\"c:\\x y\\\\\""].map(String::from)) }
+    #[test] fn casilla() {
+        let mut g = Rejilla::default();
+        // Tal como lo manda Claude Code, partido por cualquier sitio
+        for s in ["\x1b[2J\x1b[m\x1b[H[Screen Reader]\r\n\x1b]0;C:\\x\x07effort: medium\r\n$", "\u{a0} abre", " spotify n", "\x08\x1b[", "K"] { g.feed(s) }
+        assert_eq!(g.prompt().unwrap(), "abre spotify");
+        g.feed("\r$\u{a0} abre Spotify y ponlo     \r\na la izquierda");
+        assert_eq!(g.prompt().unwrap(), "abre Spotify y ponlo a la izquierda");
+        g.feed("\x1b[?25l\x1b[2;1Haviso\x1b[K\r\n$\u{a0} hola\x1b[K\r\n\x1b[K\x1b[3;8H");
+        assert_eq!(g.prompt().unwrap(), "hola");
+        for _ in 0..60 { g.feed("\r\nx") }
+        assert_eq!(g.prompt(), None)
+    }
     #[test] fn sin_colores() { assert_eq!(bare("\x1b[31mho\x1b[0mla\x1b[1Cmundo\x1b]0;x\x07!"), "hola mundo!") }
     /// Explorar Claude Code a mano: `RUSTY_TECLAS="3000|/config\r|2000"`. Cada número espera y enseña lo nuevo.
     #[test] #[ignore] fn explora() {
@@ -118,7 +180,7 @@ mod tests {
         let mut at = 0;
         for k in v("RUSTY_TECLAS").split('|') {
             match k.parse::<u64>() {
-                Ok(ms) => { std::thread::sleep(std::time::Duration::from_millis(ms)); let s = c.out.lock().unwrap().text.clone(); println!("── {} ms, pid {}, vivo {}\n{}", t.elapsed().as_millis(), c.pid(), c.alive(), bare(&s[at.min(s.len())..]).lines().map(|l| l.trim_end()).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")); at = s.len() }
+                Ok(ms) => { std::thread::sleep(std::time::Duration::from_millis(ms)); let s = c.out.lock().unwrap().text.clone(); if std::env::var("RUSTY_CRUDO").is_ok() { println!("── {} ms\n{:?}", t.elapsed().as_millis(), &s[at.min(s.len())..]); at = s.len(); continue } println!("── {} ms, pid {}, vivo {}\n{}", t.elapsed().as_millis(), c.pid(), c.alive(), bare(&s[at.min(s.len())..]).lines().map(|l| l.trim_end()).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")); at = s.len() }
                 Err(_) => { c.key(&k.replace("\\r", "\r").replace("\\e", "\x1b").replace("\\s", " ")); }
             }
         }

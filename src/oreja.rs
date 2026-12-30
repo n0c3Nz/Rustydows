@@ -29,6 +29,8 @@ pub fn ready() -> bool { STATE.load(Relaxed) == 2 }
 /// Ya ha conectado con las funciones de la barra; ha llegado lo que se dijo.
 pub static LISTED: AtomicBool = AtomicBool::new(false);
 pub static HEARD: AtomicBool = AtomicBool::new(false);
+/// Ir contando lo que se dice mientras se dice.
+pub static LIVE: AtomicBool = AtomicBool::new(false);
 
 /// Pruebas: en vez de abrir el micro se teclean estas frases, una cada vez. Una vacía es que no ha oído nada.
 fn fake() -> Option<String> {
@@ -56,7 +58,8 @@ pub fn ask_trust() { if let Some(e) = ia::find() {
 
 #[derive(PartialEq)]
 enum Fase { Quieta, Oye, /** Desde cuándo se espera lo dicho, y si ya se ha pulsado Intro. */ Espera(Instant, bool) }
-struct Oreja { con: Consola, pipe: String, model: String, at: Instant, used: bool, up: Option<Instant>, fase: Fase, mark: usize, mine: bool }
+struct Oreja { con: Consola, pipe: String, model: String, at: Instant, used: bool, up: Option<Instant>, fase: Fase, mark: usize, mine: bool,
+    /** En directo: lo último que se veía escrito, cuándo ha ido llegando cada cosa y, en las pruebas, lo que falta por teclear. */ part: String, seen: Vec<(u128, String)>, typing: Vec<(Instant, String)> }
 impl Drop for Oreja { fn drop(&mut self) { STATE.store(0, Relaxed); let _ = std::fs::OpenOptions::new().read(true).write(true).open(&self.pipe); } }
 impl Oreja {
     fn new(model: &str) -> Result<Oreja, String> {
@@ -74,12 +77,24 @@ impl Oreja {
         LISTED.store(false, Relaxed);
         STATE.store(1, Relaxed);
         let con = Consola::new(&exe, &args, &d, &env).map_err(|e| { STATE.store(0, Relaxed); e.to_string() })?;
-        Ok(Oreja { con, pipe, model: model.into(), at: Instant::now(), used: false, up: None, fase: Fase::Quieta, mark: 0, mine: false })
+        Ok(Oreja { con, pipe, model: model.into(), at: Instant::now(), used: false, up: None, fase: Fase::Quieta, mark: 0, mine: false, part: String::new(), seen: vec![], typing: vec![] })
     }
     fn text(&self) -> String { self.con.out.lock().map(|o| o.text.clone()).unwrap_or_default() }
     /// Lo que ha salido desde que se empezó a grabar.
     fn news(&self) -> String { let t = self.text(); let mut k = self.mark.min(t.len()); while !t.is_char_boundary(k) { k += 1 } bare(&t[k..]) }
     fn clean(&mut self) { self.con.key("\x15"); std::thread::sleep(Duration::from_millis(40)); }
+    /// Cómo ha ido saliendo el texto, para el diagnóstico.
+    fn log(&self) -> String { self.seen.iter().map(|(t, s)| format!("{t:>6} {s}\n")).collect() }
+    /// Lo que se va escribiendo en la casilla, en cuanto cambia.
+    fn live(&mut self) {
+        if !LIVE.load(Relaxed) || self.fase == Fase::Quieta { return }
+        while self.typing.first().is_some_and(|w| w.0 <= Instant::now()) { let w = self.typing.remove(0).1; self.con.key(&w); }
+        let Some(t) = self.con.out.lock().ok().and_then(|o| o.grid.prompt()) else { return };
+        if t == self.part || t.is_empty() { return }
+        self.seen.push((self.at.elapsed().as_millis(), t.clone()));
+        self.part = t.clone();
+        post(Msg::Ia(Ev::Part(t)))
+    }
     /// Avanza lo que esté a medias.
     fn step(&mut self) {
         if STATE.load(Relaxed) == 1 {
@@ -87,8 +102,9 @@ impl Oreja {
             if self.up.is_some_and(|t| t.elapsed().as_millis() > 500) { STATE.store(2, Relaxed); #[cfg(debug_assertions)] eprintln!("oreja lista en {} ms", self.at.elapsed().as_millis()) }
             return
         }
+        self.live();
         let Fase::Espera(t, sent) = self.fase else { return };
-        if HEARD.swap(false, Relaxed) { self.fase = Fase::Quieta; note(&format!("oído en {} ms", t.elapsed().as_millis()), ""); return }
+        if HEARD.swap(false, Relaxed) { self.fase = Fase::Quieta; note(&format!("oído en {} ms", t.elapsed().as_millis()), &self.log()); return }
         let ms = t.elapsed().as_millis();
         let bad = wrong(&self.news());
         if bad.is_some() || ms > 7000 {
@@ -120,7 +136,7 @@ fn run(r: Receiver<Cmd>) {
     let (mut fails, mut last) = (0u32, Instant::now());
     loop {
         let hot = STATE.load(Relaxed) == 1 || me.as_ref().is_some_and(|m| m.fase != Fase::Quieta);
-        let c = match r.recv_timeout(Duration::from_millis(if hot { 50 } else { 3000 })) { Ok(c) => Some(c), Err(RecvTimeoutError::Timeout) => None, Err(_) => return };
+        let c = match r.recv_timeout(Duration::from_millis(if hot && LIVE.load(Relaxed) { 20 } else if hot { 50 } else { 3000 })) { Ok(c) => Some(c), Err(RecvTimeoutError::Timeout) => None, Err(_) => return };
         if me.as_ref().is_some_and(|m| !m.con.alive() || (STATE.load(Relaxed) == 1 && m.at.elapsed().as_secs() > 25)) {
             let m = me.take().unwrap();
             note("se ha cerrado", &bare(&m.text()));
@@ -150,9 +166,16 @@ fn run(r: Receiver<Cmd>) {
                         HEARD.store(false, Relaxed);
                         m.clean();
                         m.mark = m.text().len();
-                        if fake().is_none() { m.con.key(" "); } m.fase = Fase::Oye; m.at = Instant::now(); m.used = true; m.mine = true
+                        m.part.clear(); m.seen.clear(); m.typing.clear();
+                        match fake() {
+                            None => { m.con.key(" "); }
+                            // Como si hablara: una palabra cada 280 ms, y «|» es una pausa
+                            Some(t) if LIVE.load(Relaxed) => { let mut at = Instant::now() + Duration::from_millis(300); for w in t.split(' ') { if w == "|" { at += Duration::from_millis(700); continue } m.typing.push((at, format!("{w} "))); at += Duration::from_millis(280) } }
+                            Some(_) => {}
+                        }
+                        m.fase = Fase::Oye; m.at = Instant::now(); m.used = true; m.mine = true
                     }
-                    Cmd::Sent => if m.fase == Fase::Oye { m.con.key(&fake().unwrap_or(" ".into())); m.fase = Fase::Espera(Instant::now(), false) },
+                    Cmd::Sent => if m.fase == Fase::Oye { let f = fake(); if LIVE.load(Relaxed) && f.is_some() { for w in std::mem::take(&mut m.typing) { m.con.key(&w.1); } } else { m.con.key(&f.unwrap_or(" ".into())); } m.fase = Fase::Espera(Instant::now(), false) },
                     Cmd::Drop => if m.fase != Fase::Quieta { m.con.key("\x1b"); m.fase = Fase::Quieta; m.at = Instant::now() },
                     Cmd::Stop => if m.mine { m.con.key("\x1b"); m.mine = false; m.at = Instant::now() },
                     Cmd::Type(t) => {

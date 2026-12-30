@@ -247,9 +247,11 @@ pub fn open_admin(launch: &str, i: &crate::menu::Info) {
     let w = HSTRING::from(if direct { i.target.as_str() } else { launch });
     crate::bus::com_thread("administrador", true, move || unsafe { ShellExecuteW(None, w!("runas"), &w, None, &dir, SW_SHOWNORMAL); });
 }
-pub fn focus(w: isize) { unsafe { if IsIconic(h(w)).as_bool() { let _ = ShowWindowAsync(h(w), SW_RESTORE); } let _ = SetForegroundWindow(h(w)); } }
+/// Pruebas: abrir y colocar sin quitarle el teclado a quien esté usando el PC.
+pub fn calm() -> bool { cfg!(debug_assertions) && std::env::var("RUSTY_QUIETO").is_ok() }
+pub fn focus(w: isize) { if calm() { return } unsafe { if IsIconic(h(w)).as_bool() { let _ = ShowWindowAsync(h(w), SW_RESTORE); } let _ = SetForegroundWindow(h(w)); } }
 /// La pone delante y espera a que lo esté.
-pub fn front(w: isize) -> bool { unsafe {
+pub fn front(w: isize) -> bool { if calm() { return true } unsafe {
     let nap = |n| std::thread::sleep(std::time::Duration::from_millis(n));
     if IsIconic(h(w)).as_bool() { let _ = ShowWindow(h(w), SW_RESTORE); nap(250) }
     if GetForegroundWindow() != h(w) {
@@ -324,7 +326,7 @@ unsafe fn raise(list: &[(isize, I4)], ok: impl Fn(isize) -> bool) { unsafe {
     }
     // Pruebas: sin quitar el teclado a quien lo tenga
     if cfg!(debug_assertions) && std::env::var("RUSTY_LATERAL").is_ok() { return }
-    if let Some(w) = list.first() { let _ = SetForegroundWindow(h(w.0)); }
+    if let Some(w) = list.first().filter(|_| !calm()) { let _ = SetForegroundWindow(h(w.0)); }
 } }
 /// Algunas apps que se dibujan solas con la gráfica (Discord 2, por ejemplo) pierden el cambio de tamaño si llega justo
 /// tras pasar a una pantalla con otra escala: siguen pintadas al tamaño viejo y el resto queda en blanco. Pedirles que
@@ -504,7 +506,7 @@ pub fn gather(list: Vec<crate::habla::Quien>, how: crate::habla::Como, here: usi
             let is = |w: isize| { let i = window_id(w); matches(&exe, &id, &i) || dir.as_ref().is_some_and(|d| i.exe.to_lowercase().starts_with(d)) };
             let mut w = old.iter().copied().find(|w| !used.contains(w) && is(*w));
             if w.is_none() {
-                unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(&q.launch), None, None, SW_SHOWNORMAL); }
+                unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(&q.launch), None, None, if calm() { SW_SHOWNOACTIVATE } else { SW_SHOWNORMAL }); }
                 let t = Instant::now();
                 while w.is_none() && t.elapsed() < Duration::from_secs(15) {
                     std::thread::sleep(Duration::from_millis(60));

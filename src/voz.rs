@@ -312,6 +312,8 @@ fn solo(r: &Receiver<Cmd>, o: &Oido, from: Instant) -> Ev {
     let data = |v: &Voces, why: &str| { let b = o.lock(); crate::oreja::measure(format!("{why}; {} ms, pico {:.4}, voz {} ms, {}", from.elapsed().as_millis(), b.top, v.spoke * 25, b.name)) };
     loop {
         let (l, over, bad, top) = { let b = o.lock(); (b.level, b.over, b.bad.is_some(), b.top) };
+        // Pruebas: el archivo dura lo que dura, como si se hablara
+        #[cfg(debug_assertions)] let over = over && (std::env::var("RUSTY_DICHO").is_err() || !crate::oreja::LIVE.load(std::sync::atomic::Ordering::Relaxed) || from.elapsed().as_millis() as usize > o.lock().q.len() / 32);
         post(Msg::Voz(Ev::Level(o.shown())));
         if over {
             data(&v, if bad { "el micro no se abre" } else if top < MUTE { "el micro no da sonido" } else { "grabado" });
