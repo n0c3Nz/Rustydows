@@ -129,7 +129,9 @@ fn note(what: &str, text: &str) {
 }
 /// Cómo ha llegado el sonido la última vez: solo números y el nombre del micro, nunca lo dicho.
 static MEASURE: Mutex<String> = Mutex::new(String::new());
-pub fn measure(t: String) { if let Ok(mut m) = MEASURE.lock() { *m = t } note("escuchado por la barra", "") }
+/// La barra ya no oye voz, aunque el dictado aún esté acabando de escribir.
+pub static QUIET: AtomicBool = AtomicBool::new(false);
+pub fn measure(t: String) { QUIET.store(true, Relaxed); if let Ok(mut m) = MEASURE.lock() { *m = t } note("escuchado por la barra", "") }
 fn run(r: Receiver<Cmd>) {
     let mut me: Option<Oreja> = None;
     let mut want: Option<String> = None;

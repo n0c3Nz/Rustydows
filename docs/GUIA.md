@@ -184,7 +184,14 @@ En pruebas y apagado de serie. Se enciende en Aspecto > «Actuar mientras hablas
 - «Abre Spotify y ponlo a la izquierda… no, a la derecha, y baja el volumen al veinte».
 - «Abre Discord… no, mejor Spotify»: cierra lo que acababa de abrir y pone lo otro en su sitio.
 
-Lo claro (abrir, colocar, volumen, modos, plantillas) lo hace la barra sola. Lo demás se le va pasando a Claude: con «Rápido» usa Haiku 5.5 y con «Con tu modelo», el que hayas elegido. Lo que escribe un texto, apaga el PC o cuelga una llamada espera siempre a que termines. Deja otro Claude Code preparado, que ocupa unos 150 MB de memoria.
+Lo claro (abrir, colocar, volumen, modos, plantillas) lo hace la barra sola. Lo demás lo hace Claude, que va por delante: recibe la frase según la dices y la barra retiene lo que pida hasta que haces una pausa. Si dices más, lo descarta y vuelve a pensarlo.
+
+- **Rápido** usa Haiku 5.5 y suele empezar en menos de un segundo. Es también el que más se puede equivocar en lo ambiguo.
+- **Con tu modelo** usa el que hayas elegido. Sonnet 5.6 ronda el segundo; los Opus, dos o más.
+
+Lo que apunta un texto espera a que te calles. Lo que no tiene vuelta atrás (apagar el PC, colgar, escribir en una app) espera a que el dictado cierre la frase.
+
+Cada frase son varias peticiones a Claude, así que gasta más de tu plan. Deja además otro Claude Code preparado, que ocupa unos 150 MB de memoria.
 
 ### Modo turbo
 

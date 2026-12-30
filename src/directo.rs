@@ -35,6 +35,8 @@ pub const PASA: u64 = 450;
 /// Cerrar deja tiempo a un «no».
 const CIERRA: u64 = 700;
 
+/// Lo dicho sin comas ni mayúsculas, para saber si ha cambiado algo de verdad.
+pub fn flat(t: &str) -> String { t.split_whitespace().map(norm).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ") }
 fn same(a: &str, b: &str) -> bool { norm(a) == norm(b) }
 fn norm(a: &str) -> String { plain(a).chars().filter(|c| c.is_alphanumeric() || *c == '%').collect() }
 fn verb(w: &str) -> bool { matches!(w, "abre" | "abreme" | "cierra" | "cierrame" | "pon" | "ponme" | "ponlo" | "ponla" | "ponlos" | "sube" | "baja" | "minimiza" | "maximiza" | "silencia" | "mueve" | "muevelo" | "muevela" | "coloca" | "colocalo" | "colocala" | "pausa" | "quita" | "busca" | "buscame" | "escribe" | "dime" | "apunta" | "recuerdame" | "avisame") }
@@ -67,6 +69,8 @@ impl Vivo {
     /// Ya no queda nada que merezca la pena.
     pub fn empty(&self) -> bool { self.toks[self.used.min(self.toks.len())..].iter().all(|w| fill(&norm(w))) }
     pub fn acted(&self) -> bool { self.last.is_some() }
+    /// Palabras con miga que la barra aún no ha entendido.
+    pub fn loose(&self) -> usize { self.toks[self.used.min(self.toks.len())..].iter().filter(|w| { let w = norm(w); !fill(&w) && !no(&w) }).count() }
     /// Llega el texto entero otra vez, quizá con palabras de antes cambiadas.
     pub fn hear(&mut self, t: &str) {
         self.toks = t.split_whitespace().map(String::from).collect();

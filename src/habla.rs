@@ -12,7 +12,7 @@ pub struct Quien { pub name: String, pub icon: String, pub launch: String, pub e
 pub enum Donde { Todas, Una(usize) }
 /// Cómo se colocan las apps que se abren.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub struct Como { pub tile: bool, pub layout: Option<usize>, pub at: Option<Donde>, pub max: bool }
+pub struct Como { pub tile: bool, pub layout: Option<usize>, pub at: Option<Donde>, pub max: bool, /** En esa parte de la pantalla. */ pub zone: Option<[f32; 4]> }
 
 /// Lo que se puede nombrar: cada cosa con sus formas de decirla.
 #[derive(Default)]
