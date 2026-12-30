@@ -904,7 +904,7 @@ fn look(u: &mut Ui, w: f32, h: f32) {
     u.head("Aspecto");
     let iw = w - 2.0 * PAD;
     let area = r(0.0, 54.0, w, h - 60.0);
-    let content = 1478.0 + 120.0 + 47.0 + 78.0 + 47.0 + 47.0 + 47.0 + 47.0 + 47.0 + 47.0 + 36.0 + 100.0 + 47.0 + if c.edge != 0 { 47.0 } else { 0.0 } + if c.air != 0 { 94.0 } else { 0.0 } + 114.0 + if c.beat != 0 { 94.0 } else { 0.0 } + if c.ia { 47.0 } else { 0.0 };
+    let content = 1478.0 + 120.0 + 47.0 + 78.0 + 47.0 + 47.0 + 47.0 + 47.0 + 47.0 + 47.0 + 36.0 + 100.0 + 47.0 + if c.edge != 0 { 47.0 } else { 0.0 } + if c.air != 0 { 94.0 } else { 0.0 } + 114.0 + if c.beat != 0 { 94.0 } else { 0.0 } + if c.ia { 94.0 + 78.0 } else { 0.0 };
     let dy = u.scroll(P::Look, area, content);
     let mut y = 54.0 - dy;
     // De qué panel se elige
@@ -1071,8 +1071,16 @@ fn look(u: &mut Ui, w: f32, h: f32) {
     seg(u, "Posición", &[("Abajo", A::Top(false), !c.top), ("Arriba", A::Top(true), c.top)], y);
     y += 78.0;
     let mut opts = vec![("Avisos en la barra", c.popups, A::Popups), ("La tecla Windows abre el lanzador", c.win_key, A::WinKey), ("Win + N, A, S, Q, H, B y W abren Rustydows", c.win_panels, A::WinPanels), ("Hablarle con Win + J", c.voice, A::Voice), ("Lo que no entienda, pedírselo a Claude", c.ia, A::Ia), ("Guardar lo que copias en Win + Q", c.clips, A::Clips), ("Una barra en cada pantalla", c.all_monitors, A::Monitors), ("Abrir al iniciar Windows", st.autostart, A::Autostart)];
-    if c.ia { opts.insert(5, ("Modo libre: que Claude maneje el PC por ti", c.ia_libre, A::IaFree)) }
+    if c.ia { opts.insert(5, ("Modo libre: que Claude maneje el PC por ti", c.ia_libre, A::IaFree)); opts.insert(6, ("Modo turbo: que casi no pregunte", c.ia_turbo, A::IaTurbo)) }
     for (s, on, a) in opts {
+        // Con qué modelo, justo debajo de activar a Claude
+        if a == A::IaFree {
+            let m = crate::ia::MODELS.iter().position(|m| m.0 == c.ia_modelo);
+            let t = format!("Modelo de Claude · {}", m.map_or(c.ia_modelo.as_str(), |k| crate::ia::MODELS[k].2));
+            let o: Vec<(&str, A, bool)> = crate::ia::MODELS.iter().enumerate().map(|(k, x)| (x.1, A::IaModel(k as u8), m == Some(k))).collect();
+            seg(u, &t, &o, y);
+            y += 78.0;
+        }
         let q = r(PAD, y, iw, 42.0);
         u.card(q);
         g.text(s, r(q.x + 16.0, q.y, iw - 80.0, 42.0), 13.0, 600, WHITE, 0);

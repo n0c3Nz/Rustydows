@@ -177,13 +177,15 @@ pub fn shots(dir: &str) -> windows::core::Result<()> {
                 ("i_libre_duda", "Compra la camiseta de la tienda", vec![st("o_ojo", "Mirando la ventana", Some(true))], "¿Pulso «Comprar ahora» en Opera?", vec!["Sí", "No"]),
                 ("i_libre_spoti", "Pon mi lista de correr", vec![st("o_nota", "Correr, tu lista", Some(true))], "", vec![]),
                 ("i_libre_si", "Modo libre", vec![], crate::app::LIBRE_AVISO, vec!["Encenderlo", "Ahora no"]),
+                ("i_turbo_si", "Modo turbo", vec![], crate::app::TURBO_AVISO, vec!["Encenderlo", "Ahora no"]),
+                ("i_turbo", "Rellena el formulario con mis datos de siempre y envíalo", vec![st("o_tecla", "Escribir «Ana»", Some(true)), st("o_dedo", "Pulsar «Acepto las normas»", Some(true)), st("o_dedo", "Pulsar «Enviar»", None)], "", vec![]),
             ] {
-                let mut s = state(); s.art_col = base.art_col;
+                let mut s = state(); s.art_col = base.art_col; s.cfg.ia_turbo = n == "i_turbo";
                 let mut c = Charla::new(1, ask); c.pasos = pasos;
                 if !q.is_empty() { c.q = Some(Pregunta { text: q.into(), opts: opts.iter().map(|o| o.to_string()).collect(), tx: std::sync::mpsc::channel().0, at: Instant::now(), then: None }) }
                 s.ia = Some(c); snap(n, &s, None, no, None)?;
             }
-            let mut s = state(); s.cfg.ia = true; s.cfg.ia_libre = true; s.cfg.voice = true; let mut bar = Bar::new(w, h); bar.panel = Some(P::Look);
+            let mut s = state(); s.cfg.ia = true; s.cfg.ia_libre = true; s.cfg.ia_turbo = true; s.cfg.ia_modelo = "claude-sonnet-5-6".into(); s.cfg.voice = true; let mut bar = Bar::new(w, h); bar.panel = Some(P::Look);
             for _ in 0..2 { let _ = g.shot(8, 8, dpi, &format!("{dir}/_.bmp"), || for _ in 0..120 { bar.i.scroll.insert(P::Look, (1960.0, 1960.0, 3000.0)); bar.draw(&g, &s, &a, 0.016); }); }
             g.shot((w * dpi / 96.0) as u32, (h * dpi / 96.0) as u32, dpi, &format!("{dir}/i_libre_ajuste.bmp"), || { wallpaper(&g, w, h); bar.draw(&g, &s, &a, 0.0); })?;
             g.shot(900, 260, dpi, &format!("{dir}/i_dedo.bmp"), || { wallpaper(&g, 600.0, 174.0); for (k, t) in [0.2f32, 0.36, 0.5, 1.2].into_iter().enumerate() { let q = r(30.0 + 145.0 * k as f32, 60.0, 100.0, 34.0); g.rect(q, 6.0, WHITE.a(0.9)); crate::overlay::paint(&g, ACCENTS[0], (q.cx() - 60.0 * (1.0 - (t / 0.34).min(1.0)), q.cy()), q, t, 0.34, 1.0) } })?;

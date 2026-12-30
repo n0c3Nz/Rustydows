@@ -69,6 +69,7 @@ struct Melting { old: Look, t0: Option<Instant>, style: u8, by: Vec<Option<(Melt
 struct Press { b: usize, x: f32, y: f32, hit: Option<(R, A)>, isl: Option<(Isl, f32)>, moved: bool }
 
 /// Lo que se explica antes de encender el modo libre.
+pub const TURBO_AVISO: &str = "Claude irá más deprisa y casi no preguntará: enviará mensajes, aceptará avisos, descargará y cerrará apps sin confirmarlo. Seguirá preguntando antes de pagar, borrar, publicar, instalar, dar permisos, ejecutar programas o apagar el PC. Escape lo para todo. ¿Lo enciendo?";
 pub const LIBRE_AVISO: &str = "Claude podrá ver la ventana que use y manejarla con el ratón y el teclado, con tus sesiones abiertas. Lo que vea va a Anthropic con tu cuenta. Antes de enviar, comprar, borrar o dar permisos te preguntará, y Escape lo para todo. Vigílalo: una página puede intentar engañarle. ¿Lo enciendo?";
 
 const HUSHED: &str = "callado.json";
@@ -120,6 +121,7 @@ impl App {
         hook::PANELS.store(st.cfg.win_panels, Relaxed);
         hook::VOICE.store(st.cfg.voice, Relaxed);
         crate::manos::LIBRE.store(st.cfg.ia && st.cfg.ia_libre, Relaxed);
+        crate::manos::TURBO.store(st.cfg.ia_turbo, Relaxed);
         hook::ALTTAB.store(st.cfg.alt < 3, Relaxed);
         let rx = init(main);
         let (mt, mr) = channel(); com_thread("musica", false, move || media::run(mr));
@@ -1116,7 +1118,17 @@ impl App {
             A::IaFree => if self.st.cfg.ia_libre { self.free(false) } else if self.st.ia.as_ref().is_none_or(|c| c.end.is_some()) {
                 self.close_panel(false);
                 self.ia_open("Modo libre");
-                self.ia_q(LIBRE_AVISO.into(), vec!["Encenderlo".into(), "Ahora no".into()], channel().0, Some(ia::Haz::Libre))
+                self.ia_q(if self.st.cfg.ia_turbo { LIBRE_AVISO.replace("enviar, comprar", "comprar") } else { LIBRE_AVISO.into() }, vec!["Encenderlo".into(), "Ahora no".into()], channel().0, Some(ia::Haz::Libre))
+            }
+            A::IaTurbo => if self.st.cfg.ia_turbo { self.turbo(false) } else if self.st.ia.as_ref().is_none_or(|c| c.end.is_some()) {
+                self.close_panel(false);
+                self.ia_open("Modo turbo");
+                self.ia_q(TURBO_AVISO.into(), vec!["Encenderlo".into(), "Ahora no".into()], channel().0, Some(ia::Haz::Turbo))
+            }
+            A::IaModel(k) => if let Some(m) = ia::MODELS.get(k as usize).filter(|m| m.0 != self.st.cfg.ia_modelo) {
+                if self.st.ia.as_ref().is_some_and(|c| c.end.is_none()) { self.ia_stop() }
+                self.st.cfg.ia_modelo = m.0.into(); cfg(self);
+                ia::send(ia::Cmd::Stop); self.ear_sync()
             }
             A::IaStop => self.ia_stop(),
             A::IaOpt(k) => self.ia_opt(k as usize),
@@ -1622,6 +1634,8 @@ fn verdict(t: Option<Toast>) -> (bool, String) {
     (!bad, if t.body.is_empty() { t.title } else { format!("{}. {}", t.title, t.body) })
 }
 /// Lo que conviene haber oído bien claro.
+/// Cuántas líneas de antes ya no están.
+fn lost(old: &str, new: &str) -> usize { old.lines().map(str::trim).filter(|l| !l.is_empty() && !new.contains(l)).count() }
 fn hard(o: &Orden) -> bool { matches!(o, Orden::Abrir(..) | Orden::Cerrar(_) | Orden::Cuelga | Orden::Apagar(_) | Orden::Reiniciar(_)) }
 fn power(how: &str) { use std::os::windows::process::CommandExt; let _ = std::process::Command::new("shutdown").args([how, "/t", "0"]).creation_flags(0x0800_0000).spawn(); }
 fn recycle(p: &std::path::Path) { unsafe {
@@ -1941,7 +1955,8 @@ impl App {
     fn ready(&mut self, ws: Vec<isize>, how: habla::Como, here: usize, lost: Vec<String>) {
         if !lost.is_empty() { self.toast(ToastKind::Info, "o_open", "Abrir", &format!("No he podido abrir {}", lost.join(", ")), "", 6) }
         if ws.is_empty() { return }
-        if self.ia_tx.is_some() { self.glow(&ws) }
+        // Lo siguiente que escriba Claude va a la que acaba de abrir, aunque no haya podido ponerse delante
+        if self.ia_tx.is_some() { self.glow(&ws); crate::manos::aim(ws[0]) }
         if !(how.tile || how.max || how.layout.is_some() || how.at.is_some()) { for w in ws.iter().rev() { self.raise(*w) } return }
         self.screens();
         let ms = match how.at { None => vec![HMONITOR(here as _)], a => self.whither(a) };
@@ -1996,6 +2011,7 @@ impl App {
         }
         // A una pregunta de «sí» o «no» contesta el reconocedor de Windows; lo demás lo escucha Claude
         self.ear = ia && oreja::ready() && self.st.ia.is_none();
+        if ia { crate::manos::prepare() }
         if self.ear { oreja::send(oreja::Cmd::Rec); voz::send(voz::Cmd::Solo(v.grammar(), Some(v.libre()))) } else { voz::send(voz::Cmd::Go(v.grammar(), ia.then(|| v.libre()))) }
         self.voc = Some(v);
         self.st.voz = Some(voz::Voz::default());
@@ -2064,6 +2080,14 @@ impl App {
     fn free(&mut self, on: bool) {
         self.st.cfg.ia_libre = on; self.dirty_cfg = true;
         crate::manos::LIBRE.store(self.st.cfg.ia && on, Relaxed);
+        self.ia_again()
+    }
+    fn turbo(&mut self, on: bool) {
+        self.st.cfg.ia_turbo = on; self.dirty_cfg = true;
+        crate::manos::TURBO.store(on, Relaxed);
+        self.ia_again()
+    }
+    fn ia_again(&mut self) {
         ia::send(ia::Cmd::Stop);
         if !self.keep || (cfg!(debug_assertions) && std::env::var("RUSTY_CARPETA").is_ok()) { oreja::send(oreja::Cmd::Keep(None)) }
         self.ear_sync();
@@ -2083,7 +2107,7 @@ impl App {
     /// Lo que Claude ha entendido, antes de que se ponga con ello.
     fn ia_said_ear(&mut self, t: String, tx: ia::Reply) {
         // Escrito en el buscador: ya está en pantalla
-        if ia::busy() && self.st.ia.as_ref().is_some_and(|c| c.end.is_none()) { let c = self.ia_ctx(); let _ = tx.send(ia::go_on(&c)); return }
+        if ia::busy() && self.st.ia.as_ref().is_some_and(|c| c.end.is_none()) { let n = self.ia_n; return self.ia_with(&t, n, move |c| { let _ = tx.send(ia::go_on(&c)); }) }
         // Se ha callado mientras tanto
         if !self.ear || self.st.voz.as_ref().is_none_or(|z| z.end.is_some()) { let _ = tx.send(ia::done()); return }
         self.ear = false;
@@ -2092,18 +2116,27 @@ impl App {
         if self.voc.as_ref().is_some_and(|v| v.parse(&t).is_some()) { let _ = tx.send(ia::done()); return self.voz(voz::Ev::Done(t, 1.0)) }
         self.st.voz = None;
         self.hush(false);
-        let c = self.ia_ctx();
         self.ia_open(&t);
         ia::begin(self.ia_n);
-        let _ = tx.send(ia::go_on(&c));
+        let n = self.ia_n;
+        self.ia_with(&t, n, move |c| { let _ = tx.send(ia::go_on(&c)); })
+    }
+    /// Cómo está el PC y, si pide algo sobre lo que tiene delante, también la ventana. Mirarla tarda: no se hace en el hilo de la barra.
+    fn ia_with(&mut self, ask: &str, turn: u32, f: impl FnOnce(String) + Send + 'static) {
+        let c = self.ia_ctx();
+        if crate::manos::on() && crate::manos::about_here(ask) { std::thread::spawn(move || { let v = crate::manos::peek(turn); f(c + &v) }); } else { f(c) }
     }
     /// Le pasa a Claude lo que se ha dicho, con lo que necesita saber de cómo está el PC.
     fn ia_ask(&mut self, show: &str, said: &[String]) {
         if oreja::ready() { self.ia_open(show); ia::begin(self.ia_n); return oreja::send(oreja::Cmd::Type(said.join(" / "))) }
-        let t = self.ia_ctx() + &match said { [a] => format!("\n\n[Petición]\n{a}"), v => format!("\n\n[Petición por voz, oída de dos maneras]\n1: {}\n2: {}", v.first().map_or("", |s| s), v.get(1).map_or("", |s| s)) };
+        let t = match said { [a] => format!("\n\n[Petición]\n{a}"), v => format!("\n\n[Petición por voz, oída de dos maneras]\n1: {}\n2: {}", v.first().map_or("", |s| s), v.get(1).map_or("", |s| s)) };
         self.ia_open(show);
-        #[cfg(debug_assertions)] eprintln!("claude: {t}");
-        ia::send(ia::Cmd::Ask(self.ia_n, self.st.cfg.ia_modelo.clone(), t))
+        let (n, m) = (self.ia_n, self.st.cfg.ia_modelo.clone());
+        self.ia_with(&said.join(" "), n, move |c| {
+            let t = c + &t;
+            #[cfg(debug_assertions)] eprintln!("claude: {t}");
+            ia::send(ia::Cmd::Ask(n, m, t))
+        })
     }
     fn ia_ctx(&mut self) -> String {
         self.screens();
@@ -2148,11 +2181,11 @@ impl App {
                 #[cfg(debug_assertions)] eprintln!("claude pide a los {} ms: {name} {args}", self.st.ia.as_ref().map_or(0, |c| c.since.elapsed().as_millis()));
                 match ia::read(&name, &args, &voc, self.st.cfg.modo.is_some()) {
                     Err(e) => { let _ = tx.send((false, e)); }
-                    Ok(h) => match ia::sure(&h) { Some(q) => self.ia_q(q, vec!["Sí".into(), "No".into()], tx, Some(h)), None => self.ia_do(h, tx) },
+                    Ok(h) => match ia::sure(&h, self.st.cfg.ia_turbo) { Some(q) => self.ia_q(q, vec!["Sí".into(), "No".into()], tx, Some(h)), None => self.ia_do(h, tx) },
                 }
             }
             ia::Ev::Hecho(n, k, ok) if mine(self, n) => if let Some(c) = &mut self.st.ia { c.at = Instant::now(); if let Some(p) = c.pasos.get_mut(k) { p.ok = Some(ok) } },
-            ia::Ev::Paso(n, k, t) if mine(self, n) => if let Some(p) = self.st.ia.as_mut().and_then(|c| c.pasos.get_mut(k)) { p.text = t },
+            ia::Ev::Paso(n, k, t) if mine(self, n) => if let Some(p) = self.st.ia.as_mut().and_then(|c| c.pasos.get_mut(k)) { p.text = ia::line(&t) },
             ia::Ev::Punto(n, q) if mine(self, n) => self.finger(q),
             // Hay que preguntarlo: el paso se apuntará cuando se haga
             ia::Ev::Duda(t, p) if mine(self, p.turn) => { if let Some(c) = &mut self.st.ia { c.pasos.truncate(p.k) } self.ia_q(t, vec!["Sí".into(), "No".into()], p.tx, Some(ia::Haz::Mano(p.op, true))) }
@@ -2186,6 +2219,14 @@ impl App {
             if let Some(c) = &mut self.st.ia { c.say = if k == 0 { "Encendido. Prueba con «busca en YouTube cómo hacer pan y pon el primer vídeo»" } else { "Vale, sigue apagado" }.into(); c.end = Some((true, Instant::now() + Duration::from_secs(if k == 0 { 9 } else { 3 }))) }
             return self.dirty()
         }
+        if q.then == Some(ia::Haz::Turbo) {
+            hook::ESC.store(false, Relaxed);
+            if k == 0 { self.turbo(true) }
+            if let Some(c) = &mut self.st.ia { c.say = if k == 0 { "Encendido. Verás un rayo junto al icono de Claude" } else { "Vale, sigue apagado" }.into(); c.end = Some((true, Instant::now() + Duration::from_secs(if k == 0 { 6 } else { 3 }))) }
+            return self.dirty()
+        }
+        // Lo que venía encadenado detrás contaba con esto
+        if q.then.is_some() && k != 0 { crate::manos::fail() }
         match (q.then, q.opts.get(k)) {
             (Some(h), _) if k == 0 => self.ia_do(h, q.tx),
             (Some(_), _) => { if let Some(c) = &mut self.st.ia { let n = c.step("o_x", &format!("{} No", q.text)); c.pasos[n].ok = Some(false) } let _ = q.tx.send((true, "El usuario ha dicho que no. No lo hagas ni vuelvas a pedirlo".into())); }
@@ -2217,7 +2258,7 @@ impl App {
         let step = |s: &mut Self, icon: &str, text: &str| s.st.ia.as_mut().map_or(0, |c| c.step(icon, text));
         let (k, ok, t) = match h {
             Haz::Preguntar(q, o) => return self.ia_q(q, o, tx, None),
-            Haz::Confiar | Haz::Libre => return,
+            Haz::Confiar | Haz::Libre | Haz::Turbo => return,
             Haz::Mano(op, sure) => {
                 let (icon, text) = op.show();
                 let k = step(self, icon, &text);
@@ -2236,6 +2277,36 @@ impl App {
                 });
                 return self.dirty()
             }
+            Haz::Notas(what, name, text, see, sure) => {
+                let n = crate::frases::plain(&name);
+                let at = |v: &[Note]| if n.is_empty() { (!v.is_empty()).then_some(0) } else { v.iter().position(|x| crate::frases::plain(x.title()) == n).or_else(|| v.iter().position(|x| crate::frases::plain(x.title()).contains(&n))) };
+                let hit = at(&self.st.notes);
+                let list = |v: &[Note]| if v.is_empty() { "No hay ninguna nota".to_string() } else { format!("Notas: {}", v.iter().take(40).map(|x| format!("«{}»", x.title().chars().take(60).collect::<String>())).collect::<Vec<_>>().join(", ")) };
+                if what == ia::Nota::Leer {
+                    let k = step(self, "o_nota2", &if name.is_empty() { "Mirando tus notas".into() } else { format!("Leyendo «{name}»") });
+                    if see { let b = self.cursor_bar(); self.open_panel_on(b, P::Notes); if let Some(i) = hit { self.act(b, A::Note(i), false) } crate::manos::on_bar() }
+                    match hit { Some(i) if !name.is_empty() => (k, true, self.st.notes[i].text.chars().take(12_000).collect()), None if !name.is_empty() => (k, false, format!("No hay ninguna nota «{name}». {}", list(&self.st.notes))), _ => (k, true, list(&self.st.notes)) }
+                } else {
+                    let i = match (what, hit) {
+                        (ia::Nota::Nueva, _) => None, (_, Some(i)) => Some(i),
+                        // Añadir sin que haya ninguna es empezar una
+                        (ia::Nota::Mas, None) if name.is_empty() => None,
+                        _ => { let _ = tx.send((false, format!("No hay ninguna nota «{name}». {}", list(&self.st.notes)))); return }
+                    };
+                    // Si con el cambio se pierde bastante de lo que había, se pregunta
+                    if let (ia::Nota::Cambiar, Some(i), false) = (what, i, sure) { if lost(&self.st.notes[i].text, &text) > 3 { let q = format!("¿Cambio la nota «{}»? Se quita parte de lo que tenía", self.st.notes[i].title().chars().take(50).collect::<String>()); return self.ia_q(q, vec!["Sí".into(), "No".into()], tx, Some(Haz::Notas(what, name, text, see, true))) } }
+                    if self.dirty_note { self.save_note() }
+                    let b = self.cursor_bar();
+                    let i = i.unwrap_or_else(|| { let f = self.st.focus; self.act(b, A::NoteNew, false); if !see { self.st.focus = f } 0 });
+                    let n = &mut self.st.notes[i];
+                    if what == ia::Nota::Mas && !n.text.trim().is_empty() { n.text = format!("{}\n{}", n.text.trim_end(), text.trim_end()) } else { n.text = text.trim_end().into() }
+                    let (t, title, ok) = (n.text.clone(), n.title().chars().take(40).collect::<String>(), std::fs::write(&n.path, &n.text).is_ok());
+                    if i == self.st.note_i { self.st.note_ed.set(&t) }
+                    let k = step(self, "o_nota2", &format!("{} «{title}»", match what { ia::Nota::Mas => "Apuntar en", ia::Nota::Cambiar => "Cambiar", _ => "Nota nueva" }));
+                    if see { self.open_panel_on(b, P::Notes); self.act(b, A::Note(i), false); crate::manos::on_bar() }
+                    (k, ok, if ok { "Guardada".into() } else { "Windows no ha dejado guardarla".into() })
+                }
+            }
             Haz::Ventanas => {
                 let k = step(self, "o_open", "Mirando las ventanas");
                 let v: Vec<String> = self.st.apps.iter().flat_map(|a| a.wins.iter().map(|w| { let m = shell::on_monitor(w.0).0 as isize; let s = self.st.screens.iter().find(|s| s.h == m).map_or("?", |s| &s.n); format!("{} | {} | {} | pantalla {s}{}{}", w.0, a.name, w.1.chars().take(90).collect::<String>(), if unsafe { IsIconic(shell::h(w.0)).as_bool() } { " | minimizada" } else { "" }, if w.0 == self.st.active { " | la que está usando" } else { "" }) })).collect();
@@ -2248,7 +2319,7 @@ impl App {
                 let todo: Vec<&str> = st.cfg.todos.iter().filter(|t| !t.done).take(30).map(|t| t.text.as_str()).collect();
                 (k, true, format!("Calendario:\n{}\nTareas pendientes:\n{}", if v.is_empty() { "nada".into() } else { v.join("\n") }, if todo.is_empty() { "nada".into() } else { todo.join("\n") }))
             }
-            Haz::Web(u, label) => { let k = step(self, "web", &label); crate::manos::aim(-1); shell::open(&u); (k, true, if crate::manos::on() { "Abierto en su navegador. Tarda un momento: «mirar» para verlo" } else { "Abierto en su navegador" }.into()) }
+            Haz::Web(u, label) => { let k = step(self, "web", &label); if u.starts_with("http") { crate::manos::going() } else { crate::manos::aim(-1) } shell::open(&u); (k, true, if crate::manos::on() { "Abierto en su navegador. «mirar» para verlo" } else { "Abierto en su navegador" }.into()) }
             Haz::Archivo(p) => { let n = p.rsplit('\\').next().unwrap_or(&p).to_string(); let k = step(self, "archivo", &format!("Abrir {n}")); if std::path::Path::new(&p).exists() { shell::open(&p); (k, true, "Abierto".into()) } else { (k, false, "Ya no está".into()) } }
             Haz::Archivos(n, c) => {
                 let k = step(self, "archivo", &match (n.is_empty(), c.is_empty()) { (true, _) => format!("Mirando {c}"), (_, true) => format!("Buscando «{n}»"), _ => format!("Buscando «{n}» en {c}") });
@@ -2279,6 +2350,7 @@ impl App {
                 let tiled = match &o { Orden::Mosaico(at) | Orden::Plantilla(_, at) => self.whither(*at), _ => vec![] };
                 // Los avisos de cada orden se los lleva Claude: aquí ya se ve el paso
                 if matches!(o, Orden::Abrir(..)) { crate::manos::aim(-1) }
+                if matches!(o, Orden::Panel(_)) { crate::manos::on_bar() }
                 let was = self.st.toast.take();
                 self.obey(o);
                 self.st.osd.until = None;

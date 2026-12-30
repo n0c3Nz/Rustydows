@@ -54,17 +54,21 @@ pub fn write(w: isize, s: &str) -> bool { unsafe {
     }
     true
 } }
-/// Teclea un texto tal cual en esa ventana. Se para si se cambia de ventana, si la persona toca el teclado o si `go` dice que no.
+/// Lo que lleva tecleado la persona.
+pub fn typed() -> u32 { KEYS.load(Relaxed) }
+/// Teclea un texto tal cual en esa ventana, de letra en letra: hay programas (el Bloc de notas nuevo) que con varias a la vez repiten la última. Se para si se cambia de ventana, si la persona toca el teclado o si `go` dice que no.
 /// Los saltos de línea van con Mayús, que en un chat Intro lo enviaría.
 pub fn type_text(w: isize, s: &str, go: &dyn Fn() -> bool) -> bool {
     let n = KEYS.load(Relaxed);
     for (k, l) in s.replace('\r', "").replace('\t', "    ").split('\n').enumerate() {
         if k > 0 && !keys(w, &[(VK_SHIFT, false), (VK_RETURN, false), (VK_RETURN, true), (VK_SHIFT, true)]) { return false }
-        for c in l.encode_utf16().collect::<Vec<_>>().chunks(20) { unsafe {
+        for c in l.chars() { unsafe {
+            let mut b = [0u16; 2];
+            let c = c.encode_utf16(&mut b);
             if GetForegroundWindow().0 as isize != w || KEYS.load(Relaxed) != n || !go() { return false }
             let v: Vec<INPUT> = c.iter().flat_map(|c| [KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP].map(|f| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wScan: *c, dwFlags: f, dwExtraInfo: MARK, ..Default::default() } } })).collect();
             if SendInput(&v, std::mem::size_of::<INPUT>() as i32) as usize != v.len() { return false }
-            std::thread::sleep(std::time::Duration::from_millis(14));
+            std::thread::sleep(std::time::Duration::from_millis(9));
         } }
     }
     true

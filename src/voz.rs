@@ -323,7 +323,7 @@ fn solo(r: &Receiver<Cmd>, o: &Oido, from: Instant) -> Ev {
         let ms = from.elapsed().as_millis();
         // El golpe de la propia tecla no es voz
         if ms < 250 {} else if v.step(l) { still = None } else { still.get_or_insert_with(Instant::now); }
-        if !end && ((free && ((v.some() && still.is_some_and(|t| t.elapsed().as_millis() > 1500)) || (!v.some() && ms > 8000) || ms > 40_000)) || ms > 90_000) { o.finish(); end = true }
+        if !end && ((free && ((v.some() && still.is_some_and(|t| t.elapsed().as_millis() > 1200)) || (!v.some() && ms > 8000) || ms > 40_000)) || ms > 90_000) { o.finish(); end = true }
         match r.recv_timeout(Duration::from_millis(25)) {
             Ok(Cmd::End) if from.elapsed().as_millis() < 380 => free = true,
             Ok(Cmd::End) if !free && !end => { o.finish(); end = true }

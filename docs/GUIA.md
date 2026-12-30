@@ -135,8 +135,19 @@ La isla enseña lo que ha entendido, cada paso y la respuesta, y se enciende un 
 
 - **Pararlo:** `Esc`, la X de la isla u otra vez `Win + J`. Lo que ya estaba hecho se queda.
 - **Pregunta antes de** apagar, reiniciar o suspender el PC, colgar, cerrar varias apps de golpe o ejecutar un programa que haya encontrado entre tus archivos. Se contesta con el botón o de viva voz («sí», «no»). Sin respuesta en 45 segundos, no lo hace.
-- **Solo puede** usar lo que ya hace la barra, abrir páginas y buscar archivos por su nombre. No usa el ratón ni el teclado, no lee páginas ni archivos, no envía mensajes, no compra y no ejecuta comandos. Para que maneje otras apps está el modo libre.
-- **Gasta de tu plan** de Claude o de tu clave, igual que usar Claude Code. El modelo se cambia en `ajustes.json`, en `ia_modelo` (de serie, `claude-opus-4-8`).
+- **Solo puede** usar lo que ya hace la barra, abrir páginas y buscar archivos por su nombre. No usa el ratón ni el teclado, no lee páginas ni archivos (salvo tus notas de la barra, si se lo pides), no envía mensajes, no compra y no ejecuta comandos. Para que maneje otras apps está el modo libre.
+- **Gasta de tu plan** de Claude o de tu clave, igual que usar Claude Code. El modelo se elige en Aspecto, debajo de ese mismo ajuste:
+
+| Modelo | Cómo es |
+|---|---|
+| Haiku 5.5 | El más rápido. Para cosas sencillas |
+| Sonnet 5.6 | Rápido y listo: un buen término medio |
+| Opus 5.6 | El más listo |
+| Opus 4.8 | El que viene de serie. Listo, pero va más despacio |
+
+  Tu cuenta tiene que poder usarlo. Para poner otro, escribe su nombre en `ajustes.json`, en `ia_modelo`.
+
+- **Lleva tus notas:** «apunta cinco cosas para la compra en las notas», «añade pan a la nota de la compra», «léeme la nota del viaje». Son las de la barra; el Bloc de notas de Windows es una app aparte y necesita el modo libre. Si al cambiar una se pierde bastante de lo que tenía, pregunta. Solo se manda a Anthropic la nota que haga falta leer.
 - **Se acuerda de lo anterior** durante cinco minutos: «y ahora ponlo a la derecha».
 
 ### Modo libre
@@ -147,9 +158,26 @@ Una flecha de color va a cada sitio que toca y lo enmarca, y la isla apunta cada
 
 - **Pregunta antes de** pulsar botones como comprar, enviar, publicar, borrar, aceptar, permitir, instalar o descargar, de enviar un texto con Intro si no es una búsqueda, y de tocar terminales, editores de código o el Registro.
 - **No toca nunca** contraseñas, gestores de contraseñas, los permisos de administrador ni la Seguridad de Windows.
-- **Lo que ve sale de tu PC:** el texto o una foto de la ventana que está usando va a Anthropic con tu cuenta, igual que lo que le pides. No mira las demás ventanas.
+- **Lo que ve sale de tu PC:** el texto o una foto de la ventana que está usando va a Anthropic con tu cuenta, igual que lo que le pides. No mira las demás ventanas. Si lo que pides es sobre lo que tienes delante («pulsa», «escribe», «resume», «esta página», «aquí»…), esa ventana se manda ya con la petición, para ir más rápido.
 - **Vigílalo.** Reconoce los botones delicados por su nombre, así que uno con un nombre raro se le puede pasar. Y una página puede llevar texto pensado para engañarle. Úsalo delante del PC y no con el banco.
-- **Tarda** unos segundos por paso y gasta más de tu plan que una orden normal.
+- **Escribe solo donde toca:** en una ventana que haya abierto o mirado para esa petición. Los textos los pega de una vez y deja el portapapeles como estaba.
+- **Encadena los pasos** y los va haciendo mientras piensa los siguientes. Si uno falla o le dices que no, cancela los que iban detrás y vuelve a mirar.
+- **Gasta más de tu plan** que una orden normal.
+
+### Modo turbo
+
+Para que vaya más rápido y casi no pregunte. Viene apagado; se enciende en Aspecto > «Modo turbo: que casi no pregunte», y sale un rayo junto al icono de Claude mientras trabaja. Vale con y sin el modo libre.
+
+| Lo hace sin preguntar | Lo sigue preguntando |
+|---|---|
+| Enviar mensajes y formularios | Comprar, pagar, reservar o suscribirse |
+| Aceptar y confirmar, si no hay dinero ni nada que se pierda a la vista | Borrar, vaciar o restablecer |
+| Descargar | Instalar, desinstalar y ejecutar programas |
+| Cerrar varias apps, colgar o suspender el PC | Publicar y dar permisos |
+| Programar el apagado para dentro de un minuto o más | Apagar o reiniciar ahora mismo |
+| | Escribir en terminales, editores de código o el Registro |
+
+Lo que nunca toca, como las contraseñas, sigue sin tocarlo. Piensa que un mensaje enviado no se puede recoger: si no quieres que salga nada sin verlo, déjalo apagado.
 
 ### Llamadas de Discord
 

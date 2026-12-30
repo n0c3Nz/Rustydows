@@ -90,6 +90,10 @@ pub fn copy(s: &str, secret: bool) { unsafe {
     if secret { set(format(w!("ExcludeClipboardContentFromMonitorProcessing")), &[1, 0, 0, 0]); set(format(w!("CanIncludeInClipboardHistory")), &[0; 4]) }
 } }
 
+/// Si se podría dejar como estaba después de usarlo: los archivos que otro programa entrega sobre la marcha, no.
+pub fn spare() -> bool { unsafe { IsClipboardFormatAvailable(format(w!("FileGroupDescriptorW"))).is_err() } }
+pub fn stamp() -> u32 { unsafe { GetClipboardSequenceNumber() } }
+pub fn empty() -> bool { unsafe { CountClipboardFormats() == 0 } }
 /// Todo lo que hay copiado, tal cual, para poder dejarlo como estaba. Los formatos que no son memoria corriente los rehace Windows a partir de los demás.
 pub fn keep() -> Vec<(u32, Vec<u8>)> { unsafe {
     let Some(_o) = Open::new() else { return vec![] };

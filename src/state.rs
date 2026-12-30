@@ -181,6 +181,8 @@ pub struct Cfg {
     pub ia: bool, pub ia_modelo: String,
     /// Modo libre: Claude puede ver y manejar las demás ventanas.
     pub ia_libre: bool,
+    /// Modo turbo: Claude solo pregunta antes de lo que no tiene arreglo.
+    pub ia_turbo: bool,
     /// Puesto de la isla de la llamada, que no va en `order`: una versión anterior no sabría leerla.
     pub call_pos: usize,
     pub layouts: Vec<Layout>, pub zone_of: HashMap<String, usize>, pub zone_gap: u8, pub zones_always: bool,
@@ -209,7 +211,7 @@ pub struct Cfg {
 }
 impl Default for Cfg {
     fn default() -> Self {
-        Cfg { accent: 0, opacity: 0.985, anim: 0, top: false, design: 0, looks: HashMap::new(), alt: 0, order: vec![Isl::Apps, Isl::Hub, Isl::Timer, Isl::Status, Isl::Clock], all_monitors: true, popups: true, win_key: true, win_panels: true, timer_min: 25, voice: true, ia: false, ia_libre: false, ia_modelo: crate::ia::MODEL.into(), call_pos: 2, layouts: crate::zones::defaults(), zone_of: HashMap::new(), zone_gap: 8, zones_always: false, zone_all: false, only_ours: true, tone: 0, hue: 0.62, glass: false, edge: 0, fx: [0; 4], melt: 1, frame: Ink::default(), fxink: Ink::default(), air: 0, air_amt: 0.5, airink: Ink::default(), wall: Wall::default(), pins: None, todos: vec![], events: vec![], spaces: vec![], modos: crate::modos::defaults(), modo: None, modo_last: 0, updates: true, upd_at: 0, ver: String::new(), modo_put: Default::default(), modo_before: Default::default(), clips: true, beat: 0, beat_amt: 0.5, beat_art: true }
+        Cfg { accent: 0, opacity: 0.985, anim: 0, top: false, design: 0, looks: HashMap::new(), alt: 0, order: vec![Isl::Apps, Isl::Hub, Isl::Timer, Isl::Status, Isl::Clock], all_monitors: true, popups: true, win_key: true, win_panels: true, timer_min: 25, voice: true, ia: false, ia_libre: false, ia_turbo: false, ia_modelo: crate::ia::MODEL.into(), call_pos: 2, layouts: crate::zones::defaults(), zone_of: HashMap::new(), zone_gap: 8, zones_always: false, zone_all: false, only_ours: true, tone: 0, hue: 0.62, glass: false, edge: 0, fx: [0; 4], melt: 1, frame: Ink::default(), fxink: Ink::default(), air: 0, air_amt: 0.5, airink: Ink::default(), wall: Wall::default(), pins: None, todos: vec![], events: vec![], spaces: vec![], modos: crate::modos::defaults(), modo: None, modo_last: 0, updates: true, upd_at: 0, ver: String::new(), modo_put: Default::default(), modo_before: Default::default(), clips: true, beat: 0, beat_amt: 0.5, beat_art: true }
     }
 }
 

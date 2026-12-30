@@ -35,7 +35,7 @@ Rustydows ocupa el sitio de la barra de Windows mientras está abierta. Cada isl
 - **Modos**: un clic abre tus apps en su sitio, con sus páginas, su plantilla y su fondo.
 - **Háblale**: mantén `Win + J` y di `abre Discord y Spotify en mosaico en la pantalla dos`. Sin internet.
 - **Pídeselo a Claude**, si quieres: con tu propio [Claude Code](https://code.claude.com/docs) entiende frases libres, como `prepárame la pantalla pequeña para estudiar`, y ves cada paso en la barra. Viene apagado.
-- **Modo libre**, si también lo enciendes: Claude maneja el navegador y tus apps a la vista, y pregunta antes de enviar, comprar o borrar.
+- **Modo libre**, si también lo enciendes: Claude maneja el navegador y tus apps a la vista, y pregunta antes de enviar, comprar o borrar. Con el **modo turbo** solo pregunta lo importante, y puedes elegir el modelo.
 - **Spotify por su nombre**: `pon mi lista de correr`, `pon algo de Estopa`. Sin conectar nada.
 - **Llamadas de Discord** en su isla: silenciarte, volumen y, si la conectas, quién habla, los canales de voz del servidor, el chat de la llamada y colgar.
 - **Calendario** que entiende frases: `en dos semanas canto en el karaoke a las 2`.

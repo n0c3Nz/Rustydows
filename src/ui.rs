@@ -127,7 +127,7 @@ pub enum A {
     /// Llamada: micro, oír, ir a Discord, colgar, volumen de todo y de cada persona, y conectar con Discord.
     CallMic, CallDeaf, CallSee, CallHang, CallAll, CallVol(u8), CallHush(u8), CallLink, CallUnlink, CallSite, /** Entrar en un canal, pedir permiso para el chat y enviar lo escrito. */ CallGo(u8), CallChat, CallSay, Voice,
     /// Claude: activarlo, pararlo (o quitar lo que ha contestado) y contestar a su pregunta.
-    Ia, IaFree, IaStop, IaOpt(u8),
+    Ia, IaFree, IaTurbo, IaModel(u8), IaStop, IaOpt(u8),
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -221,7 +221,7 @@ impl<'a> Ui<'a> {
     pub fn app_icon(&self, key: &str, cx: f32, cy: f32, size: f32) {
         let q = r(cx - size / 2.0, cy - size / 2.0, size, size);
         let own: Option<(&'static [&'static str], Col)> = match key { "calc" => Some((ic::CALCULATOR, WHITE)), "web" => Some((ic::GLOBE, WHITE)), "ajustes" => Some((ic::SETTINGS, WHITE)), "reloj" => Some((ic::TIMER, ORANGE)), "campana" => Some((ic::BELL, self.acc)), "archivo" => Some((ic::FILE_TEXT, WHITE)), "" => Some((ic::APP_WINDOW, DIM)),
-            "o_power" => Some((ic::POWER, RED)), "o_again" => Some((ic::REFRESH_CW, ORANGE)), "o_x" => Some((ic::X, WHITE)), "o_grid" => Some((ic::LAYOUT_PANEL_TOP, WHITE)), "o_open" => Some((ic::APP_WINDOW, WHITE)), "o_mic" => Some((ic::MIC, WHITE)), "o_ia" => Some((ic::SPARKLES, self.acc)), "o_ojo" => Some((ic::EYE, WHITE)), "o_dedo" => Some((ic::POINTER, WHITE)), "o_tecla" => Some((ic::TECLADO, WHITE)), "o_nota" => Some((ic::NOTA, GREEN)), "o_call" => Some((ic::PHONE, GREEN)), "o_down" => Some((ic::ARROW_DOWN, GREEN)), "o_moon" => Some((ic::MOON, WHITE)), "o_lock" => Some((ic::LOCK, WHITE)), "o_leaf" => Some((ic::LEAF, GREEN)), "o_vol" => Some((ic::VOLUME_2, WHITE)), "o_mute" => Some((ic::VOLUME_X, WHITE)), "o_todo" => Some((ic::LIST_CHECKS, GREEN)), "c_text" => Some((ic::FILE_TEXT, WHITE)), "c_link" => Some((ic::LINK, self.acc)), "c_image" => Some((ic::IMAGE, WHITE)), _ => None };
+            "o_power" => Some((ic::POWER, RED)), "o_again" => Some((ic::REFRESH_CW, ORANGE)), "o_x" => Some((ic::X, WHITE)), "o_grid" => Some((ic::LAYOUT_PANEL_TOP, WHITE)), "o_open" => Some((ic::APP_WINDOW, WHITE)), "o_mic" => Some((ic::MIC, WHITE)), "o_ia" => Some((ic::SPARKLES, self.acc)), "o_ojo" => Some((ic::EYE, WHITE)), "o_dedo" => Some((ic::POINTER, WHITE)), "o_tecla" => Some((ic::TECLADO, WHITE)), "o_nota" => Some((ic::NOTA, GREEN)), "o_call" => Some((ic::PHONE, GREEN)), "o_down" => Some((ic::ARROW_DOWN, GREEN)), "o_moon" => Some((ic::MOON, WHITE)), "o_lock" => Some((ic::LOCK, WHITE)), "o_leaf" => Some((ic::LEAF, GREEN)), "o_vol" => Some((ic::VOLUME_2, WHITE)), "o_mute" => Some((ic::VOLUME_X, WHITE)), "o_todo" => Some((ic::LIST_CHECKS, GREEN)), "o_nota2" => Some((ic::STICKY_NOTE, ORANGE)), "c_text" => Some((ic::FILE_TEXT, WHITE)), "c_link" => Some((ic::LINK, self.acc)), "c_image" => Some((ic::IMAGE, WHITE)), _ => None };
         let own = own.or_else(|| Some((crate::modos::ICONS[key.strip_prefix("modo")?.parse::<usize>().ok()? % 8], WHITE)));
         if let Some((i, c)) = own { self.g.rect(q, size * 0.28, wa(0.10)); return self.g.icon(i, cx, cy, size * 0.55, c) }
         match self.a.icons.get(key) {

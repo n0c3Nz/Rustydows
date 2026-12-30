@@ -95,7 +95,7 @@ impl Drop for Halo { fn drop(&mut self) { unsafe { let _ = DestroyWindow(self.hw
 /// Puntero de mentira del modo libre: va hasta lo que Claude va a tocar y lo enmarca. El ratón de verdad no se mueve.
 pub struct Dedo { hwnd: HWND, surf: Surface, k: f32, org: (i32, i32), pub mon: isize, from: (f32, f32), to: R, t0: Instant, bye: Option<Instant> }
 impl Dedo {
-    const TRIP: f32 = 0.34;
+    const TRIP: f32 = 0.2;
     pub fn new(g: &Gfx, inst: HINSTANCE, bar: HWND, mon: isize, full: I4, k: f32) -> Result<Dedo> { unsafe {
         let (w, h) = (full[2] - full[0], full[3] - full[1]);
         let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOPMOST, w!("RustydowsZonas"), w!("Rustydows"), WS_POPUP, full[0], full[1], w, h, None, None, Some(inst), None)?;

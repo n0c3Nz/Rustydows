@@ -469,7 +469,7 @@ pub fn gather(list: Vec<crate::habla::Quien>, how: crate::habla::Como, here: usi
                 unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(&q.launch), None, None, SW_SHOWNORMAL); }
                 let t = Instant::now();
                 while w.is_none() && t.elapsed() < Duration::from_secs(15) {
-                    std::thread::sleep(Duration::from_millis(120));
+                    std::thread::sleep(Duration::from_millis(60));
                     let new: Vec<isize> = windows().into_iter().filter(|w| !old.contains(w) && !used.contains(w)).collect();
                     // Las que ponen otra ventana de arranque primero (Discord, juegos) acaban en una que se puede cambiar de tamaño
                     w = new.iter().copied().find(|w| is(*w) && resizable(*w)).or_else(|| (t.elapsed().as_secs() > 4).then(|| new.first().copied()).flatten());
