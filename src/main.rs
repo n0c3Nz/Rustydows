@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![allow(dead_code)]
 #[cfg(debug_assertions)] mod pila;
-mod actualiza; mod alterna; mod app; mod audio; mod bus; mod busca; mod latido; mod centro; mod goxlr; mod habla; mod consola; mod ia; mod oreja; mod discord; mod llamada; mod manos; mod spoti; mod voz; mod instala; mod menu; mod modos; mod ordenes; mod uso; mod porta; mod musica; mod prof; mod demo; mod fx; mod gfx; mod glass; mod hook; mod icons; mod media; mod melt; mod ambient; mod frases; mod walls; mod notif; mod overlay; mod panels; mod shell; mod state; mod sysinfo; mod taskbar; mod tray; mod ui; mod zones;
+mod actualiza; mod burbuja; mod rutinas; mod navega; mod encargos; mod alterna; mod app; mod audio; mod bus; mod busca; mod latido; mod centro; mod goxlr; mod habla; mod consola; mod ia; mod oreja; mod discord; mod llamada; mod manos; mod spoti; mod voz; mod instala; mod menu; mod modos; mod ordenes; mod uso; mod porta; mod musica; mod prof; mod demo; mod fx; mod gfx; mod glass; mod hook; mod icons; mod media; mod melt; mod ambient; mod frases; mod walls; mod notif; mod overlay; mod panels; mod shell; mod state; mod sysinfo; mod taskbar; mod tray; mod ui; mod zones;
 
 use app::App;
 use std::cell::RefCell;
@@ -88,6 +88,16 @@ unsafe extern "system" fn mid_proc(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
     }
 } }
 
+/// Burbuja de avisos: ni toma el teclado ni saca al juego de delante.
+unsafe extern "system" fn bub_proc(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT { unsafe {
+    match m {
+        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        WM_LBUTTONUP | WM_RBUTTONUP => { with(|a| a.bub_click(m == WM_RBUTTONUP)); LRESULT(0) }
+        WM_CLOSE => LRESULT(0),
+        _ => DefWindowProcW(w, m, wp, lp),
+    }
+} }
+
 unsafe extern "system" fn main_proc(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT { unsafe {
     match m {
         bus::WM_BUS => { with(|a| a.drain()); LRESULT(0) }
@@ -117,6 +127,7 @@ unsafe extern "system" fn on_event(_: HWINEVENTHOOK, e: u32, w: HWND, obj: i32, 
     if e == EVENT_SYSTEM_MINIMIZESTART || e == EVENT_SYSTEM_MINIMIZEEND { return bus::post(bus::Msg::Iconic(w.0 as isize, e == EVENT_SYSTEM_MINIMIZESTART)) }
     // Solo interesan las ventanas de primer nivel
     if e != EVENT_OBJECT_DESTROY && unsafe { GetAncestor(w, GA_ROOT) } != w { return }
+    if (e == EVENT_OBJECT_SHOW || e == EVENT_OBJECT_UNCLOAKED) && taskbar::is_banner(w) { return bus::post(bus::Msg::Banner) }
     if e == EVENT_OBJECT_SHOW && shell::is_task(w) { bus::post(bus::Msg::Shown(w.0 as isize)) }
     if e == EVENT_OBJECT_DESTROY || shell::is_task(w) || e == EVENT_OBJECT_HIDE || e == EVENT_OBJECT_CLOAKED || e == EVENT_SYSTEM_FOREGROUND {
         thread_local!(static LAST: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) });
@@ -125,7 +136,7 @@ unsafe extern "system" fn on_event(_: HWINEVENTHOOK, e: u32, w: HWND, obj: i32, 
     }
 }
 
-pub fn log(s: &str) { if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(state::dir().join("errores.txt")) { let _ = writeln!(f, "{s}"); } }
+pub fn log(s: &str) { if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(state::dir().join("errores.txt")) { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; let _ = writeln!(f, "{}-{:02}-{:02} {:02}:{:02}:{:02} {s}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond); } }
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -164,6 +175,7 @@ unsafe fn run(keep: bool, secs: Option<u32>, panel: Option<String>) -> Result<()
     RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(alt_proc), hInstance: inst, lpszClassName: w!("RustydowsAlterna"), hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default() });
     unsafe extern "system" fn plain(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT { unsafe { DefWindowProcW(w, m, wp, lp) } }
     RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(plain), hInstance: inst, lpszClassName: w!("RustydowsZonas"), ..Default::default() });
+    RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(bub_proc), hInstance: inst, lpszClassName: w!("RustydowsBurbuja"), hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default() });
     let main = CreateWindowExW(WS_EX_TOOLWINDOW, w!("RustydowsMain"), w!("Rustydows"), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst), None)?;
     let old = taskbar::state();
     if !keep || (cfg!(debug_assertions) && std::env::var("RUSTY_VUELTA").is_ok()) {

@@ -164,15 +164,15 @@ pub struct Placed { pub name: String, pub launch: String, pub exe: String, pub a
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Space { pub name: String, pub apps: Vec<Placed> }
 
-fn no_call<S: serde::Serializer>(v: &[Isl], s: S) -> Result<S::Ok, S::Error> { s.collect_seq(v.iter().filter(|i| **i != Isl::Call)) }
+fn no_call<S: serde::Serializer>(v: &[Isl], s: S) -> Result<S::Ok, S::Error> { s.collect_seq(v.iter().filter(|i| !matches!(i, Isl::Call | Isl::Enc))) }
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Debug, Hash)]
-pub enum Isl { Apps, Hub, Timer, Status, Clock, #[serde(skip)] Call }
+pub enum Isl { Apps, Hub, Timer, Status, Clock, #[serde(skip)] Call, /** Encargos en segundo plano. */ #[serde(skip)] Enc }
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Cfg {
     pub accent: u8, pub opacity: f32, pub anim: u8, pub top: bool, pub design: u8, /** Diseño de cada panel que no sea el Centro de control, por su nombre. */ pub looks: HashMap<String, u8>, /** Alt + Tab: carrusel, cinta, lista o el de Windows. */ pub alt: u8, #[serde(serialize_with = "no_call")] pub order: Vec<Isl>,
-    pub all_monitors: bool, pub popups: bool, pub win_key: bool,
+    pub all_monitors: bool, pub popups: bool, pub win_key: bool, /** Esquina de la burbuja de avisos con un juego delante. */ pub bub: u8,
     /// Win + N, A, S… abren los paneles de Rustydows en vez de los de Windows.
     pub win_panels: bool, pub timer_min: u32,
     /// Hablarle a la barra con Win + J.
@@ -211,7 +211,7 @@ pub struct Cfg {
 }
 impl Default for Cfg {
     fn default() -> Self {
-        Cfg { accent: 0, opacity: 0.985, anim: 0, top: false, design: 0, looks: HashMap::new(), alt: 0, order: vec![Isl::Apps, Isl::Hub, Isl::Timer, Isl::Status, Isl::Clock], all_monitors: true, popups: true, win_key: true, win_panels: true, timer_min: 25, voice: true, ia: false, ia_libre: false, ia_turbo: false, ia_modelo: crate::ia::MODEL.into(), call_pos: 2, layouts: crate::zones::defaults(), zone_of: HashMap::new(), zone_gap: 8, zones_always: false, zone_all: false, only_ours: true, tone: 0, hue: 0.62, glass: false, edge: 0, fx: [0; 4], melt: 1, frame: Ink::default(), fxink: Ink::default(), air: 0, air_amt: 0.5, airink: Ink::default(), wall: Wall::default(), pins: None, todos: vec![], events: vec![], spaces: vec![], modos: crate::modos::defaults(), modo: None, modo_last: 0, updates: true, upd_at: 0, ver: String::new(), modo_put: Default::default(), modo_before: Default::default(), clips: true, beat: 0, beat_amt: 0.5, beat_art: true }
+        Cfg { accent: 0, opacity: 0.985, anim: 0, top: false, design: 0, looks: HashMap::new(), alt: 0, order: vec![Isl::Apps, Isl::Hub, Isl::Timer, Isl::Status, Isl::Clock], all_monitors: true, popups: true, bub: 0, win_key: true, win_panels: true, timer_min: 25, voice: true, ia: false, ia_libre: false, ia_turbo: false, ia_modelo: crate::ia::MODEL.into(), call_pos: 2, layouts: crate::zones::defaults(), zone_of: HashMap::new(), zone_gap: 8, zones_always: false, zone_all: false, only_ours: true, tone: 0, hue: 0.62, glass: false, edge: 0, fx: [0; 4], melt: 1, frame: Ink::default(), fxink: Ink::default(), air: 0, air_amt: 0.5, airink: Ink::default(), wall: Wall::default(), pins: None, todos: vec![], events: vec![], spaces: vec![], modos: crate::modos::defaults(), modo: None, modo_last: 0, updates: true, upd_at: 0, ver: String::new(), modo_put: Default::default(), modo_before: Default::default(), clips: true, beat: 0, beat_amt: 0.5, beat_art: true }
     }
 }
 
@@ -306,16 +306,39 @@ pub enum Field { Search, Todo, Cal, Note, Zone, Modo, Web, Cid, Sec, /** Mensaje
 
 /// Campo de texto editable. `caret` y `anchor` son índices de byte.
 #[derive(Clone, Default, Debug)]
-pub struct Edit { pub text: String, pub caret: usize, pub anchor: usize }
+pub struct Edit { pub text: String, pub caret: usize, pub anchor: usize, /** Deshacer y rehacer: texto y cursor. */ past: Vec<(String, usize)>, next: Vec<(String, usize)>, run: Run, /** Columna que se intenta mantener al subir y bajar. */ pub goal: Option<f32> }
+/// Lo que se estaba haciendo: una palabra seguida o un borrado seguido se deshacen de una vez.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+enum Run { #[default] None, Type, Cut }
 impl Edit {
-    pub fn set(&mut self, s: &str) { self.text = s.into(); self.caret = s.len(); self.anchor = s.len() }
+    pub fn set(&mut self, s: &str) { self.text = s.into(); self.caret = s.len(); self.anchor = s.len(); self.past.clear(); self.next.clear(); self.run = Run::None; self.goal = None }
+    pub fn plain(text: String, caret: usize, anchor: usize) -> Edit { Edit { text, caret, anchor, ..Default::default() } }
     pub fn sel(&self) -> std::ops::Range<usize> { self.caret.min(self.anchor)..self.caret.max(self.anchor) }
-    pub fn insert(&mut self, s: &str) { let r = self.sel(); self.text.replace_range(r.clone(), s); self.caret = r.start + s.len(); self.anchor = self.caret }
+    pub fn insert(&mut self, s: &str) { let r = self.sel(); if r.is_empty() && s.is_empty() { return } self.mark(s, r.len()); self.text.replace_range(r.clone(), s); self.caret = r.start + s.len(); self.anchor = self.caret }
+    fn mark(&mut self, s: &str, cut: usize) {
+        let one = s.chars().count() == 1 && cut == 0;
+        let run = if one { Run::Type } else if s.is_empty() { Run::Cut } else { Run::None };
+        // Cada palabra empieza un tramo nuevo
+        let word = one && !s.starts_with(char::is_whitespace) && self.text[..self.caret].ends_with(char::is_whitespace);
+        if run == Run::None || run != self.run || word { self.past.push((self.text.clone(), self.sel().end)); if self.past.len() > 200 { self.past.remove(0); } }
+        self.run = run; self.next.clear(); self.goal = None;
+    }
+    /// Deshace, o rehace con `again`.
+    pub fn undo(&mut self, again: bool) -> bool {
+        let Some((t, c)) = (if again { self.next.pop() } else { self.past.pop() }) else { return false };
+        let was = (std::mem::replace(&mut self.text, t), self.caret);
+        if again { self.past.push(was) } else { self.next.push(was) }
+        self.caret = c.min(self.text.len()); self.anchor = self.caret; self.run = Run::None; self.goal = None;
+        true
+    }
+    /// Principio del párrafo (o del anterior si ya está ahí) y del siguiente.
+    pub fn par_up(&mut self, shift: bool) { let s = self.line_start(); let t = if self.caret > s || s == 0 { s } else { self.text[..s - 1].rfind('\n').map_or(0, |k| k + 1) }; self.mv(t, shift) }
+    pub fn par_down(&mut self, shift: bool) { let e = self.line_end(); let t = (e + 1).min(self.text.len()); self.mv(t, shift) }
     fn prev(&self, i: usize) -> usize { self.text[..i].char_indices().next_back().map_or(0, |c| c.0) }
     fn next(&self, i: usize) -> usize { self.text[i..].chars().next().map_or(i, |c| i + c.len_utf8()) }
     fn word_l(&self, i: usize) -> usize { let t = self.text[..i].trim_end(); t.rfind(char::is_whitespace).map_or(0, |k| k + t[k..].chars().next().unwrap().len_utf8()) }
     fn word_r(&self, i: usize) -> usize { let t = &self.text[i..]; let s = t.len() - t.trim_start().len(); t[s..].find(char::is_whitespace).map_or(self.text.len(), |k| i + s + k) }
-    pub fn mv(&mut self, to: usize, shift: bool) { self.caret = to; if !shift { self.anchor = to } }
+    pub fn mv(&mut self, to: usize, shift: bool) { self.run = Run::None; self.goal = None; self.caret = to; if !shift { self.anchor = to } }
     pub fn left(&mut self, shift: bool, ctrl: bool) { let r = self.sel(); let t = if !shift && !r.is_empty() { r.start } else if ctrl { self.word_l(self.caret) } else { self.prev(self.caret) }; self.mv(t, shift) }
     pub fn right(&mut self, shift: bool, ctrl: bool) { let r = self.sel(); let t = if !shift && !r.is_empty() { r.end } else if ctrl { self.word_r(self.caret) } else { self.next(self.caret) }; self.mv(t, shift) }
     pub fn back(&mut self, ctrl: bool) { if self.sel().is_empty() { self.anchor = if ctrl { self.word_l(self.caret) } else { self.prev(self.caret) } } self.insert("") }
@@ -333,7 +356,7 @@ pub struct Osd { pub icon: Option<String>, pub value: f32, pub muted: bool, pub 
 
 pub struct State {
     pub cfg: Cfg, pub now: Now, pub apps: Vec<AppItem>, pub active: isize, pub media: Option<Media>, pub art_col: [f32; 3], pub levels: [f32; 4],
-    pub vol: f32, pub mute: bool, pub out_name: String, pub sys: Sys, pub timer: Timer, pub notifs: Vec<Notif>, pub toast: Option<Toast>, pub osd: Osd,
+    pub vol: f32, /** El de quien pone la música. */ pub mus_vol: Option<f32>, pub encargos: Vec<crate::encargos::Encargo>, /** Sus listas de Spotify, para elegirlas en un modo. */ pub listas: Vec<(String, String)>, pub mute: bool, pub out_name: String, pub sys: Sys, pub timer: Timer, pub notifs: Vec<Notif>, pub toast: Option<Toast>, pub osd: Osd,
     pub search: Edit, pub todo_ed: Edit, pub cal_ed: Edit, pub note_ed: Edit, pub focus: Option<Field>, pub results: Vec<Entry>, pub sel: usize, pub all_apps: Vec<Entry>, pub files: Vec<Entry>,
     pub calc: String, pub tape: Vec<(String, String)>, pub cal_day: Date, pub cal_month: Date, pub notes: Vec<Note>, pub note_i: usize, pub saved: bool,
     /// Menú del clic derecho en un buscador.
@@ -381,7 +404,7 @@ impl State {
     pub fn zone_on(&self, k: usize) -> bool { match self.zone_to { Some(s) => self.screens.get(s).is_some_and(|s| s.zone == k), None => !self.screens.is_empty() && self.screens.iter().all(|s| s.zone == k) } }
     pub fn new(cfg: Cfg) -> Self {
         let t = cfg.timer_min.max(1) * 60;
-        State { cfg, ink: 0, look: 0, mode: 0, found: vec![], found_seq: 0, gx: None, gx_seq: 0, gx_dirty: false, gx_note: None, med: None, modo_ed: Edit::default(), web_at: None, web_ed: Edit::default(), gx_want: None, uso: Default::default(), sure: None, orders: vec![], off: None, clips: vec![], now: Now::default(), apps: vec![], active: 0, media: None, art_col: [0.35, 0.22, 0.16], levels: [0.2; 4], vol: 0.0, mute: false, out_name: String::new(), sys: Sys::default(),
+        State { cfg, ink: 0, look: 0, mode: 0, found: vec![], found_seq: 0, gx: None, gx_seq: 0, gx_dirty: false, gx_note: None, med: None, modo_ed: Edit::default(), web_at: None, web_ed: Edit::default(), gx_want: None, uso: Default::default(), sure: None, orders: vec![], off: None, clips: vec![], now: Now::default(), apps: vec![], active: 0, media: None, art_col: [0.35, 0.22, 0.16], levels: [0.2; 4], vol: 0.0, mus_vol: None, encargos: vec![], listas: vec![], mute: false, out_name: String::new(), sys: Sys::default(),
             timer: Timer { total: t, left: t as f64, end: None }, notifs: vec![], toast: None, osd: Osd::default(), search: Edit::default(), todo_ed: Edit::default(), cal_ed: Edit::default(), note_ed: Edit::default(),
             focus: None, results: vec![], sel: 0, all_apps: vec![], files: vec![], calc: String::new(), tape: vec![], cal_day: Date::default(), cal_month: Date::default(), notes: vec![], note_i: 0, saved: true,
             ctx: None, call: None, link: Default::default(), cid_ed: Edit::default(), sec_ed: Edit::default(), dm_ed: Edit::default(), chat: Default::default(), here: 0, voz: None, ia: None, modo_open: false, upd: Default::default(), ask: None, menu_app: String::new(), tray: vec![], busy: None, autostart: false, screens: vec![], zone_to: None, aspect: 1.78, zed: None, zone_ed: Edit::default(), can_undo: false }
@@ -476,5 +499,35 @@ mod tests {
         e.insert("año nuevo"); e.back(true); assert_eq!(e.text, "año ");
         e.back(false); e.left(false, false); e.left(false, false); e.back(false); assert_eq!(e.text, "ño");
         e.mv(0, false); e.mv(e.text.len(), true); e.insert("x"); assert_eq!(e.text, "x");
+    }
+}
+#[cfg(test)]
+mod edit_tests {
+    use super::*;
+    fn ed(s: &str) -> Edit { let mut e = Edit::default(); e.set(s); e }
+    #[test] fn deshacer() {
+        let mut e = ed("hola");
+        for c in [" ", "q", "u", "e", " ", "t", "a", "l"] { e.insert(c) }
+        assert_eq!(e.text, "hola que tal");
+        assert!(e.undo(false)); assert_eq!(e.text, "hola que ");
+        assert!(e.undo(false) && e.undo(false)); assert_eq!((e.text.as_str(), e.caret), ("hola", 4));
+        assert!(!e.undo(false));
+        while e.undo(true) {}
+        assert_eq!(e.text, "hola que tal");
+        // Un borrado seguido, y pegar encima de lo marcado
+        e.back(false); e.back(false); e.back(false);
+        assert_eq!(e.text, "hola que "); assert!(e.undo(false)); assert_eq!(e.text, "hola que tal");
+        e.anchor = 0; e.insert("Ñu"); assert_eq!(e.text, "Ñu"); assert!(e.undo(false)); assert_eq!(e.text, "hola que tal");
+        // Escribir algo nuevo olvida lo rehecho
+        e.insert("x"); assert!(!e.undo(true));
+    }
+    #[test] fn parrafos() {
+        let mut e = ed("uno\ndós ñ\n\ntres");
+        e.par_up(false); assert_eq!(&e.text[e.caret..], "tres");
+        e.par_up(false); assert_eq!(&e.text[e.caret..], "\ntres");
+        e.par_up(false); assert_eq!(&e.text[e.caret..], "dós ñ\n\ntres");
+        e.par_up(false); e.par_up(false); assert_eq!(e.caret, 0);
+        e.par_down(true); assert_eq!(e.sel(), 0..4);
+        for _ in 0..9 { e.par_down(false) } assert_eq!(e.caret, e.text.len());
     }
 }

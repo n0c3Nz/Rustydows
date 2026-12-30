@@ -97,6 +97,9 @@ La carpeta de ajustes es de la persona: no la borres sin preguntar.
 | `src/instala.rs` | Instalar y desinstalar |
 | `src/habla.rs`, `src/voz.rs` | Frases y su gramática, y el reconocedor de voz de Windows (SAPI) |
 | `src/ia.rs` | Claude: el proceso de Claude Code, la lista cerrada de funciones que puede pedir (MCP por una tubería con nombre, `--manos`), qué necesita permiso y la isla con los pasos |
+| `src/rutinas.rs` | Aprender un modo de lo que hay a la vista y ponerlo solo (`due` decide, sin efectos) |
+| `src/encargos.rs`, `src/navega.rs` | Encargos: un Claude aparte por cada uno, con un navegador sin ventana y sin sesiones manejado por una tubería (CDP). Solo páginas públicas (`public`) |
+| `src/burbuja.rs` | Los avisos en una esquina mientras un juego tapa la barra |
 | `src/manos.rs` | El modo libre: ver una ventana (UI Automation, texto o foto) y pulsar, escribir y desplazar. Los frenos (`deal`, botones delicados, contraseñas) viven aquí, no en las instrucciones a Claude |
 | `src/spoti.rs` | Spotify, con el `spotify_cli.exe` que trae su app de la tienda |
 | `src/alterna.rs` | Alt + Tab propio: miniaturas de Windows sobre una ventana que no toma el foco; las teclas las toma `src/hook.rs` |

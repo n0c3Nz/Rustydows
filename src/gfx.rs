@@ -234,6 +234,13 @@ impl Gfx {
         if focus && blink { self.rect(r(x + cx, y + cy + 1.0, 1.6, m.height - 2.0), 0.8, col) }
         (h, cx, cy, m.height)
     } }
+    /// Dónde cae un índice de byte: x, y y alto de su línea. Solo mide, así que vale fuera del dibujo.
+    pub fn spot(&self, s: &str, i: usize, w: f32, size: f32, weight: i32, multi: bool) -> (f32, f32, f32) { unsafe {
+        let Some((l, ..)) = self.edit_layout(s, size, weight, multi, w) else { return Default::default() };
+        let (mut x, mut y, mut m) = (0.0, 0.0, DWRITE_HIT_TEST_METRICS::default());
+        let _ = l.HitTestTextPosition(s[..i].encode_utf16().count() as u32, false, &mut x, &mut y, &mut m);
+        (x, y, m.height)
+    } }
     /// Índice de byte bajo el punto (relativo al origen del texto).
     pub fn hit(&self, s: &str, px: f32, py: f32, w: f32, size: f32, weight: i32, multi: bool) -> usize { unsafe {
         let Some((l, ..)) = self.edit_layout(s, size, weight, multi, w) else { return 0 };

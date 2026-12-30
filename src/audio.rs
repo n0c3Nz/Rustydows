@@ -41,6 +41,8 @@ impl Audio {
         })();
         match new { Ok(None) => false, Ok(d) => { self.d = d; true } Err(_) => { let had = self.d.is_some(); self.d = None; had } }
     } }
+    /// ¿Hay alguna salida de sonido?
+    pub fn on(&self) -> bool { self.d.is_some() }
     pub fn get(&self) -> (f32, bool) { unsafe { self.d.as_ref().map_or((0.0, true), |d| (d.vol.GetMasterVolumeLevelScalar().unwrap_or(0.0), d.vol.GetMute().is_ok_and(|m| m.as_bool()))) } }
     pub fn set(&self, v: f32) { unsafe { if let Some(d) = &self.d { let _ = d.vol.SetMasterVolumeLevelScalar(v.clamp(0.0, 1.0), &MINE); if v > 0.0 { let _ = d.vol.SetMute(false, &MINE); } } } }
     pub fn mute(&self, m: bool) { unsafe { if let Some(d) = &self.d { let _ = d.vol.SetMute(m, &MINE); } } }
@@ -58,6 +60,8 @@ impl Audio {
         for s in self.sessions(is) { let Ok(x) = s.cast::<ISimpleAudioVolume>() else { continue }; any |= match v { Ok(v) => x.SetMasterVolume(v.clamp(0.0, 1.0), &MINE), Err(m) => x.SetMute(m, &MINE) }.is_ok() }
         any
     } }
+    /// El que tiene ahora esa app, sin tocarlo.
+    pub fn app_get(&self, is: impl Fn(u32) -> bool) -> Option<f32> { self.sessions(is).iter().find_map(|s| unsafe { s.cast::<ISimpleAudioVolume>().ok()?.GetMasterVolume().ok() }) }
     /// Cambia solo el volumen de las sesiones cuyo proceso cumple `is`. None si no tiene ninguna.
     pub fn app(&self, delta: f32, is: impl Fn(u32) -> bool) -> Option<f32> { unsafe {
         let mut out: Option<f32> = None;

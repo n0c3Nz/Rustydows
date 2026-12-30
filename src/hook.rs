@@ -19,6 +19,8 @@ pub static VOICE: AtomicBool = AtomicBool::new(true);
 /// Alt + Tab es nuestro, y si se está usando ahora.
 pub static ALTTAB: AtomicBool = AtomicBool::new(false);
 pub static SWITCH: AtomicBool = AtomicBool::new(false);
+/// Las teclas de volumen son nuestras: así Windows no enseña su barrita.
+pub static VOL: AtomicBool = AtomicBool::new(false);
 static TALK: AtomicBool = AtomicBool::new(false);
 static HELD: AtomicU32 = AtomicU32::new(0);
 static USED: AtomicBool = AtomicBool::new(false);
@@ -91,6 +93,7 @@ unsafe extern "system" fn hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT { unsafe
             if !down { HELD.store(0, Relaxed); if (win || k.vkCode == 0x4A) && TALK.swap(false, Relaxed) { post(Msg::Talk(false)) } }
             if down && k.vkCode == VK_ESCAPE.0 as u32 && ESC.load(Relaxed) { post(Msg::IaStop) }
             let vk = VIRTUAL_KEY(k.vkCode as u16);
+            if VOL.load(Relaxed) { if let Some(d) = match vk { VK_VOLUME_UP => Some(1), VK_VOLUME_DOWN => Some(-1), VK_VOLUME_MUTE => Some(0), _ => None } { if down { let again = HELD.swap(k.vkCode, Relaxed) == k.vkCode; if d != 0 || !again { post(Msg::VolKey(d)) } } return LRESULT(1) } }
             // Alt sigue llegando a la ventana de debajo; el toque de 0xE8 evita que lo tome por «abre tu menú»
             if down && vk == VK_TAB && k.flags.0 & LLKHF_ALTDOWN.0 != 0 && !DOWN.load(Relaxed) && ALTTAB.load(Relaxed) && !held(VK_CONTROL) {
                 if !SWITCH.swap(true, Relaxed) { tap(0xE8) }
@@ -134,6 +137,13 @@ mod tests {
     fn key(vk: VIRTUAL_KEY, down: bool, alt: bool) -> bool {
         let k = KBDLLHOOKSTRUCT { vkCode: vk.0 as u32, flags: if alt { LLKHF_ALTDOWN } else { KBDLLHOOKSTRUCT_FLAGS(0) }, ..Default::default() };
         unsafe { hook(HC_ACTION as i32, WPARAM(if down { WM_SYSKEYDOWN } else { WM_KEYUP } as usize), LPARAM(&k as *const _ as isize)).0 == 1 }
+    }
+    #[test] fn volumen() {
+        assert!(!key(VK_VOLUME_UP, true, false));
+        VOL.store(true, Relaxed);
+        for k in [VK_VOLUME_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE] { assert!(key(k, true, false) && key(k, false, false)) }
+        assert!(!key(VK_MEDIA_PLAY_PAUSE, true, false));
+        VOL.store(false, Relaxed);
     }
     #[test] fn alt_tab() {
         let on = || SWITCH.load(Relaxed);

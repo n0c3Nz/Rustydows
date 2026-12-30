@@ -507,7 +507,8 @@ mod tests {
         let a = ask(&mut p, "AUTHENTICATE", json!({ "access_token": k.access }), None).0;
         if a["evt"] == "ERROR" { return println!("la sesión no vale: {}", a["data"]["code"]) }
         println!("permisos {}", a["data"]["scopes"]);
-        println!("ajustes de voz: silenciado {} sordo {}", ask(&mut p, "GET_VOICE_SETTINGS", json!({}), None).0["data"]["mute"], a["data"]["deaf"]);
+        let v = ask(&mut p, "GET_VOICE_SETTINGS", json!({}), None).0;
+        println!("ajustes de voz: silenciado {} sordo {}; para hablar: {} {}", v["data"]["mute"], v["data"]["deaf"], v["data"]["mode"]["type"], v["data"]["mode"]["shortcut"]);
         let c = ask(&mut p, "GET_SELECTED_VOICE_CHANNEL", json!({}), None).0;
         println!("sala: {}", form(&c["data"]));
         if c["data"].is_null() { return }

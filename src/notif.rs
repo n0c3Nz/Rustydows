@@ -7,11 +7,16 @@ use windows::core::*;
 use windows::UI::Notifications::Management::*;
 use windows::UI::Notifications::*;
 
-pub enum Cmd { Remove(u32), Clear }
+pub enum Cmd { Remove(u32), Clear, /** Mirar ya. */ Look }
+/// Windows deja leer sus avisos: solo entonces se puede tapar el suyo.
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Los que llevan botones que hacen falta: alarmas y llamadas. Esos se le dejan a Windows.
+pub fn loud(aumid: &str, text: &str) -> bool { let (a, t) = (aumid.to_lowercase(), text.to_lowercase()); ["windowsalarms", "yourphone", "phonelink"].iter().any(|k| a.contains(k)) || ["llamada entrante", "videollamada", "te está llamando", "te llama", "incoming call", "incoming video call", "is calling"].iter().any(|k| t.contains(k)) }
 
 pub fn run(rx: Receiver<Cmd>) {
     let Ok(l) = UserNotificationListener::Current() else { return };
     if l.RequestAccessAsync().and_then(|a| a.join()).map_or(true, |s| s != UserNotificationListenerAccessStatus::Allowed) { return }
+    ON.store(true, std::sync::atomic::Ordering::Relaxed);
     let mut ids: Option<Vec<u32>> = None;
     loop {
         if let Ok(v) = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|a| a.join()) {
@@ -26,7 +31,7 @@ pub fn run(rx: Receiver<Cmd>) {
         match rx.recv_timeout(Duration::from_millis(1200)) {
             Ok(Cmd::Remove(id)) => { let _ = l.RemoveNotification(id); }
             Ok(Cmd::Clear) => { let _ = l.ClearNotifications(); }
-            Err(RecvTimeoutError::Timeout) => {}
+            Ok(Cmd::Look) | Err(RecvTimeoutError::Timeout) => {}
             Err(_) => return,
         }
     }

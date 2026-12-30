@@ -50,7 +50,34 @@ pub fn hide(first: bool) { unsafe {
 } }
 /// ¿Tapada del todo? (para las pruebas)
 pub fn hidden() -> bool { unsafe { let v = bars(); !v.is_empty() && v.iter().all(|b| { let mut r = RECT::default(); let mut a = 255; let _ = GetLayeredWindowAttributes(*b, None, Some(&mut a), None); a == 0 || GetWindowRgnBox(*b, &mut r) == NULLREGION }) } }
+const BANNER: [&str; 3] = ["Notificación nueva", "Nueva notificación", "New notification"];
+pub fn is_banner(w: HWND) -> bool { crate::shell::class(w.0 as isize) == "Windows.UI.Core.CoreWindow" && BANNER.contains(&crate::shell::title(w.0 as isize).as_str()) }
+/// La ventana donde Windows saca sus avisos. Siempre es la misma, también cuando no hay ninguno.
+fn banners() -> Vec<HWND> { unsafe {
+    let (mut v, mut last) = (vec![], None);
+    while let Ok(w) = FindWindowExW(None, last, w!("Windows.UI.Core.CoreWindow"), None) {
+        last = Some(w);
+        if !BANNER.contains(&crate::shell::title(w.0 as isize).as_str()) { continue }
+        let mut pid = 0;
+        GetWindowThreadProcessId(w, Some(&mut pid));
+        if crate::shell::pid_exe(pid).to_lowercase().ends_with("\\shellexperiencehost.exe") { v.push(w) }
+    }
+    v
+} }
+/// Los avisos de Windows, invisibles o como siempre. No se apagan: siguen llegando y sonando, y de ahí los lee la barra.
+pub fn banner(off: bool) { unsafe {
+    for b in banners() {
+        let mut r = RECT::default();
+        if off { alpha(b, 0); if GetWindowRgnBox(b, &mut r) != NULLREGION { SetWindowRgn(b, Some(CreateRectRgn(0, 0, 0, 0)), true); } }
+        else {
+            let ex = GetWindowLongPtrW(b, GWL_EXSTYLE);
+            if ex & WS_EX_LAYERED.0 as isize == 0 { continue }
+            alpha(b, 255); SetWindowRgn(b, None, true); SetWindowLongPtrW(b, GWL_EXSTYLE, ex & !(WS_EX_LAYERED.0 as isize));
+        }
+    }
+} }
 pub fn restore(old: u32) { unsafe {
+    banner(false);
     for b in bars() { alpha(b, 255); SetWindowRgn(b, None, true); let _ = ShowWindow(b, SW_SHOWNA); }
     set_state(old & ABS_AUTOHIDE);
     native_snap(None);
@@ -117,3 +144,20 @@ pub fn booked(m: HMONITOR, height: i32, top: bool) -> bool { unsafe {
     if top { i.rcWork.top >= i.rcMonitor.top + height } else { i.rcWork.bottom <= i.rcMonitor.bottom - height }
 } }
 pub fn release(w: HWND) { let mut d = data(); d.hWnd = w; ask(ABM_REMOVE, &mut d); }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Con la ventana de avisos de verdad: se tapa, se comprueba y se deja como estaba.
+    #[test] #[ignore] fn aviso_de_windows() { unsafe {
+        let v = banners();
+        assert!(!v.is_empty(), "no está la ventana de avisos");
+        let ex = |b| GetWindowLongPtrW(b, GWL_EXSTYLE);
+        let was: Vec<isize> = v.iter().map(|b| ex(*b)).collect();
+        println!("{v:?} {was:x?}");
+        banner(true); banner(true);
+        for b in &v { let (mut a, mut r) = (9, RECT::default()); assert!(GetLayeredWindowAttributes(*b, None, Some(&mut a), None).is_ok() && a == 0, "alfa {a}"); println!("región {:?}", GetWindowRgnBox(*b, &mut r)); assert!(is_banner(*b)) }
+        banner(false);
+        assert_eq!(v.iter().map(|b| ex(*b)).collect::<Vec<_>>(), was);
+    } }
+}

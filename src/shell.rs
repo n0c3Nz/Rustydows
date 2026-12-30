@@ -94,6 +94,35 @@ pub fn is_task(w: HWND) -> bool { unsafe {
     if DwmGetWindowAttribute(w, DWMWA_CLOAKED, &mut c as *mut _ as _, 4).is_ok() && c != 0 { return false }
     GetWindowTextLengthW(w) > 0 && !matches!(class(w.0 as isize).as_str(), "Progman" | "WorkerW" | "Windows.UI.Core.CoreWindow" | "Shell_TrayWnd")
 } }
+/// Qué pantallas tienen algo a pantalla completa a la vista, aunque se esté trabajando en otra. Se mira de delante hacia atrás.
+pub fn covered(mons: &[RECT]) -> Vec<bool> {
+    struct C<'a> { mons: &'a [RECT], out: Vec<Option<bool>>, me: u32, front: HWND }
+    unsafe extern "system" fn cb(w: HWND, l: LPARAM) -> BOOL { unsafe {
+        let c = &mut *(l.0 as *mut C);
+        if c.out.iter().all(|o| o.is_some()) { return BOOL(0) }
+        let mut r = RECT::default();
+        if !IsWindowVisible(w).as_bool() || IsIconic(w).as_bool() || GetWindowRect(w, &mut r).is_err() { return BOOL(1) }
+        // Lo que solo asoma unos puntos en la pantalla de al lado no cuenta
+        let over = |m: &RECT| r.right.min(m.right) - r.left.max(m.left) > 60 && r.bottom.min(m.bottom) - r.top.max(m.top) > 60;
+        if !c.mons.iter().zip(&c.out).any(|(m, o)| o.is_none() && over(m)) { return BOOL(1) }
+        let mut pid = 0;
+        GetWindowThreadProcessId(w, Some(&mut pid));
+        let ex = GetWindowLongPtrW(w, GWL_EXSTYLE) as u32;
+        if pid == c.me || ex & WS_EX_TRANSPARENT.0 != 0 { return BOOL(1) }
+        let front = w == c.front;
+        if !is_task(w) && !(front && !matches!(class(w.0 as isize).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "XamlExplorerHostIslandWindow" | "ForegroundStaging" | "MultitaskingViewFrame" | "Windows.UI.Core.CoreWindow")) { return BOOL(1) }
+        let whole = !IsZoomed(w).as_bool() || GetWindowLongPtrW(w, GWL_STYLE) as u32 & WS_CAPTION.0 != WS_CAPTION.0;
+        for (m, o) in c.mons.iter().zip(&mut c.out).filter(|(m, o)| o.is_none() && over(m)) {
+            if whole && r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom { *o = Some(true) }
+            // Un vídeo flotante encima del juego no lo saca de la pantalla completa
+            else if front || ex & WS_EX_TOPMOST.0 == 0 { *o = Some(false) }
+        }
+        BOOL(1)
+    } }
+    let mut c = C { mons, out: vec![None; mons.len()], me: std::process::id(), front: unsafe { GetForegroundWindow() } };
+    unsafe { let _ = EnumWindows(Some(cb), LPARAM(&mut c as *mut _ as isize)); }
+    c.out.into_iter().map(|o| o == Some(true)).collect()
+}
 pub fn windows() -> Vec<isize> {
     unsafe extern "system" fn cb(w: HWND, l: LPARAM) -> BOOL { unsafe { if is_task(w) { (*(l.0 as *mut Vec<isize>)).push(w.0 as isize) } BOOL(1) } }
     let mut v: Vec<isize> = vec![];
@@ -359,7 +388,14 @@ pub fn by_edge(w: isize, x: i32, y: i32) -> bool { unsafe {
     (10..=17).contains(&out)
 } }
 
-pub fn capture(apps: &[AppItem]) -> Vec<Placed> {
+pub fn capture(apps: &[AppItem]) -> Vec<Placed> { capture_w(apps).into_iter().map(|x| x.1).collect() }
+/// Solo lo que se ve: ni lo minimizado ni lo que otra ventana tapa entero.
+pub fn capture_seen(apps: &[AppItem]) -> Vec<(isize, Placed)> {
+    let z: Vec<isize> = windows().into_iter().filter(|w| unsafe { !IsIconic(h(*w)).as_bool() }).collect();
+    let on = crate::rutinas::seen(&z.iter().map(|w| frame(*w)).collect::<Vec<_>>());
+    capture_w(apps).into_iter().filter(|(w, _)| z.iter().position(|x| x == w).is_some_and(|k| on[k])).collect()
+}
+fn capture_w(apps: &[AppItem]) -> Vec<(isize, Placed)> {
     let mut v = vec![];
     for a in apps { for (w, _) in &a.wins { unsafe {
         let mut p = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
@@ -370,12 +406,14 @@ pub fn capture(apps: &[AppItem]) -> Vec<Placed> {
         // Un navegador anclado puede apuntar a su lanzador, y cada perfil tiene su identificador
         let id = window_id(*w);
         if crate::modos::is_browser(&id.exe, &id.aumid) { one.exe = id.exe; one.aumid = id.aumid }
-        v.push(one);
+        v.push((*w, one));
     } } }
     v
 }
 /// Ventanas abiertas con sus páginas, para no abrirlas otra vez mientras sigan ahí.
 static OURS: std::sync::Mutex<Vec<(isize, String)>> = std::sync::Mutex::new(vec![]);
+/// Esta ventana ya tiene las páginas de esa: no hace falta abrir otra.
+pub fn own(w: isize, p: &Placed) { let mut v = OURS.lock().unwrap_or_else(|e| e.into_inner()); v.retain(|x| x.0 != w); v.push((w, key(p))) }
 fn key(p: &Placed) -> String { format!("{} {}", p.exe.to_lowercase(), p.pages.join(" ")) }
 /// Abre una ventana nueva del navegador con sus páginas.
 fn browse(p: &Placed) { unsafe {

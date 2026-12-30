@@ -68,6 +68,43 @@ fn run(a: &[&str]) -> Result<String, String> {
     let (o, r) = (o.join().unwrap_or_default(), r.join().unwrap_or_default());
     if ok { Ok(String::from_utf8_lossy(&o).into()) } else { Err(String::from_utf8_lossy(&r).trim().chars().take(160).collect()) }
 }
+// ───────────── Su volumen ─────────────
+pub enum Vol { Read, Set(f32), Step(f32) }
+static NOVOL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// ¿Se le puede tocar su propio volumen? Un Spotify antiguo no sabe.
+pub fn has_vol() -> bool { !NOVOL.load(std::sync::atomic::Ordering::Relaxed) && here() }
+/// El del aparato donde está sonando; si no suena en ninguno, el de este PC.
+fn level(d: &Value) -> Option<f32> { let v = d["devices"].as_array()?; let x = v.iter().find(|x| x["is_active"] == true).or_else(|| v.iter().find(|x| x["is_self"] == true))?; Some((x["volume"].as_f64()? / 100.0) as f32) }
+/// Cada orden tarda un cuarto de segundo: van por su hilo y de un arrastre solo cuenta lo último.
+pub fn vol(c: Vol) {
+    use std::sync::{mpsc::*, OnceLock, Mutex};
+    static TX: OnceLock<Mutex<Sender<Vol>>> = OnceLock::new();
+    let t = TX.get_or_init(|| { let (t, r) = channel(); std::thread::spawn(move || vol_run(r)); Mutex::new(t) });
+    if let Ok(t) = t.lock() { let _ = t.send(c); }
+}
+fn vol_run(rx: std::sync::mpsc::Receiver<Vol>) {
+    let post = |v, show| crate::bus::post(crate::bus::Msg::MusVol(v, show));
+    let mut now: Option<(f32, Instant)> = None;
+    while let Ok(c) = rx.recv() {
+        let (set, step, read) = sum(std::iter::once(c).chain(rx.try_iter()));
+        let set = match (set, step) {
+            (Some(v), _) => Some(v),
+            (None, d) if d != 0.0 => { if now.is_none_or(|n| n.1.elapsed().as_secs() > 5) { now = ask(&["devices"]).ok().and_then(|d| level(&d)).map(|v| (v, Instant::now())) } now.map(|n| (n.0 + d).clamp(0.0, 1.0)) }
+            _ => None,
+        };
+        if let Some(v) = set {
+            if step != 0.0 { post(v, true) }
+            now = Some((v, Instant::now()));
+            if run(&["volume", &format!("{v:.2}")]).is_err_and(|e| { let e = e.to_lowercase(); e.contains("usage") || e.contains("unknown") || e.contains("unrecognized") }) { NOVOL.store(true, std::sync::atomic::Ordering::Relaxed) }
+        } else if read { now = ask(&["devices"]).ok().and_then(|d| level(&d)).map(|v| (v, Instant::now())); if let Some(n) = now { post(n.0, false) } }
+    }
+}
+/// Junta lo que se haya acumulado: a dónde ponerlo, cuánto moverlo y si hay que leerlo.
+fn sum(v: impl Iterator<Item = Vol>) -> (Option<f32>, f32, bool) {
+    let (mut set, mut step, mut read): (Option<f32>, f32, bool) = (None, 0.0, false);
+    for c in v { match c { Vol::Read => read = true, Vol::Set(v) => { set = Some(v.clamp(0.0, 1.0)); step = 0.0 } Vol::Step(d) => match &mut set { Some(v) => *v = (*v + d).clamp(0.0, 1.0), None => step += d } } }
+    (set, step, read)
+}
 fn ask(a: &[&str]) -> Result<Value, String> { let mut v = a.to_vec(); v.extend(["--format", "json"]); serde_json::from_str(&run(&v)?).map_err(|_| "Spotify ha contestado algo raro".into()) }
 /// Abierto y con la sesión iniciada. Si está cerrado lo abre minimizado y le espera.
 fn wake() -> Result<bool, String> {
@@ -156,6 +193,22 @@ pub fn put(p: &Pide) -> Result<String, String> {
     if let Some(m) = p.mix { let _ = run(&["shuffle", if m { "on" } else { "off" }]); }
     Ok(match at { Some(x) if !p.at.is_empty() => format!("{show}, en {}", x.1), _ => show })
 }
+// ───────────── Para las rutinas ─────────────
+pub fn my_lists() -> Vec<(String, String)> { lists().unwrap_or_default().into_iter().take(200).map(|c| (c.uri, c.name)).collect() }
+fn context() -> Option<String> { let v = ask(&["now-playing"]).ok()?; let c = &v["currently_playing"]; (c["is_playing"] == true).then(|| c["context_description"].as_str().unwrap_or("").trim().to_string()).filter(|s| !s.is_empty()) }
+/// La lista suya que está sonando.
+pub fn now_list() -> Option<(String, String)> { let c = context()?; let c = c.rsplit(": ").next().unwrap_or(&c).to_string(); best(&c, lists().ok()?).filter(|b| b.0 >= 97).map(|b| (b.1.uri, b.1.name)) }
+/// Pone una lista guardada. Si ya está sonando, no la empieza de nuevo.
+pub fn put_list(l: &(String, String)) -> Result<(), String> {
+    let fresh = wake()?;
+    if !fresh && context().is_some_and(|c| like(&l.1, c.rsplit(": ").next().unwrap_or(&c)) >= 97) { return Ok(()) }
+    let d = ask(&["devices"]).unwrap_or(json!({}));
+    let me = d["devices"].as_array().into_iter().flatten().find(|x| x["is_self"] == true).and_then(|x| x["device_id"].as_str()).map(String::from);
+    let mut a = vec!["play", l.0.as_str()];
+    if let Some(m) = &me { a.extend(["--device", m]) }
+    let t = Instant::now();
+    loop { match run(&a) { Ok(_) => return Ok(()), Err(_) if fresh && t.elapsed().as_secs() < 8 => std::thread::sleep(Duration::from_millis(700)), Err(e) => return Err(bad(&e)) } }
+}
 fn bad(e: &str) -> String { if e.to_lowercase().contains("premium") { "Spotify solo deja elegir canciones con Premium".into() } else { "Spotify no ha querido ponerlo. Puede hacer falta Premium".into() } }
 /// Para Claude: qué listas hay y qué altavoces.
 pub fn all() -> Result<String, String> {
@@ -177,6 +230,22 @@ mod tests {
         assert_eq!(Pide::parse(&["pon", "la", "lista", "chill", "en", "aleatorio"]).unwrap().mix, Some(true));
         let c = Pide::parse(&["anade", "la", "cancion", "thunderstruck", "a", "la", "cola"]).unwrap(); assert!(c.queue && c.name == "thunderstruck" && c.que == Que::Cancion);
         assert!(Pide::parse(&["anade", "leche", "a", "la", "compra"]).is_none() && Pide::parse(&["anade", "a", "la", "cola"]).is_none());
+    }
+    #[test] fn volumen() {
+        assert_eq!(sum([Vol::Set(0.2), Vol::Read, Vol::Set(0.5), Vol::Step(0.1)].into_iter()), (Some(0.6), 0.0, true));
+        assert_eq!(sum([Vol::Step(0.25), Vol::Step(0.25)].into_iter()), (None, 0.5, false));
+        let d = json!({"devices": [{"is_self": true, "is_active": false, "volume": 100}, {"is_self": false, "is_active": true, "volume": 16}]});
+        assert!((level(&d).unwrap() - 0.16).abs() < 0.001);
+        assert_eq!(level(&json!({"devices": [{"is_self": true, "volume": 80}, {"is_self": false, "is_active": false, "volume": 16}]})), Some(0.8));
+    }
+    /// Con el Spotify de verdad: lo baja un poco y lo deja como estaba.
+    #[test] #[ignore] fn volumen_de_verdad() {
+        let read = || ask(&["devices"]).ok().and_then(|d| level(&d)).unwrap();
+        let was = read(); let to = if was > 0.5 { was - 0.1 } else { was + 0.1 };
+        let t = Instant::now(); vol(Vol::Set(to)); std::thread::sleep(Duration::from_millis(1500)); let got = read();
+        vol(Vol::Set(was)); std::thread::sleep(Duration::from_millis(1500)); let back = read();
+        println!("estaba {was}, pedido {to}, puesto {got}, al volver {back}, {:?}", t.elapsed());
+        assert!((got - to).abs() < 0.03 && (back - was).abs() < 0.03);
     }
     #[test] fn parecidos() {
         let v = ["Correr 🏃 2026", "mezclita_chill.flac", "Chill", "Para estudiar", "vintage/ cozy  halloween 🎃"];

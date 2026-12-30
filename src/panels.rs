@@ -11,7 +11,7 @@ pub fn size(p: P, st: &State) -> (f32, f32) {
         P::Launcher => (700.0, 456.0),
         P::AppMenu => { let n = menu_app(st).map_or(0, |a| a.wins.len()); (300.0, 66.0 + n.min(8) as f32 * 38.0 + if n > 0 { 9.0 } else { 0.0 } + 38.0 * (1 + (menu_app(st).is_some_and(|a| !a.launch.is_empty())) as usize + (n > 0) as usize + (n > 1) as usize) as f32 + 6.0) }
         P::Dash => (460.0, if st.media.is_some() { 576.0 } else { 452.0 } + if st.cfg.modos.is_empty() { 0.0 } else { 48.0 } + 68.0 * (meters(st).1 as f32 - 1.0)),
-        P::Modos => crate::modos::size(st, false), P::ModoEdit => crate::modos::size(st, true), P::ModoWeb => crate::modos::web_size(st),
+        P::Modos => crate::modos::size(st, false), P::ModoEdit => crate::modos::size(st, true), P::ModoWeb => crate::modos::web_size(st), P::ModoAuto => crate::rutinas::size(st), P::Encargos => crate::encargos::size(st),
         P::Music => (370.0, 590.0),
         P::Tools => (372.0, 592.0 + if st.gx.is_some() { 72.0 } else { 0.0 }),
         P::Goxlr => (gx_x() + 8.0 * GX_W + 12.0, st.gx.as_ref().map_or(230.0, |x| GX_TOP + x.outs.len() as f32 * GX_H + 66.0)),
@@ -38,7 +38,7 @@ pub fn menu_app(st: &State) -> Option<&AppItem> { st.apps.iter().find(|a| a.key 
 pub const FAMS: [(P, &str, &[&str]); 12] = [(P::Control, "Centro", ic::SLIDERS_HORIZONTAL), (P::Dash, "El día", ic::SUN), (P::Tools, "Herram.", ic::WRENCH), (P::Launcher, "Apps", ic::LAYOUT_GRID), (P::Music, "Música", ic::LIST_MUSIC), (P::Notifs, "Avisos", ic::BELL), (P::Calendar, "Calend.", ic::CALENDAR), (P::Notes, "Notas", ic::STICKY_NOTE), (P::Calc, "Cálculo", ic::CALCULATOR), (P::Modos, "Modos", ic::GAMEPAD), (P::Zones, "Ventanas", ic::LAYOUT_PANEL_TOP), (P::Call, "Llamada", ic::PHONE)];
 /// A cuál de ellos pertenece un panel: los que cuelgan de otro van a juego con él.
 pub fn fam(p: P) -> Option<usize> {
-    let p = match p { P::AppMenu => P::Launcher, P::Spaces | P::Goxlr => P::Tools, P::ModoEdit | P::ModoWeb => P::Modos, P::ZoneEdit => P::Zones, P::CallLink => P::Call, P::Tray => P::Control, p => p };
+    let p = match p { P::AppMenu => P::Launcher, P::Spaces | P::Goxlr => P::Tools, P::ModoEdit | P::ModoWeb | P::ModoAuto => P::Modos, P::ZoneEdit => P::Zones, P::CallLink => P::Call, P::Encargos => P::Tools, P::Tray => P::Control, p => p };
     FAMS.iter().position(|f| f.0 == p)
 }
 impl Cfg {
@@ -64,7 +64,7 @@ pub fn draw_as(u: &mut Ui, p: P, w: f32, h: f32, d: u8) {
         P::Launcher => launcher(u, w, h), P::AppMenu => app_menu(u, w), P::Dash => { let m = crate::modos::below(u); dash(u, w); crate::modos::drop(u, m, w, h) } P::Music => music(u, w, h), P::Tools => tools(u, w), P::Calc => calculator(u, w),
         P::Update => crate::actualiza::panel(u, w, h),
         P::Call => crate::llamada::panel(u, w, h), P::CallLink => crate::llamada::link_panel(u, w, h),
-        P::Notes => notes(u, w, h), P::Spaces => spaces(u, w, h), P::Zones => zones(u, w, h), P::ZoneEdit => zone_edit(u, w, h), P::Goxlr => goxlr(u, w, h), P::Modos => crate::modos::list(u, w, h), P::ModoEdit => crate::modos::edit(u, w, h), P::ModoWeb => crate::modos::web(u, w, h), P::Control => control(u, w, d), P::Look => look(u, w, h), P::Ink | P::InkW => ink(u, w, p == P::InkW), P::Walls => walls(u, w, h), P::Tray => tray(u), P::Notifs => notifs(u, w), P::Calendar => calendar(u, w, h),
+        P::Notes => notes(u, w, h), P::Spaces => spaces(u, w, h), P::Zones => zones(u, w, h), P::ZoneEdit => zone_edit(u, w, h), P::Goxlr => goxlr(u, w, h), P::Modos => crate::modos::list(u, w, h), P::ModoEdit => crate::modos::edit(u, w, h), P::ModoWeb => crate::modos::web(u, w, h), P::ModoAuto => crate::rutinas::panel(u, w, h), P::Encargos => crate::encargos::panel(u, w, h), P::Control => control(u, w, d), P::Look => look(u, w, h), P::Ink | P::InkW => ink(u, w, p == P::InkW), P::Walls => walls(u, w, h), P::Tray => tray(u), P::Notifs => notifs(u, w), P::Calendar => calendar(u, w, h),
     }
 }
 
@@ -389,7 +389,7 @@ fn music(u: &mut Ui, w: f32, h: f32) {
     let vy = h - 70.0;
     g.icon(ic::VOLUME_1, 34.0, vy, 14.0, wa(0.7));
     g.icon(ic::VOLUME_2, w - 34.0, vy, 14.0, wa(0.7));
-    u.thin_slider(r(52.0, vy - 2.0, w - 104.0, 4.0), st.vol, WHITE, A::Vol);
+    u.thin_slider(r(52.0, vy - 2.0, w - 104.0, 4.0), st.mus_vol.unwrap_or(1.0), WHITE, A::MusVol);
     let by = h - 32.0;
     u.ghost(50.0, by, 17.0, ic::SHUFFLE, if m.shuffle { u.art_hi() } else { wa(0.7) }, A::Shuffle);
     g.text(&m.app, r(90.0, by - 10.0, w - 180.0, 20.0), 12.0, 500, wa(0.55), 1);
@@ -1069,6 +1069,9 @@ fn look(u: &mut Ui, w: f32, h: f32) {
     seg(u, "Animación de la barra", &[("Elástica", A::Anim(0), c.anim == 0), ("Suave", A::Anim(1), c.anim == 1), ("Ninguna", A::Anim(2), c.anim == 2)], y);
     y += 78.0;
     seg(u, "Posición", &[("Abajo", A::Top(false), !c.top), ("Arriba", A::Top(true), c.top)], y);
+    y += 78.0;
+    let e = |k: u8| (["↖", "↗", "↙", "↘", "No"][k as usize], A::Bub([1, 0, 3, 2, 4][k as usize]), c.bub == [1, 0, 3, 2, 4][k as usize]);
+    seg(u, "Burbuja de avisos en los juegos", &[e(0), e(1), e(2), e(3), e(4)], y);
     y += 78.0;
     let mut opts = vec![("Avisos en la barra", c.popups, A::Popups), ("La tecla Windows abre el lanzador", c.win_key, A::WinKey), ("Win + N, A, S, Q, H, B y W abren Rustydows", c.win_panels, A::WinPanels), ("Hablarle con Win + J", c.voice, A::Voice), ("Lo que no entienda, pedírselo a Claude", c.ia, A::Ia), ("Guardar lo que copias en Win + Q", c.clips, A::Clips), ("Una barra en cada pantalla", c.all_monitors, A::Monitors), ("Abrir al iniciar Windows", st.autostart, A::Autostart)];
     if c.ia { opts.insert(5, ("Modo libre: que Claude maneje el PC por ti", c.ia_libre, A::IaFree)); opts.insert(6, ("Modo turbo: que casi no pregunte", c.ia_turbo, A::IaTurbo)) }

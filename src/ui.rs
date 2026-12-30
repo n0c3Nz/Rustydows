@@ -81,21 +81,22 @@ pub fn base(g: &Gfx, c: &Cfg, q: R, rad: f32) {
 pub const CARD: f32 = 0.075;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum P { Launcher, AppMenu, Dash, Music, Tools, Calc, Notes, Spaces, Zones, ZoneEdit, Goxlr, Modos, ModoEdit, ModoWeb, Control, Look, Ink, InkW, Walls, Update, Tray, Notifs, Calendar, Call, CallLink }
+pub enum P { Launcher, AppMenu, Dash, Music, Tools, Calc, Notes, Spaces, Zones, ZoneEdit, Goxlr, Modos, ModoEdit, ModoWeb, ModoAuto, Control, Look, Ink, InkW, Walls, Update, Tray, Notifs, Calendar, Call, CallLink, Encargos }
 impl P {
     pub fn host(self) -> Isl {
         match self {
             P::Launcher | P::AppMenu => Isl::Apps,
-            P::Dash | P::Music | P::Tools | P::Calc | P::Notes | P::Spaces | P::Zones | P::ZoneEdit | P::Goxlr | P::Modos | P::ModoEdit | P::ModoWeb => Isl::Hub,
+            P::Dash | P::Music | P::Tools | P::Calc | P::Notes | P::Spaces | P::Zones | P::ZoneEdit | P::Goxlr | P::Modos | P::ModoEdit | P::ModoWeb | P::ModoAuto => Isl::Hub,
             P::Control | P::Look | P::Ink | P::InkW | P::Walls | P::Update | P::Tray => Isl::Status,
             P::Notifs | P::Calendar => Isl::Clock,
             P::Call | P::CallLink => Isl::Call,
+            P::Encargos => Isl::Enc,
         }
     }
     pub fn parent(self) -> Option<P> {
-        match self { P::Music | P::Tools | P::Modos => Some(P::Dash), P::ModoEdit => Some(P::Modos), P::ModoWeb => Some(P::ModoEdit), P::Calc | P::Notes | P::Spaces | P::Zones | P::Goxlr => Some(P::Tools), P::ZoneEdit => Some(P::Zones), P::Look | P::Walls => Some(P::Control), P::Ink | P::Update => Some(P::Look), P::InkW => Some(P::Walls), P::Calendar => Some(P::Notifs), P::CallLink => Some(P::Call), _ => None }
+        match self { P::Music | P::Tools | P::Modos => Some(P::Dash), P::ModoEdit => Some(P::Modos), P::ModoWeb | P::ModoAuto => Some(P::ModoEdit), P::Calc | P::Notes | P::Spaces | P::Zones | P::Goxlr => Some(P::Tools), P::ZoneEdit => Some(P::Zones), P::Look | P::Walls => Some(P::Control), P::Ink | P::Update => Some(P::Look), P::InkW => Some(P::Walls), P::Calendar => Some(P::Notifs), P::CallLink => Some(P::Call), _ => None }
     }
-    pub const ALL: [P; 25] = [P::Launcher, P::AppMenu, P::Dash, P::Music, P::Tools, P::Calc, P::Notes, P::Spaces, P::Zones, P::ZoneEdit, P::Goxlr, P::Modos, P::ModoEdit, P::ModoWeb, P::Control, P::Look, P::Ink, P::InkW, P::Walls, P::Update, P::Tray, P::Notifs, P::Calendar, P::Call, P::CallLink];
+    pub const ALL: [P; 27] = [P::Launcher, P::AppMenu, P::Dash, P::Music, P::Tools, P::Calc, P::Notes, P::Spaces, P::Zones, P::ZoneEdit, P::Goxlr, P::Modos, P::ModoEdit, P::ModoWeb, P::ModoAuto, P::Control, P::Look, P::Ink, P::InkW, P::Walls, P::Update, P::Tray, P::Notifs, P::Calendar, P::Call, P::CallLink, P::Encargos];
 }
 
 /// Todo lo que se puede pulsar.
@@ -115,7 +116,7 @@ pub enum A {
     /// GoXLR: unir o separar una entrada y una salida, y guardarlo en su perfil.
     Route(u8, u8), RouteSave,
     /// Modos: poner o quitar uno, editarlo, crear, borrar, icono, apps (guardar las de ahora o ninguna) y opción de una fila.
-    Modo(usize), ModoList, ModoEdit(usize), ModoNew, ModoDel, ModoIcon(u8), ModoApps(bool), ModoSet(u8, i8),
+    Modo(usize), ModoList, ModoEdit(usize), ModoNew, ModoDel, ModoIcon(u8), ModoApps(bool), ModoSet(u8, i8), /** Cuándo se pone solo. */ Auto(u8, i8),
     /// Páginas de una ventana de navegador: escribir una (ventana, puesto), darla por buena y quitarla.
     WebEdit(u8, u8), WebOk, WebDel(u8, u8),
     /// Menú del clic derecho en un buscador: hacer una fila y cerrarlo.
@@ -128,6 +129,8 @@ pub enum A {
     CallMic, CallDeaf, CallSee, CallHang, CallAll, CallVol(u8), CallHush(u8), CallLink, CallUnlink, CallSite, /** Entrar en un canal, pedir permiso para el chat y enviar lo escrito. */ CallGo(u8), CallChat, CallSay, Voice,
     /// Claude: activarlo, pararlo (o quitar lo que ha contestado) y contestar a su pregunta.
     Ia, IaFree, IaTurbo, IaModel(u8), IaStop, IaOpt(u8),
+    /// Volumen de quien pone la música, y esquina de la burbuja.
+    MusVol, Bub(u8), /** Encargos: abrir su nota, y pararlo o quitarlo. */ EncGo(u8), EncX(u8),
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -267,7 +270,7 @@ impl<'a> Ui<'a> {
         let e = self.st.edit_ref(f);
         // Lo secreto se escribe con puntos
         let dots;
-        let e = if f == Field::Sec { let k = |n: usize| e.text[..n].chars().count() * 3; dots = Edit { text: "•".repeat(e.text.chars().count()), caret: k(e.caret), anchor: k(e.anchor) }; &dots } else { e };
+        let e = if f == Field::Sec { let k = |n: usize| e.text[..n].chars().count() * 3; dots = Edit::plain("•".repeat(e.text.chars().count()), k(e.caret), k(e.anchor)); &dots } else { e };
         self.hit(q, A::Edit(f));
         self.g.push(q, 0.0, 1.0, None);
         let (mut x, mut y) = (q.x, if multi { q.y } else { q.y + (q.h - size * 1.21) / 2.0 });
@@ -305,15 +308,15 @@ impl<'a> Ui<'a> {
 }
 
 /// ¿Es un deslizador? (se arrastra en vez de pulsarse)
-pub fn slider(a: A) -> bool { matches!(a, A::Vol | A::Bright | A::Seek | A::Opacity | A::Hue | A::ZGap | A::Ink(_) | A::AirAmt | A::BeatAmt | A::WallS(_) | A::CallAll | A::CallVol(_)) }
+pub fn slider(a: A) -> bool { matches!(a, A::Vol | A::MusVol | A::Bright | A::Seek | A::Opacity | A::Hue | A::ZGap | A::Ink(_) | A::AirAmt | A::BeatAmt | A::WallS(_) | A::CallAll | A::CallVol(_)) }
 thread_local!(static CARET: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) });
 impl Inter { pub fn anim_caret(&self, c: usize, l: usize) -> bool { CARET.replace((c, l)) != (c, l) } }
 
 impl Bar {
     pub fn new(w: f32, h: f32) -> Bar { Bar { w, h, isl: vec![], panel: None, i: Inter { mouse: (-1.0, -1.0), ..Default::default() }, hide: Spring::at(0.0), only: Spring::at(0.0), drag: None, snap: false, last: None, tip: Default::default(), tip_at: None, region: vec![], panes: vec![], zones: false, split: false, peek: Peek::default(), peek_at: None, thumbs: vec![] } }
 
-    /// ¿Tiene la isla del centro algo que decir?
-    pub fn says(&self, st: &State) -> bool { self.zones || st.voz.is_some() || st.ia.is_some() || st.busy.is_some() || st.osd.until.is_some() || st.toast.is_some() }
+    /// Con algo a pantalla completa, ¿tiene que salir la isla del centro? Los avisos y el volumen van en una burbuja aparte.
+    pub fn says(&self, st: &State) -> bool { self.zones || st.voz.is_some() || st.ia.is_some() || st.busy.is_some() }
     /// ¿Se ve la barra, entera o solo la isla del centro?
     pub fn up(&self) -> bool { self.hide.to == 0.0 || self.only.to == 0.0 || self.panel.is_some() }
     fn view(&self, st: &State, id: Isl) -> V {
@@ -329,7 +332,7 @@ impl Bar {
         }
         V::Pill
     }
-    fn visible(&self, st: &State, id: Isl) -> bool { match id { Isl::Timer => st.timer.active(), Isl::Call => st.call.is_some() || self.panel.is_some_and(|p| p.host() == id), _ => true } }
+    fn visible(&self, st: &State, id: Isl) -> bool { match id { Isl::Timer => st.timer.active(), Isl::Call => st.call.is_some() || self.panel.is_some_and(|p| p.host() == id), Isl::Enc => !st.encargos.is_empty() || self.panel.is_some_and(|p| p.host() == id), _ => true } }
 
     fn size(g: &Gfx, st: &State, id: Isl, v: V, maxh: f32, maxa: usize) -> (f32, f32) {
         match v {
@@ -350,6 +353,7 @@ impl Bar {
                 Isl::Timer => 40.0 + g.measure(&st.timer.text().replace(|c: char| c.is_ascii_digit(), "0"), 14.0, 600),
                 Isl::Status => 14.0 + 30.0 * status_icons(st) as f32 + if st.sys.bat.is_some() { 58.0 } else { 0.0 },
                 Isl::Call => crate::llamada::pill_w(g, st),
+                Isl::Enc => crate::encargos::pill_w(st),
                 Isl::Clock => 28.0 + clock_w(g, st) + if st.notifs.is_empty() { 0.0 } else { 26.0 },
             }, BAR),
         }
@@ -617,6 +621,7 @@ fn pill(u: &mut Ui, id: Isl, v: V, w: f32) {
     }
     match id {
         Isl::Call => crate::llamada::pill(u, w),
+        Isl::Enc => crate::encargos::pill(u, w),
         Isl::Apps => {
             let mut x = 6.0;
             let cell = |u: &mut Ui, a: A, x: f32| { let q = r(x + 1.0, 3.0, 34.0, 34.0); let h = u.hit(r(x, 0.0, 36.0, BAR), a); if h > 0.0 { g.rect(q, 11.0, wa(0.11 * h)) } h };

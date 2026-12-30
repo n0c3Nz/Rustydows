@@ -17,6 +17,12 @@ pub enum Msg {
     Talk(bool), Voz(crate::voz::Ev), Eco(Option<crate::llamada::Eco>), Discord(crate::discord::Ev), /** Ya se ha terminado de escribir en Discord, bien o mal. */ Typed(bool),
     /// Claude: lo que pide o contesta, y la tecla de parar.
     Ia(crate::ia::Ev), IaStop, /** Lo que ha puesto Spotify, o por qué no. */ Spoti(Result<String, String>),
+    /// Un encargo da un paso o acaba.
+    Encargo(u32, crate::encargos::Ev),
+    /// Rutinas: las listas de Spotify, y lo que se ha averiguado de una recién aprendida (páginas de sus navegadores y lista que sonaba).
+    Listas(Vec<(String, String)>), Learn(String, Vec<(usize, String)>, Option<(String, String)>),
+    /// Volumen: tecla (subir, bajar o silencio) y el propio de Spotify (y si hay que enseñarlo).
+    VolKey(i8), MusVol(f32, bool), /** Windows va a sacar un aviso suyo. */ Banner,
     /// Portapapeles: lo guardado, algo recién copiado, y algo del historial ya puesto (bien o mal, y si hay que pegarlo).
     Clips(Vec<crate::porta::Clip>), Clip(Box<crate::porta::Clip>), ClipOut(bool, bool),
     Windows, Foreground(isize),

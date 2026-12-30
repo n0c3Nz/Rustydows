@@ -1,5 +1,5 @@
 //! Une todo: una ventana por monitor, entrada, acciones y mensajes de los hilos.
-use crate::{alterna, panels};
+use crate::{alterna, burbuja, encargos, panels, rutinas};
 use crate::audio::Audio;
 use crate::bus::*;
 use crate::gfx::*;
@@ -52,13 +52,14 @@ const LEAVE: f64 = 0.15;
 /// Salida de una barra sobre un juego: a la vista, yéndose (la mueve el compositor; aquí no se dibuja) o ya fuera.
 #[derive(Clone, Copy, PartialEq)]
 enum Out { No, Going, Gone }
-pub struct BarWin { pub hwnd: HWND, surf: Surface, pub bar: Bar, pub k: f32, pub mon: RECT, pub hmon: HMONITOR, pub need: bool, tick: bool, live: bool, out: Out, /** Hay algo a pantalla completa delante. */ cover: bool, /** Llamada con el ratón en el borde, y desde cuándo está ahí o se ha ido. */ edge: bool, edge_t: Option<Instant>, rgn: Vec<[i32; 4]>, track: bool, thumbs: HashMap<isize, (isize, RECT, u8)>, glass: Option<Glass> }
+pub struct BarWin { pub hwnd: HWND, surf: Surface, pub bar: Bar, pub k: f32, pub mon: RECT, pub hmon: HMONITOR, pub need: bool, tick: bool, live: bool, out: Out, /** Hay algo a pantalla completa delante. */ cover: bool, /** Llamada con el ratón en el borde, y desde cuándo está ahí o se ha ido. */ edge: bool, edge_t: Option<Instant>, rgn: Vec<[i32; 4]>, /** Escondida del todo: ni siquiera hay ventana que enseñar. */ away: bool, track: bool, thumbs: HashMap<isize, (isize, RECT, u8)>, glass: Option<Glass> }
 impl BarWin {
     /// Cuánto le falta al ratón para llegar al borde de la barra.
     fn off(&self, p: POINT, top: bool) -> i32 { if top { p.y - self.mon.top } else { self.mon.bottom - 1 - p.y } }
     /// ¿Está el ratón en la franja de la barra?
     fn near(&self, p: POINT, top: bool) -> bool { p.x >= self.mon.left && p.x < self.mon.right && (0..((BAR + 2.0 * MARGIN + 12.0) * self.k) as i32).contains(&self.off(p, top)) }
 }
+fn spoty(exe: &str) -> bool { exe.to_lowercase().ends_with("\\spotify.exe") }
 fn raise(w: HWND) { unsafe { let _ = SetWindowPos(w, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
 /// Ventana ajena que se está arrastrando. `goal`: monitor, plantilla y zona donde caería ahora.
 use crate::overlay::FULL;
@@ -97,6 +98,11 @@ pub struct App {
     alt: Option<alterna::Alterna>, alt_on: bool, first: bool, recent: Vec<isize>,
     /// Efecto con la música en marcha, su último fotograma y a quién se está escuchando.
     music: bool, beat_at: Instant, heard: Option<String>,
+    /// Burbujas de aviso, una por pantalla ocupada. El aviso que se le deja a Windows, y desde cuándo.
+    burs: Vec<burbuja::Burbuja>, loud: Option<(u32, Instant)>, banned: bool,
+    /// Rutinas que se ponen solas: cómo estaba todo hace un segundo, y cuál se puso, por qué y cuánto hace que ya no hay motivo.
+    foto: Option<rutinas::Foto>, by: Option<(usize, rutinas::Porque, u8)>,
+    enc_n: u32, /** Nota que abre el aviso que hay puesto. */ go_note: Option<std::path::PathBuf>,
 }
 
 fn epoch() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
@@ -109,6 +115,7 @@ impl App {
         let mut cfg: Cfg = load("ajustes.json").unwrap_or_default();
         for i in [Isl::Apps, Isl::Hub, Isl::Timer, Isl::Status, Isl::Clock] { if !cfg.order.contains(&i) { cfg.order.push(i) } }
         cfg.order.insert(cfg.call_pos.min(cfg.order.len()), Isl::Call);
+        { let k = cfg.order.iter().position(|i| *i == Isl::Hub).map_or(0, |k| k + 1); cfg.order.insert(k, Isl::Enc) }
         let mut dirty = false;
         if cfg.pins.is_none() { cfg.pins = Some(shell::import_pins()); dirty = true }
         let mut st = State::new(cfg);
@@ -133,7 +140,7 @@ impl App {
         if let Some(a) = &audio { (st.vol, st.mute) = a.get(); st.out_name = a.name.clone() }
         // La sesión anterior solo cuenta si el PC se reinició entre medias
         let prev = load::<(u64, Vec<Placed>)>("sesion.json").filter(|s| s.0.abs_diff(boot_min()) > 3).map(|s| s.1).unwrap_or_default();
-        let mut app = App { main, inst, g, st, a: Assets::default(), bars: vec![], rx, audio, media: mt, sys: s1, notif: n1, icon: i1, asked: HashSet::new(), ids: HashMap::new(), press: None, prev_fg: 0, last_frame: Instant::now(), seen: HashSet::new(), first_notifs: true, dirty_cfg: dirty, dirty_note: false, prev_session: prev, ticks: 0, keep, toast_id: 0, lvl_on: false, quiet: false, frames: 0, queue: Default::default(), wait: None, voc: None, call_fast: false, typing: None, hushed: false, hung: false, ia_n: 0, ear: false, trust_asked: false, guard: false, ia_tx: None, halos: vec![], dedo: None, shots: Shots::default(), fxs: vec![], spare: None, trail: None, mute: HashMap::new(), pace: 1, mid: None, gx_on: false, music: false, beat_at: Instant::now(), heard: None, alt: None, alt_on: false, first: false, recent: vec![], grown: HashMap::new(), melt: None, wall: None, gallery: None, shaders: vec![], compiling: false, mv: None, ov: None, was: None, before: vec![], tray_menu: false };
+        let mut app = App { main, inst, g, st, a: Assets::default(), bars: vec![], rx, audio, media: mt, sys: s1, notif: n1, icon: i1, asked: HashSet::new(), ids: HashMap::new(), press: None, prev_fg: 0, last_frame: Instant::now(), seen: HashSet::new(), first_notifs: true, dirty_cfg: dirty, dirty_note: false, prev_session: prev, ticks: 0, keep, toast_id: 0, lvl_on: false, quiet: false, frames: 0, queue: Default::default(), wait: None, voc: None, call_fast: false, typing: None, hushed: false, hung: false, ia_n: 0, ear: false, trust_asked: false, guard: false, ia_tx: None, halos: vec![], dedo: None, shots: Shots::default(), fxs: vec![], spare: None, trail: None, mute: HashMap::new(), pace: 1, mid: None, gx_on: false, music: false, beat_at: Instant::now(), heard: None, burs: vec![], loud: None, banned: false, foto: None, by: None, enc_n: 0, go_note: None, alt: None, alt_on: false, first: false, recent: vec![], grown: HashMap::new(), melt: None, wall: None, gallery: None, shaders: vec![], compiling: false, mv: None, ov: None, was: None, before: vec![], tray_menu: false };
         // Solo en compilaciones de desarrollo: un icono de bandeja de prueba, "hwnd,uid,mensaje"
         #[cfg(debug_assertions)]
         if let Ok(v) = std::env::var("RUSTY_BANDEJA") { let n: Vec<isize> = v.split(',').filter_map(|x| x.parse().ok()).collect(); if let [h, u, c] = n[..] { app.st.tray.push(TrayIcon { hwnd: h, uid: u as u32, cb: c as u32, tip: "Prueba".into(), icon: "campana".into(), ..Default::default() }) } }
@@ -187,7 +194,7 @@ impl App {
             let Ok(surf) = Surface::new(&self.g, hwnd, w as u32, hh as u32, dx as f32) else { let _ = DestroyWindow(hwnd); continue };
             if self.books() { taskbar::reserve(hwnd, r, ((BAR + 2.0 * MARGIN) * k) as i32, self.st.cfg.top, true) }
             if main { let y = if self.st.cfg.top { r.top } else { r.bottom - (50.0 * k) as i32 }; tray::POS.store((((r.left + mw / 2) as u16 as u32) | ((y as u16 as u32) << 16)) as u32, Relaxed) }
-            self.bars.push(BarWin { hwnd, surf, bar: Bar::new(w as f32 / k, hh as f32 / k), k, mon: r, hmon: m, need: true, tick: false, live: false, out: Out::No, cover: false, edge: false, edge_t: None, rgn: vec![], track: false, thumbs: HashMap::new(), glass: None });
+            self.bars.push(BarWin { hwnd, surf, bar: Bar::new(w as f32 / k, hh as f32 / k), k, mon: r, hmon: m, need: true, tick: false, live: false, out: Out::No, cover: false, edge: false, edge_t: None, rgn: vec![], away: false, track: false, thumbs: HashMap::new(), glass: None });
             if main { let n = self.bars.len(); self.bars.swap(0, n - 1) }
         }
         self.skin();
@@ -201,14 +208,18 @@ impl App {
     }
     /// ¿Reserva sitio en el escritorio? La copia de pruebas, solo si se le pide.
     fn books(&self) -> bool { !self.keep || (cfg!(debug_assertions) && std::env::var("RUSTY_RESERVA").is_ok()) }
-    pub fn dirty(&mut self) { for b in &mut self.bars { b.need = true } if let Some(c) = &mut self.mid { c.need = true } }
-    pub fn animating(&self) -> bool { self.bars.iter().any(|b| b.out != Out::Going && (b.need || b.tick)) || self.mid.as_ref().is_some_and(|c| c.need) || (self.alt_on && self.alt.as_ref().is_some_and(|c| c.need)) || self.ov.as_ref().is_some_and(|o| o.need) || !self.halos.is_empty() || self.dedo.as_ref().is_some_and(|d| d.busy()) || self.melt.is_some() || !self.fxs.is_empty() || self.trail.as_ref().is_some_and(|t| t.busy()) }
+    pub fn dirty(&mut self) { for b in &mut self.bars { b.need = true } for u in &mut self.burs { u.need = true } if let Some(c) = &mut self.mid { c.need = true } }
+    pub fn animating(&self) -> bool { self.burs.iter().any(|u| u.need) || self.bars.iter().any(|b| b.out != Out::Going && (b.need || b.tick)) || self.mid.as_ref().is_some_and(|c| c.need) || (self.alt_on && self.alt.as_ref().is_some_and(|c| c.need)) || self.ov.as_ref().is_some_and(|o| o.need) || !self.halos.is_empty() || self.dedo.as_ref().is_some_and(|d| d.busy()) || self.melt.is_some() || !self.fxs.is_empty() || self.trail.as_ref().is_some_and(|t| t.busy()) }
 
     /// Aviso por el que hay que esperar si la gráfica sigue con la imagen anterior; con tope, por si nunca contesta.
     /// En plena animación no: ahí conviene dejar ya encargada la imagen siguiente, que si no salen la mitad.
     pub fn held(&self) -> Option<HANDLE> { (!self.g.gate.free() && (self.g.gate.late() || (!self.bars.iter().any(|b| b.live) && self.fxs.is_empty() && self.melt.is_none() && self.last_frame.elapsed().as_millis() < 400))).then(|| self.g.gate.bell()) }
     pub fn render(&mut self) {
         self.hubs();
+        for b in &mut self.bars {
+            if b.away && b.bar.up() { b.away = false; b.need = true; unsafe { let _ = ShowWindow(b.hwnd, SW_SHOWNA); } raise(b.hwnd) }
+            if b.away { b.need = false; b.tick = false }
+        }
         let dt = self.last_frame.elapsed().as_secs_f32().min(0.034);
         self.last_frame = Instant::now();
         let mut lost = false;
@@ -270,7 +281,10 @@ impl App {
             } b.rgn = rg }
             if let Some(l) = &mut b.glass { if l.set(&b.bar.panes, b.k).is_err() { b.glass = None } }
             sync_thumbs(b);
+            // Con un juego delante y ya fuera de la vista, la ventana se quita: así nada asoma ni estorba
+            if b.cover && !b.need && !b.away && !b.bar.up() && b.out != Out::Going && b.bar.hide.v >= 69.5 && b.bar.only.v >= 69.5 { b.away = true; unsafe { let _ = ShowWindow(b.hwnd, SW_HIDE); } }
         }
+        { let (g, st, a) = (&self.g, &self.st, &self.a); self.burs.retain_mut(|u| !u.need || match u.draw(g, st, a) { None => false, Some(ok) => { lost |= !ok; true } }) }
         if !self.halos.is_empty() { let (g, c) = (&self.g, ACCENTS[self.st.cfg.accent as usize % 8]); self.halos.retain_mut(|h| match h.draw(g, c) { None => false, Some(ok) => { lost |= !ok; true } }) }
         if self.dedo.as_ref().is_some_and(|d| d.busy()) { let (g, c) = (&self.g, ACCENTS[self.st.cfg.accent as usize % 8]); match self.dedo.as_mut().and_then(|d| d.draw(g, c)) { None => self.dedo = None, Some(ok) => lost |= !ok } }
         if let Some(o) = self.ov.as_mut().filter(|o| o.need) { lost |= !o.draw(&self.g, ACCENTS[self.st.cfg.accent as usize % 8]) }
@@ -285,7 +299,7 @@ impl App {
         if let Some(t) = &mut self.trail { if t.busy() { let (on, ok) = t.draw(&self.g, acc); lost |= !ok; if !on { self.trail = None } } }
         let want: Vec<String> = self.a.want.borrow_mut().drain(..).collect();
         for k in want { if self.asked.insert(k.clone()) { if k.starts_with(discord::PIC) { discord::pic(k) } else { let _ = self.icon.send(k); } } }
-        if lost { self.alt = None; self.alt_on = false; self.mid = None; self.gallery = None; self.a.walls.clear(); self.ov = None; self.halos.clear(); self.dedo = None; self.melt = None; self.fxs.clear(); self.spare = None; self.trail = None; self.shots = Shots::default(); for b in &mut self.bars { b.glass = None } if let Ok(g) = Gfx::new() { self.g = g; self.a = Assets::default(); self.asked.clear(); self.make_bars() } }
+        if lost { self.alt = None; self.alt_on = false; self.mid = None; self.gallery = None; self.a.walls.clear(); self.ov = None; self.halos.clear(); self.burs.clear(); self.dedo = None; self.melt = None; self.fxs.clear(); self.spare = None; self.trail = None; self.shots = Shots::default(); for b in &mut self.bars { b.glass = None } if let Ok(g) = Gfx::new() { self.g = g; self.a = Assets::default(); self.asked.clear(); self.make_bars() } }
     }
 
     // ── Estado que viene de fuera ──
@@ -311,6 +325,23 @@ impl App {
                 Msg::Art(p) => { match p { Some((w, h, b)) => { self.st.art_col = media::art_color(w, h, &b); self.a.art = self.g.bitmap(w, h, &b) } None => { self.a.art = None; self.st.art_col = [0.30, 0.30, 0.36] } } self.dirty() }
                 Msg::Sys(s) => { let vis = self.st.sys.online != s.online || self.st.sys.wifi != s.wifi || self.st.sys.bat != s.bat || self.open_panel().is_some(); self.st.sys = s; if vis { self.dirty() } }
                 Msg::Vol(v, mu, mine) => { if (self.st.vol - v).abs() > 0.001 || self.st.mute != mu { self.st.vol = v; self.st.mute = mu; if !mine && !self.panel_is(&[P::Control, P::Music]) { self.osd(None, v, mu, false) } self.dirty() } }
+                Msg::Encargo(id, ev) => self.charged(id, ev),
+                Msg::Listas(v) => { self.st.listas = v; self.dirty() }
+                Msg::Learn(n, pages, list) => if let Some(m) = self.st.cfg.modos.iter_mut().find(|m| m.name == n) {
+                    for (k, p) in pages { if let Some(a) = m.apps.get_mut(k).filter(|a| a.pages.is_empty()) { a.pages = vec![p] } }
+                    if list.is_some() { m.lista = list }
+                    let (i, m) = (m.icon, m.clone());
+                    self.dirty_cfg = true;
+                    if self.st.toast.as_ref().is_some_and(|t| t.app == "Rutinas") { self.toast(ToastKind::Info, &format!("modo{i}"), "Rutinas", &format!("Recordado: {}", m.name), &modos::summary(&self.st, &m), 6) }
+                    self.dirty()
+                },
+                Msg::VolKey(d) => self.vol_key(d),
+                Msg::MusVol(v, show) => {
+                    self.st.mus_vol = Some(v);
+                    if show && !self.panel_is(&[P::Music]) { let i = self.st.apps.iter().find(|a| spoty(&a.exe)).map(|a| a.icon.clone()).unwrap_or_else(|| "o_nota".into()); self.osd(Some(i), v, false, false) }
+                    self.dirty()
+                }
+                Msg::Banner => { self.banner_sync(); let _ = self.notif.send(notif::Cmd::Look); }
                 Msg::Icon(k, p) => { let b = p.and_then(|(w, h, b)| self.g.bitmap(w, h, &b)); self.a.icons.insert(k, b); self.dirty() }
                 Msg::Apps(v) => { self.st.all_apps = v; self.refresh_windows() }
                 Msg::Files(v) => { self.st.files = v; busca::refresh() }
@@ -406,18 +437,14 @@ impl App {
         self.check_full();
         self.dirty();
     }
-    /// Se aparta cuando hay un juego o un vídeo a pantalla completa.
+    /// Se esconde en las pantallas donde hay un juego o un vídeo a pantalla completa, aunque se esté trabajando en otra.
     fn check_full(&mut self) { unsafe {
-        let f = GetForegroundWindow();
-        let mut r = RECT::default();
-        let own = self.bars.iter().any(|b| b.hwnd == f) || self.mid.as_ref().is_some_and(|c| c.hwnd == f);
-        let c = shell::class(f.0 as isize);
-        let ok = !f.is_invalid() && !own && !matches!(c.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "XamlExplorerHostIslandWindow" | "ForegroundStaging" | "MultitaskingViewFrame" | "Windows.UI.Core.CoreWindow") && GetWindowRect(f, &mut r).is_ok() && !IsZoomed(f).as_bool() | (GetWindowLongPtrW(f, GWL_STYLE) as u32 & WS_CAPTION.0 != WS_CAPTION.0);
+        let mons: Vec<RECT> = self.bars.iter().map(|b| b.mon).collect();
+        let full = shell::covered(&mons);
         #[cfg(debug_assertions)]
-        let (ok, r) = if std::env::var("RUSTY_JUEGO").is_ok_and(|p| std::path::Path::new(&p).exists()) { (true, RECT { left: -99999, top: -99999, right: 99999, bottom: 99999 }) } else { (ok, r) };
-        for b in &mut self.bars {
-            let m = b.mon;
-            b.cover = ok && r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom;
+        let full = if std::env::var("RUSTY_JUEGO").is_ok_and(|p| std::path::Path::new(&p).exists()) { vec![true; full.len()] } else { full };
+        for (b, f) in self.bars.iter_mut().zip(full) {
+            b.cover = f;
             if !b.cover { b.edge = false; b.edge_t = None }
             // Con un panel abierto no se aparta: al cerrarlo se vuelve a mirar
             let to = if b.cover && b.bar.panel.is_none() && !b.edge { 70.0 } else { 0.0 };
@@ -428,11 +455,27 @@ impl App {
         if on != std::mem::replace(&mut self.guard, on) { if on { SetTimer(Some(self.main), T_FULL, 100, None); } else { let _ = KillTimer(Some(self.main), T_FULL); } }
         self.hubs()
     } }
-    /// Con algo a pantalla completa, la isla del centro sale sola cuando tiene algo que decir.
-    fn hubs(&mut self) { for b in &mut self.bars {
+    /// Con algo a pantalla completa, la isla del centro solo sale si se le habla o Claude está en ello. Lo demás, en una burbuja.
+    fn hubs(&mut self) { self.bubs(); for b in &mut self.bars {
         let to = if b.bar.hide.to == 0.0 || b.bar.says(&self.st) { 0.0 } else { 70.0 };
         if b.bar.only.to != to { b.bar.only.to = to; b.need = true; if to == 0.0 { raise(b.hwnd) } }
     } }
+    fn bubs(&mut self) {
+        let hid = |b: &BarWin| b.cover && b.bar.hide.to != 0.0;
+        let bars = &self.bars;
+        self.burs.retain(|u| bars.iter().any(|b| b.hmon.0 as isize == u.mon && hid(b)));
+        if self.st.cfg.bub >= burbuja::NONE || burbuja::what(&self.st).is_none() { return }
+        for b in bars.iter().filter(|b| hid(b)) {
+            if !self.burs.iter().any(|u| u.mon == b.hmon.0 as isize) { if let Ok(u) = burbuja::Burbuja::new(&self.g, self.inst, b.hmon.0 as isize, b.mon, b.k, self.st.cfg.bub) { self.burs.push(u) } }
+        }
+    }
+    /// Clic en la burbuja: abre lo del aviso o copia el código. Con el derecho se va.
+    pub fn bub_click(&mut self, right: bool) {
+        if burbuja::what(&self.st) != Some(burbuja::Que::Aviso) { return }
+        let code = self.st.toast.as_ref().is_some_and(|t| t.kind == ToastKind::Code);
+        self.act(0, if right { A::ToastX } else if code { A::ToastCopy } else { A::ToastGo }, false);
+        self.dirty();
+    }
     /// Diez veces por segundo y solo con algo a pantalla completa: el ratón quieto en el borde llama a la barra.
     fn covered(&mut self) { unsafe {
         let p = shell::cursor();
@@ -450,6 +493,7 @@ impl App {
             // Hay juegos que se ponen delante de todo una y otra vez
             if b.bar.up() && shell::above(front, b.hwnd) { raise(b.hwnd) }
         }
+        for u in &self.burs { if shell::above(front, u.hwnd) { raise(u.hwnd) } }
         self.check_full()
     } }
 
@@ -457,7 +501,10 @@ impl App {
         let fresh: Vec<Notif> = v.iter().filter(|n| !self.seen.contains(&n.id)).cloned().collect();
         self.seen = v.iter().map(|n| n.id).collect();
         self.st.notifs = v;
-        if !std::mem::take(&mut self.first_notifs) { if let Some(n) = fresh.first() {
+        // Los que traen botones que hacen falta (alarmas y llamadas) los enseña Windows
+        if !self.first_notifs { if let Some(n) = fresh.iter().find(|n| notif::loud(&n.aumid, &format!("{} {}", n.title, n.body))) { self.loud = Some((n.id, Instant::now())) } }
+        self.banner_sync();
+        if !std::mem::take(&mut self.first_notifs) { if let Some(n) = fresh.first().filter(|n| self.keep || self.loud.is_none_or(|l| l.0 != n.id) || self.bars.iter().any(|b| b.cover)) {
             let icon = if n.aumid.is_empty() { "campana".into() } else { format!("{}{}", shell::APPS, n.aumid) };
             self.toast_id = n.id;
             if let Some(c) = find_code(&format!("{} {}", n.title, n.body)) { self.toast(ToastKind::Code, &icon, &n.app, &c, "", 20) }
@@ -465,10 +512,68 @@ impl App {
         } }
         self.dirty();
     }
+    /// Con los avisos en la barra, los de Windows no se ven; si no, saldrían dos veces.
+    fn banner_sync(&mut self) {
+        if self.keep { return }
+        if self.loud.is_some_and(|l| l.1.elapsed().as_secs() > 90 || (l.1.elapsed().as_secs() > 2 && !self.seen.contains(&l.0))) { self.loud = None }
+        let off = self.st.cfg.popups && self.loud.is_none() && notif::ON.load(Relaxed);
+        if off || self.banned { taskbar::banner(off) }
+        self.banned = off;
+    }
     /// Ha vuelto sola después de un fallo: se dice, para que no parezca que ha pasado algo raro.
     pub fn back(&mut self) { self.toast(ToastKind::Info, "campana", "Rustydows", "He vuelto a abrirme", "Me había quedado parado. Tus ajustes siguen igual.", 8) }
-    fn toast(&mut self, kind: ToastKind, icon: &str, app: &str, title: &str, body: &str, secs: u64) { self.st.toast = Some(Toast { kind, icon: icon.into(), app: app.into(), title: title.into(), body: body.into(), copied: false, until: Instant::now() + Duration::from_secs(secs) }); self.dirty() }
+    fn toast(&mut self, kind: ToastKind, icon: &str, app: &str, title: &str, body: &str, secs: u64) { self.go_note = None; self.st.toast = Some(Toast { kind, icon: icon.into(), app: app.into(), title: title.into(), body: body.into(), copied: false, until: Instant::now() + Duration::from_secs(secs) }); self.dirty() }
     fn osd(&mut self, icon: Option<String>, value: f32, muted: bool, bright: bool) { self.st.osd = Osd { icon, value, muted, bright, until: Some(Instant::now() + Duration::from_millis(1500)) }; self.dirty() }
+
+    // ── Encargos en segundo plano ──
+    fn note_path(&self) -> std::path::PathBuf {
+        let n = self.st.now;
+        let base = format!("{}-{:02}-{:02} {:02}.{:02}.{:02}", n.date.y, n.date.m, n.date.d, n.h, n.min, n.s);
+        let mut path = dir().join("notas").join(format!("{base}.txt"));
+        let mut k = 2; while path.exists() || self.st.notes.iter().any(|n| n.path == path) { path = dir().join("notas").join(format!("{base} {k}.txt")); k += 1 }
+        path
+    }
+    fn show_note(&mut self, b: usize, p: Option<std::path::PathBuf>) {
+        let Some(i) = p.and_then(|p| self.st.notes.iter().position(|n| n.path == p)) else { return };
+        self.open_panel_on(b, P::Notes);
+        self.act(b, A::Note(i), false)
+    }
+    /// Lo pone en marcha. Dice por qué no, si no se puede.
+    fn charge(&mut self, t: &str) -> std::result::Result<(), String> {
+        if !self.st.cfg.ia { return Err("Enciende Claude en Aspecto para poder hacer encargos".into()) }
+        if self.st.encargos.iter().filter(|e| e.end.is_none()).count() >= encargos::MAX { return Err(format!("Ya hay {} en marcha. Espera a que acabe uno o páralo", encargos::MAX)) }
+        self.enc_n += 1;
+        self.st.encargos.push(encargos::Encargo::new(self.enc_n, t, &self.st.cfg.ia_modelo));
+        encargos::trim(&mut self.st.encargos);
+        self.dirty();
+        Ok(())
+    }
+    fn charged(&mut self, id: u32, ev: encargos::Ev) {
+        let Some(e) = self.st.encargos.iter_mut().find(|e| e.id == id && e.end.is_none()) else { return };
+        match ev {
+            encargos::Ev::Paso(t) => { e.step = t; e.n += 1 }
+            encargos::Ev::Fin(ok, t) => {
+                let ask = e.ask.clone();
+                let (title, line) = if ok { encargos::head(&t) } else { ("No ha podido acabar un encargo".into(), t.clone()) };
+                let mut path = None;
+                if ok {
+                    let p = self.note_path();
+                    let _ = std::fs::create_dir_all(dir().join("notas"));
+                    if std::fs::write(&p, &t).is_ok() {
+                        // La nota que se tenga abierta sigue siendo la misma
+                        let had = !self.st.notes.is_empty();
+                        self.st.notes.insert(0, Note { path: p.clone(), text: t });
+                        if had { self.st.note_i += 1 } else { let t = self.st.notes[0].text.clone(); self.st.note_ed.set(&t) }
+                        path = Some(p)
+                    }
+                }
+                if let Some(e) = self.st.encargos.iter_mut().find(|e| e.id == id) { e.took = e.at.elapsed().as_secs(); e.end = Some((ok, if ok { line.clone() } else { t_line(&line) }, path.clone())) }
+                self.toast(ToastKind::Info, ia::badge(), if ok { "Encargo terminado" } else { "Encargo" }, &title, if line.is_empty() { &ask } else { &line }, 12);
+                self.go_note = path
+            }
+        }
+        self.dirty()
+    }
 
     // ── Versiones nuevas ──
     fn upd_look(&mut self, asked: bool) {
@@ -587,7 +692,7 @@ impl App {
         #[cfg(debug_assertions)]
         if let Ok(v) = std::env::var("RUSTY_PIDE") { if self.st.ia.as_ref().is_none_or(|c| c.end.is_some()) && self.ticks > 6 { let k = self.ia_n as usize; if let Some(t) = v.split(';').nth(k) { let t = t.to_string();
             // «q:» lo escribe en el buscador del centro y pulsa Intro
-            if let Some(q) = t.strip_prefix("q:") { self.mid_open(Face::Find); self.st.search.set(q); self.st.find(false); eprintln!("filas: {:?}", self.st.results.iter().take(3).map(|e| (e.kind, e.name.clone())).collect::<Vec<_>>()); self.mid_go(0, 0); return }
+            if let Some(q) = t.strip_prefix("q:") { self.ia_n += 1; self.mid_open(Face::Find); self.st.search.set(q); self.st.find(false); eprintln!("filas: {:?}", self.st.results.iter().take(3).map(|e| (e.kind, e.name.clone())).collect::<Vec<_>>()); self.mid_go(0, 0); return }
             if k == 0 && self.st.ia.is_none() { ia::send(ia::Cmd::Warm(self.st.cfg.ia_modelo.clone())) } self.ia_ask(&t, &[t.clone()]) } } }
         if std::env::var("RUSTY_VOZ").is_ok_and(|v| self.st.voz.is_none() && self.wait.is_none() && self.queue.is_empty() && self.st.ia.as_ref().is_none_or(|c| c.end.is_some() || c.q.is_some()) && self.ticks % 4 == 3 && { static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0); N.fetch_add(1, Relaxed) < v.split(';').count() }) { self.talk(true) }
         self.ticks = self.ticks.wrapping_add(1);
@@ -596,17 +701,21 @@ impl App {
             if none || (std::env::var("RUSTY_LATERAL").is_err() && hook::SWITCH.load(Relaxed) && unsafe { GetAsyncKeyState(VK_MENU.0 as i32) } >= 0) { hook::SWITCH.store(false, Relaxed); self.alt_end(false) } }
         #[cfg(debug_assertions)]
         if let Some(f) = std::env::var("RUSTY_TAB").ok() { if let Ok(t) = std::fs::read_to_string(&f) { let _ = std::fs::remove_file(f); for x in t.split_whitespace() { if let Some(e) = x.strip_prefix('e').and_then(|e| e.parse().ok()) { self.act(0, A::AltTab(e), false) } else if x == "p" { self.open_panel_on(0, P::Look) } else if let Ok(d) = x.parse() { post(Msg::Tab(d)) } } } }
+        crate::latido::step("segundo: música");
         if self.lvl_on && self.ticks % 4 == 0 { self.follow() }
         self.beat_sync();
         let n = now();
         let mut ch = n.min != self.st.now.min || n.date != self.st.now.date;
         if n.date != self.st.now.date && self.st.cal_day == self.st.now.date { self.st.cal_day = n.date; self.st.cal_month = Date { d: 1, ..n.date } }
         self.st.now = n;
+        crate::latido::step("segundo: barra de Windows");
         if !self.keep { taskbar::hide(false); if self.ticks % 5 == 0 { tray::raise(); self.rebook(); if self.st.cfg.wall.on != 0 { self.wall_sync() } if self.st.cfg.only_ours && taskbar::snap_on() { self.snap() } } }
         if self.g.gate.retry() { ch = true; if let Some(c) = &mut self.alt { c.need = true } if let Some(o) = &mut self.ov { o.need = true } }
         let act = self.st.active; self.shots.place(act);
+        crate::latido::step("segundo: sonido");
         if self.ticks % 30 == 0 { self.mute.retain(|_, t| t.elapsed().as_secs() < 3) }
         if self.ticks % 3 == 0 { if let Some(a) = &mut self.audio { if a.refresh() { (self.st.vol, self.st.mute) = a.get(); self.st.out_name = a.name.clone(); ch = true } } let k = self.st.tray.len(); self.st.tray.retain(|t| { let ok = unsafe { IsWindow(Some(shell::h(t.hwnd))).as_bool() }; if !ok { tray::forget(t) } ok }); ch |= k != self.st.tray.len(); ch |= self.upd_tick() }
+        crate::latido::step("segundo: temporizador y avisos");
         // Temporizador
         if let Some(e) = self.st.timer.end { ch = true; if Instant::now() >= e { let m = self.st.timer.total; let d = self.st.cfg.timer_min * 60; self.st.timer = Timer { total: d, left: d as f64, end: None }; unsafe { let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK); } self.toast(ToastKind::Info, "reloj", "Temporizador", "Se acabó el tiempo", &format!("Han pasado {}", ordenes::span(m)), 60) } }
         // Apagado programado: avisa un minuto antes. Si el PC estaba dormido a esa hora, ya no se apaga
@@ -627,10 +736,15 @@ impl App {
         if self.wait.is_some_and(|t| t.elapsed().as_secs() > 60) { self.wait = None; self.next(); self.ia_done() }
         ch |= self.ia_tick();
         if self.st.voz.as_ref().and_then(|v| v.end).is_some_and(|e| Instant::now() > e.1) { self.st.voz = None; ch = true }
+        crate::latido::step("segundo: guardar");
         if self.dirty_cfg { self.dirty_cfg = false; save("ajustes.json", &self.st.cfg) }
         if self.dirty_note { self.save_note(); ch = true }
         if self.ticks % 60 == 0 && self.st.toast.as_ref().is_none_or(|t| t.kind != ToastKind::Resume) { self.save_session() }
+        crate::latido::step("segundo: pantalla completa");
         self.check_full();
+        if self.ticks % 3 == 0 { self.banner_sync() }
+        self.autos();
+        hook::VOL.store((!self.keep || (cfg!(debug_assertions) && std::env::var("RUSTY_TECLAVOL").is_ok())) && self.audio.as_ref().is_some_and(|a| a.on()), Relaxed);
         if ch { self.dirty() }
     }
     pub fn save_session(&self) { let mut v = shell::capture(&self.st.apps); for p in &mut v { p.title.clear() } save("sesion.json", &(boot_min(), v)) }
@@ -662,6 +776,7 @@ impl App {
         if matches!(p, P::Zones | P::ZoneEdit) { if p == P::Zones { let h = self.bars[b].hmon.0 as isize; let was = self.st.zone_to.filter(|_| back); self.st.zone_to = if self.st.cfg.zone_all { None } else { was.or(self.st.screens.iter().position(|s| s.h == h)) } } let (wk, ..) = shell::monitor(self.st.zone_to.and_then(|k| self.st.screens.get(k)).map_or(self.bars[b].hmon, |s| HMONITOR(s.h as _))); self.st.aspect = (wk[2] - wk[0]) as f32 / (wk[3] - wk[1]).max(1) as f32; self.st.can_undo = !self.before.is_empty() }
         self.st.focus = match p { P::Launcher => { self.st.search.set(""); self.st.results.clear(); Some(Field::Search) } P::Notes if !self.st.notes.is_empty() => Some(Field::Note), P::Calendar => Some(Field::Cal), P::CallLink if !matches!(self.st.link, discord::Link::On(_)) => Some(Field::Cid), P::ModoWeb => { self.st.web_at = modos::web_first(&self.st); self.st.web_ed.set(""); self.st.web_at.map(|_| Field::Web) } _ => None };
         self.blink();
+        if p == P::Music { self.mus_read() }
         // Pruebas: sin quitar el teclado a quien lo tenga
         #[cfg(debug_assertions)]
         if std::env::var("RUSTY_LATERAL").is_ok() { return }
@@ -841,6 +956,7 @@ impl App {
         if (q.w - q.h).abs() < 1.0 && q.w > 80.0 { let t = ((x - q.cx()).atan2(-(y - q.cy())) / std::f32::consts::TAU + 1.0).fract(); v = (((t + 0.375).fract()) / 0.75).clamp(0.0, 1.0); if (t + 0.375).fract() > 0.875 { v = 0.0 } }
         match a {
             A::Vol => { if let Some(d) = &self.audio { d.set(v) } self.st.vol = v; self.st.mute = v < 0.005 }
+            A::MusVol => self.mus_put(v),
             A::Bright => { self.st.sys.bright = Some(v); let _ = self.sys.send(sysinfo::Cmd::Bright(v)); }
             A::CallAll => { if let Some(c) = &mut self.st.call { c.eco.vol = v } llamada::send(llamada::Cmd::Vol(v)) }
             A::CallVol(k) => if let Some(p) = self.st.call.as_mut().and_then(|c| c.sala.as_mut()).and_then(|s| s.people.get_mut(k as usize)) { p.vol = v * 200.0 },
@@ -879,6 +995,7 @@ impl App {
         w.need = true;
         if let Some(p) = w.bar.panel {
             self.st.ctx = None; self.st.modo_open = false;
+            if p == P::Music && self.st.media.is_some() { let v = (self.st.mus_vol.unwrap_or(1.0) + delta * 0.02).clamp(0.0, 1.0); self.mus_put(v); self.dirty(); return }
             if matches!(p, P::Control | P::Music) || p.host() != Isl::Status && w.bar.at(x, y).is_some_and(|h| h.1 == A::Open(P::Control)) { let v = (self.st.vol + delta * 0.02).clamp(0.0, 1.0); if let Some(a) = &self.audio { a.set(v) } return }
             let s = w.bar.i.scroll.entry(p).or_default();
             s.0 = (s.0 - delta * 88.0).clamp(0.0, s.2);
@@ -889,6 +1006,7 @@ impl App {
         if let Some((_, A::App(k))) = w.bar.at(x, y) {
             let Some(app) = self.st.apps.get(k) else { return };
             let (exe, icon) = (app.exe.to_lowercase(), app.icon.clone());
+            if spoty(&exe) && crate::spoti::has_vol() { return crate::spoti::vol(crate::spoti::Vol::Step(delta * 0.02)) }
             if let Some(v) = self.audio.as_ref().and_then(|a| a.app(delta * 0.02, |p| !exe.is_empty() && shell::pid_exe(p).to_lowercase() == exe)) { self.osd(Some(icon), v, false, false) }
             return;
         }
@@ -896,6 +1014,27 @@ impl App {
         if let Some(a) = &self.audio { a.set(v) }
         self.st.vol = v;
         self.osd(None, v, false, false);
+    }
+    /// Las teclas de volumen, de dos en dos como Windows.
+    fn vol_key(&mut self, d: i8) {
+        let Some(a) = &self.audio else { return };
+        let (v, mu) = a.get();
+        let (v, mu) = if d == 0 { a.mute(!mu); (v, !mu) } else { let v = ((v * 50.0).round() / 50.0 + d as f32 * 0.02).clamp(0.0, 1.0); a.set(v); a.mute(false); (v, false) };
+        self.st.vol = v; self.st.mute = mu;
+        if self.panel_is(&[P::Control]) { self.dirty() } else { self.osd(None, v, mu, false) }
+    }
+    /// Volumen de quien pone la música: el suyo propio si es Spotify; si no, el que Windows le da a esa app.
+    fn mus_exe(&self) -> Option<String> { let m = self.st.media.as_ref()?; let p = self.player(); Some(if p.is_empty() && m.app.to_lowercase().contains("spotify") { r"\spotify.exe".into() } else { p }) }
+    fn mus_read(&mut self) {
+        let Some(e) = self.mus_exe() else { return };
+        if spoty(&e) && crate::spoti::has_vol() { return crate::spoti::vol(crate::spoti::Vol::Read) }
+        self.st.mus_vol = self.audio.as_ref().and_then(|a| a.app_get(|p| !e.is_empty() && shell::pid_exe(p).to_lowercase() == e));
+    }
+    fn mus_put(&mut self, v: f32) {
+        let Some(e) = self.mus_exe() else { return };
+        self.st.mus_vol = Some(v);
+        if spoty(&e) && crate::spoti::has_vol() { crate::spoti::vol(crate::spoti::Vol::Set(v)) }
+        else if let Some(a) = &self.audio { a.app_put(Ok(v), |p| !e.is_empty() && shell::pid_exe(p).to_lowercase() == e); }
     }
     fn caret(&mut self, b: usize, f: Field, x: f32, y: f32, drag: bool) {
         let Some(q) = self.bars[b].bar.i.fields.iter().find(|q| q.f == f) else { return };
@@ -931,16 +1070,23 @@ impl App {
         let e = self.st.edit(f);
         let old = e.text.len();
         match vk {
-            VK_UP | VK_DOWN if f == Field::Note => if let Some((w, s, we)) = line {
-                let (_, cx, cy, lh) = g.edit(&Edit { anchor: e.caret, ..e.clone() }, 0.0, -90000.0, w, s, we, true, false, false, WHITE, WHITE);
-                let t = g.hit(&e.text, cx, cy + if vk == VK_UP { -lh / 2.0 } else { lh * 1.5 }, w, s, we, true);
-                e.mv(t, shift)
+            VK_UP if f == Field::Note && ctrl => e.par_up(shift),
+            VK_DOWN if f == Field::Note && ctrl => e.par_down(shift),
+            VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT if f == Field::Note => if let Some((w, s, we)) = line {
+                let (x, y, lh) = g.spot(&e.text, e.caret, w, s, we, true);
+                let x = e.goal.unwrap_or(x);
+                let n = match vk { VK_UP => -1.0, VK_DOWN => 1.0, VK_PRIOR => -10.0, _ => 10.0 };
+                let to = y + lh * (0.5 + n);
+                // Más allá de la primera o la última línea: al principio o al final
+                let t = if to < 0.0 { 0 } else { g.hit(&e.text, x, to, w, s, we, true) };
+                e.mv(t, shift);
+                e.goal = Some(x)
             },
             VK_TAB if matches!(f, Field::Cid | Field::Sec) => { self.st.focus = Some(if f == Field::Cid { Field::Sec } else { Field::Cid }); self.dirty(); return true }
             VK_RETURN => match f { Field::Dm => { self.act(b, A::CallSay, false); return true } Field::Cid => { self.st.focus = Some(Field::Sec); self.dirty(); return true } Field::Sec => { self.act(b, A::CallLink, false); return true } Field::Note => e.insert("\n"), Field::Todo => { self.act(b, A::TodoAdd, false); return true } Field::Cal => { self.act(b, A::EvAdd, false); return true } Field::Zone => { self.act(b, A::ZSave, false); return true } Field::Modo => { self.act(b, A::Back, false); return true } Field::Web => { self.act(b, A::WebOk, false); return true } _ => {} },
             _ => if !write(e, vk, ctrl, shift, f == Field::Note) { return false },
         }
-        if e.text.len() != old || matches!(vk.0 as u8, b'V' | b'X') { self.changed(f) }
+        if e.text.len() != old || (ctrl && matches!(vk.0 as u8, b'V' | b'X' | b'Z' | b'Y')) { self.changed(f) }
         true
     }
     pub fn char(&mut self, c: char) {
@@ -969,7 +1115,7 @@ impl App {
         self.dirty();
         let cfg = |s: &mut Self| s.dirty_cfg = true;
         match a {
-            A::None | A::Install | A::Vol | A::Bright | A::Seek | A::Opacity | A::Hue | A::ZGap | A::ZCut(_) | A::Ink(_) | A::AirAmt | A::BeatAmt | A::WallS(_) | A::Zone(..) => {}
+            A::None | A::Install | A::Vol | A::MusVol | A::Bright | A::Seek | A::Opacity | A::Hue | A::ZGap | A::ZCut(_) | A::Ink(_) | A::AirAmt | A::BeatAmt | A::WallS(_) | A::Zone(..) => {}
             A::Island(_) => {}
             A::Open(P::Look) if self.open_panel().and_then(|(_, p)| panels::fam(p)).is_some() => { self.st.look = self.open_panel().and_then(|(_, p)| panels::fam(p)).unwrap_or(0); let d = self.st.cfg.look_of(panels::FAMS[self.st.look].0); self.open_panel_on(b, P::Look); for x in &mut self.bars { x.bar.i.slide = d as f32 } }
             A::Open(p) => if self.panel_is(&[p]) { self.close_panel(true) } else { if p == P::Calendar { self.st.cal_day = self.st.now.date; self.st.cal_month = Date { d: 1, ..self.st.now.date } } self.open_panel_on(b, p) },
@@ -1070,6 +1216,7 @@ impl App {
             A::NotifClear => { let _ = self.notif.send(notif::Cmd::Clear); self.st.notifs.clear() }
             A::NotifX(id) => { let _ = self.notif.send(notif::Cmd::Remove(id)); self.st.notifs.retain(|n| n.id != id) }
             A::NotifGo(k) => if let Some(n) = self.st.notifs.get(k).cloned() { self.close_panel(false); self.open_app(&n.aumid); self.act(b, A::NotifX(n.id), false) },
+            A::ToastGo if self.go_note.is_some() => { let p = self.go_note.take(); self.st.toast = None; self.show_note(b, p) }
             A::ToastGo => { let n = self.st.notifs.iter().find(|n| n.id == self.toast_id).cloned(); self.st.toast = None; if let Some(n) = n { self.open_app(&n.aumid); self.act(b, A::NotifX(n.id), false) } }
             A::ToastX => self.st.toast = None,
             A::UpdLook => self.upd_look(true),
@@ -1079,13 +1226,12 @@ impl App {
             A::ToastCopy => if let Some(t) = &mut self.st.toast { porta::copy(&t.title, true); t.copied = true; t.until = Instant::now() + Duration::from_secs(2) },
             A::ResumeYes => { self.st.toast = None; let s = std::mem::take(&mut self.prev_session); shell::restore(s, vec![]) }
             A::ResumeNo => self.st.toast = None,
+            A::EncGo(k) => { let p = self.st.encargos.get(k as usize).and_then(|e| e.end.as_ref()?.2.clone()); self.show_note(b, p) }
+            A::EncX(k) => if (k as usize) < self.st.encargos.len() { let e = self.st.encargos.remove(k as usize); e.halt(); if self.st.encargos.is_empty() && self.bars.get(b).is_some_and(|b| b.bar.panel == Some(P::Encargos)) { self.close_panel(false) } self.dirty() },
             A::Note(k) => { if self.dirty_note { self.save_note() } if let Some(n) = self.st.notes.get(k) { let t = n.text.clone(); self.st.note_i = k; self.st.note_ed.set(&t); self.st.focus = Some(Field::Note); self.blink() } }
             A::NoteNew => {
                 if self.dirty_note { self.save_note() }
-                let n = self.st.now;
-                let base = format!("{}-{:02}-{:02} {:02}.{:02}.{:02}", n.date.y, n.date.m, n.date.d, n.h, n.min, n.s);
-                let mut path = dir().join("notas").join(format!("{base}.txt"));
-                let mut k = 2; while path.exists() || self.st.notes.iter().any(|n| n.path == path) { path = dir().join("notas").join(format!("{base} {k}.txt")); k += 1 }
+                let path = self.note_path();
                 self.st.notes.insert(0, Note { path, text: String::new() });
                 self.st.note_i = 0; self.st.note_ed.set(""); self.st.focus = Some(Field::Note); self.blink()
             }
@@ -1104,7 +1250,8 @@ impl App {
             A::LookOf(k) => self.st.look = k as usize,
             A::AltTab(k) => { self.st.cfg.alt = k; hook::ALTTAB.store(k < 3, Relaxed); cfg(self) }
             A::Disk(c) => { self.close_panel(false); shell::open(&format!("{c}:\\")) }
-            A::Popups => { self.st.cfg.popups ^= true; cfg(self) }
+            A::Popups => { self.st.cfg.popups ^= true; cfg(self); self.banner_sync() }
+            A::Bub(k) => { self.st.cfg.bub = k; self.burs.clear(); cfg(self) }
             A::Voice => { self.st.cfg.voice ^= true; hook::VOICE.store(self.st.cfg.voice, Relaxed); cfg(self) }
             A::CallAll | A::CallVol(_) => {}
             A::CallMic => { let v = !self.st.call.as_ref().is_some_and(|c| c.mic_off); self.call_mic(v) }
@@ -1173,7 +1320,7 @@ impl App {
             A::Clips => { self.st.cfg.clips ^= true; cfg(self) }
             A::ModoList => self.st.modo_open = !self.st.modo_open,
             A::Modo(k) => { self.st.modo_open = false; let to = if self.st.cfg.modo == Some(k) { None } else { Some(k) }; self.modo(to) }
-            A::ModoEdit(k) => if let Some(m) = self.st.cfg.modos.get(k) { let n = m.name.clone(); self.st.med = Some(k); self.st.modo_ed.set(&n); goxlr::send(goxlr::Cmd::Peek); self.open_panel_on(b, P::ModoEdit) },
+            A::ModoEdit(k) => if let Some(m) = self.st.cfg.modos.get(k) { let n = m.name.clone(); self.st.med = Some(k); self.st.modo_ed.set(&n); goxlr::send(goxlr::Cmd::Peek); if self.st.listas.is_empty() && crate::spoti::here() { std::thread::spawn(|| post(Msg::Listas(crate::spoti::my_lists()))); } self.open_panel_on(b, P::ModoEdit) },
             A::ModoNew => if self.st.cfg.modos.len() < modos::MAX {
                 let k = self.st.cfg.modos.len();
                 self.st.cfg.modos.push(modos::Modo { name: format!("Modo {}", k + 1), icon: 7, ..Default::default() });
@@ -1181,13 +1328,14 @@ impl App {
             },
             A::ModoDel => if let Some(k) = self.st.med.take().filter(|k| *k < self.st.cfg.modos.len()) {
                 if self.st.cfg.modo == Some(k) { self.modo(None) }
+                self.by = None;
                 self.st.cfg.modos.remove(k);
                 self.st.cfg.modo = self.st.cfg.modo.map(|m| if m > k { m - 1 } else { m });
                 if self.st.cfg.modo_last > k { self.st.cfg.modo_last -= 1 }
                 cfg(self); self.open_panel_on(b, P::Modos)
             },
             A::ModoIcon(i) => if let Some(m) = self.st.med.and_then(|k| self.st.cfg.modos.get_mut(k)) { m.icon = i; cfg(self) },
-            A::ModoApps(on) => { let mut v = if on { shell::capture(&self.st.apps) } else { vec![] }; for p in &mut v { if !modos::browser(p) { p.title.clear() } } if let Some(m) = self.st.med.and_then(|k| self.st.cfg.modos.get_mut(k)) { modos::keep_pages(&m.apps, &mut v); m.apps = v; cfg(self) } }
+            A::ModoApps(on) => { let mut v: Vec<Placed> = if on { shell::capture_seen(&self.st.apps).into_iter().map(|x| x.1).collect() } else { vec![] }; for p in &mut v { if !modos::browser(p) { p.title.clear() } } if let Some(m) = self.st.med.and_then(|k| self.st.cfg.modos.get_mut(k)) { modos::keep_pages(&m.apps, &mut v); m.apps = v; cfg(self) } }
             A::WebEdit(j, k) => {
                 let (j, k) = (j as usize, self.web_step(j, k));
                 let Some(p) = self.st.med.and_then(|m| self.st.cfg.modos.get(m)).and_then(|m| m.apps.get(j)) else { return };
@@ -1198,6 +1346,7 @@ impl App {
             A::WebOk => { let at = self.st.web_at; let new = at.zip(self.st.med).is_some_and(|((j, k), m)| !self.st.web_ed.text.trim().is_empty() && self.st.cfg.modos.get(m).and_then(|m| m.apps.get(j)).is_some_and(|p| k == p.pages.len() && k + 1 < modos::PAGES)); self.web_done(); self.st.focus = None; if let (true, Some((j, k))) = (new, at) { self.act(b, A::WebEdit(j as u8, k as u8 + 1), false) } }
             A::WebDel(j, k) => { if self.st.web_at == Some((j as usize, k as usize)) { self.st.web_at = None } let k = self.web_step(j, k); self.st.focus = None; if let Some(p) = self.st.med.and_then(|m| self.st.cfg.modos.get_mut(m)).and_then(|m| m.apps.get_mut(j as usize)) { if k < p.pages.len() { p.pages.remove(k); cfg(self) } } }
             A::ModoSet(row, d) => { modos::turn_row(&mut self.st, row, d); cfg(self) }
+            A::Auto(row, d) => { rutinas::set(&mut self.st, row, d); cfg(self) }
             // Con varias pantallas el panel se queda abierto, para poder elegir la de otra
             A::Layout(k) => { let v = self.targets(b); if v.len() == 1 && self.st.screens.len() < 2 { self.close_panel(true) } self.layouts(v.into_iter().map(|m| (m, k)).collect()) }
             A::Screen(k) => { self.st.zone_to = Some(k as usize).filter(|k| *k < self.st.screens.len()); self.st.cfg.zone_all = self.st.zone_to.is_none(); if let Some(s) = self.st.zone_to.and_then(|k| self.st.screens.get(k)) { self.st.aspect = s.aspect } cfg(self) }
@@ -1271,6 +1420,52 @@ impl App {
     fn undo(&mut self) { shell::undo(std::mem::take(&mut self.before)); if let Some(z) = self.was.take() { self.st.cfg.zone_of = z; self.dirty_cfg = true } }
     fn tile(&mut self, ms: Vec<HMONITOR>) { let v = ms.into_iter().map(|m| { let mut ws = shell::arrangeable(m); ws.truncate(9); let z = zones::mosaic(ws.len()); (m, ws.into_iter().zip(z).collect()) }).collect(); self.put(v, false) }
     /// Aplica una plantilla: la ventana activa va a la zona mayor y las siguientes, a las demás.
+    /// Guarda con un nombre lo que hay a la vista: ventanas, perfil del GoXLR y la lista que suena. Si ya existía, lo pone al día.
+    fn learn(&mut self, name: &str) {
+        let name = name.trim();
+        let mut cs = name.chars();
+        let name: String = cs.next().map(|c| c.to_uppercase().collect::<String>() + cs.as_str()).unwrap_or_default();
+        let p = |s: &str| crate::frases::plain(s);
+        let k = match self.st.cfg.modos.iter().position(|m| p(&m.name) == p(&name)) {
+            Some(k) => k,
+            None if self.st.cfg.modos.len() >= modos::MAX => return self.toast(ToastKind::Info, "o_x", "Rutinas", "Ya no caben más modos", &format!("Hay {}. Borra uno en Modos y vuelve a pedírmelo", modos::MAX), 7),
+            None => { self.st.cfg.modos.push(modos::Modo { icon: rutinas::icon_for(&name), name: name.clone(), ..Default::default() }); self.st.cfg.modos.len() - 1 }
+        };
+        let (ws, mut v): (Vec<isize>, Vec<Placed>) = shell::capture_seen(&self.st.apps).into_iter().unzip();
+        for p in &mut v { if !modos::browser(p) { p.title.clear() } }
+        let gx = self.st.gx.as_ref().map(|x| x.profile.clone()).filter(|p| !p.is_empty());
+        let m = &mut self.st.cfg.modos[k];
+        modos::keep_pages(&m.apps, &mut v);
+        m.apps = v.clone();
+        if gx.is_some() { m.set.gx = gx }
+        let (n, i, m) = (m.name.clone(), m.icon, m.clone());
+        self.dirty_cfg = true;
+        self.toast(ToastKind::Info, &format!("modo{i}"), "Rutinas", &format!("Recordado: {n}"), &modos::summary(&self.st, &m), 6);
+        // Se enseña lo guardado, salvo con un juego delante
+        let b = self.cursor_bar();
+        if !self.bars.get(b).is_some_and(|b| b.cover) { self.act(b, A::ModoEdit(k), false) }
+        com_thread("aprender", false, move || {
+            let pages: Vec<(usize, String)> = v.iter().zip(&ws).enumerate().filter(|(_, (p, _))| modos::browser(p) && p.pages.is_empty()).filter_map(|(k, (p, w))| { let u = rutinas::page_of(*w)?; let mut p = p.clone(); p.pages = vec![u.clone()]; shell::own(*w, &p); Some((k, u)) }).collect();
+            let list = if crate::spoti::here() { crate::spoti::now_list() } else { None };
+            post(Msg::Learn(n, pages, list));
+        });
+    }
+    /// Una vez por segundo: si toca poner una rutina, se pone; si la que se puso sola ya no pinta nada, se quita.
+    fn autos(&mut self) {
+        let now = rutinas::Foto::take(&self.st);
+        let Some(was) = self.foto.replace(now.clone()) else { return };
+        if let Some((k, p, n)) = &mut self.by {
+            if self.st.cfg.modo != Some(*k) { self.by = None }
+            // Un programa que se reinicia no cuenta: se le dan unos segundos
+            else if rutinas::over(p, &now) { *n += 1; if *n >= 6 { self.by = None; self.modo(None) } } else { *n = 0 }
+        }
+        let Some((k, p)) = rutinas::due(&self.st.cfg.modos, &was, &now) else { return };
+        if self.st.cfg.modo == Some(k) { return }
+        self.modo(Some(k));
+        let why = match &p { rutinas::Porque::Hora => format!("Son las {}", hhmm(self.st.now.mins())), rutinas::Porque::Llamada => "Has entrado en una llamada".into(), rutinas::Porque::App(e) => format!("Has abierto {}", self.st.apps.iter().find(|a| a.exe.to_lowercase().ends_with(e.as_str())).map_or(e.as_str(), |a| &a.name)) };
+        if let Some(t) = &mut self.st.toast { t.app = why; t.until = Instant::now() + Duration::from_secs(6) }
+        self.by = Some((k, p, 0));
+    }
     /// Pone un modo, cambia de uno a otro o, con `None`, lo quita y devuelve cada cosa a su sitio.
     fn modo(&mut self, to: Option<usize>) {
         let new = to.and_then(|k| self.st.cfg.modos.get(k)).cloned();
@@ -1295,6 +1490,7 @@ impl App {
         if let (Some(p), Some(x)) = (ch.gx, &self.st.gx) { let s = x.serial.clone(); self.st.gx_want = Some(p.clone()); self.st.gx_seq += 1; goxlr::send(goxlr::Cmd::Load(self.st.gx_seq, s, p)) }
         let (icon, title, body) = match &new { Some(m) => (format!("modo{}", m.icon), format!("Modo {}", m.name), modos::summary(&self.st, m)), None => ("campana".into(), format!("Modo {old} quitado"), "Todo vuelve a como estaba".into()) };
         self.toast(ToastKind::Info, &icon, "Modos", &title, if kept { "El perfil del GoXLR sigue igual: tiene uniones sin guardar" } else { &body }, if kept { 8 } else { 3 });
+        if let Some(l) = new.as_ref().and_then(|m| m.lista.clone()) { std::thread::spawn(move || if let Err(e) = crate::spoti::put_list(&l) { post(Msg::Spoti(Err(e))) }); }
         if let Some(m) = new {
             if !m.apps.is_empty() { self.close_panel(false); let v = m.layouts(&self.st.screens); shell::restore(m.apps, v) }
             else { let v = m.layouts(&self.st.screens); if !v.is_empty() { self.close_panel(true); self.lay_named(v) } }
@@ -1637,6 +1833,7 @@ fn verdict(t: Option<Toast>) -> (bool, String) {
 /// Cuántas líneas de antes ya no están.
 fn lost(old: &str, new: &str) -> usize { old.lines().map(str::trim).filter(|l| !l.is_empty() && !new.contains(l)).count() }
 fn hard(o: &Orden) -> bool { matches!(o, Orden::Abrir(..) | Orden::Cerrar(_) | Orden::Cuelga | Orden::Apagar(_) | Orden::Reiniciar(_)) }
+fn t_line(s: &str) -> String { s.split_whitespace().collect::<Vec<_>>().join(" ") }
 fn power(how: &str) { use std::os::windows::process::CommandExt; let _ = std::process::Command::new("shutdown").args([how, "/t", "0"]).creation_flags(0x0800_0000).spawn(); }
 fn recycle(p: &std::path::Path) { unsafe {
     use windows::Win32::UI::Shell::*;
@@ -1675,6 +1872,8 @@ fn write(e: &mut Edit, vk: VIRTUAL_KEY, ctrl: bool, shift: bool, multi: bool) ->
         VK_BACK => e.back(ctrl), VK_DELETE => e.del(ctrl),
         _ if ctrl => match vk.0 as u8 {
             b'A' => { e.anchor = 0; e.caret = e.text.len() }
+            b'Z' => { e.undo(shift); }
+            b'Y' => { e.undo(true); }
             c @ (b'C' | b'X') => { let r = e.sel(); if !r.is_empty() { shell::copy(&e.text[r]); if c == b'X' { e.insert("") } } }
             b'V' => if let Some(t) = shell::paste() { let t = t.replace("\r\n", "\n").replace('\r', "\n"); e.insert(&if multi { t } else { t.replace('\n', " ") }) },
             _ => return false,
@@ -1927,6 +2126,7 @@ impl App {
             Orden::VolApp(q, d, v) => {
                 let (exe, icon) = (self.exe_of(&q), q.icon.clone());
                 let is = |p| !exe.is_empty() && shell::pid_exe(p).to_lowercase() == exe;
+                if spoty(&exe) && crate::spoti::has_vol() { crate::spoti::vol(match d { Some(d) => crate::spoti::Vol::Step(d as f32 / 100.0), None => crate::spoti::Vol::Set(v as f32 / 100.0) }); if d.is_none() { self.st.mus_vol = Some(v as f32 / 100.0); self.osd(Some(icon), v as f32 / 100.0, false, false) } return }
                 let r = self.audio.as_ref().and_then(|a| match d { Some(d) => a.app(d as f32 / 100.0, is), None => a.app_put(Ok(v as f32 / 100.0), is).then_some(v as f32 / 100.0) });
                 match r { Some(v) => self.osd(Some(icon), v, false, false), None => say(self, "o_mute", &format!("{} no está sonando", q.name), "") }
             }
@@ -1939,6 +2139,19 @@ impl App {
             Orden::Sordo(on) => self.call_deaf(on),
             Orden::Cuelga => if self.st.call.as_ref().is_some_and(|c| c.sala.is_some()) { discord::send(discord::Cmd::Hang) } else { let b = self.cursor_bar(); self.open_panel_on(b, P::CallLink) },
             Orden::SinModo => self.modo(None),
+            Orden::Recuerda(n) => self.learn(&n),
+            Orden::Encargo(t) => match self.charge(&t) { Ok(()) => self.toast(ToastKind::Info, ia::badge(), "Encargo", "En ello", &t, 4), Err(e) => self.toast(ToastKind::Info, "o_x", "Encargo", "No se puede", &e, 6) },
+            Orden::Cuando(k, h, d, v, call, never) => {
+                let a: Vec<rutinas::Abre> = v.iter().map(|q| rutinas::Abre { name: q.name.clone(), exe: self.exe_of(q), icon: q.icon.clone() }).filter(|a| !a.exe.is_empty()).collect();
+                let Some(m) = self.st.cfg.modos.get_mut(k) else { return };
+                if never { m.cuando = Default::default() }
+                if h.is_some() { m.cuando.hora = h; m.cuando.dias = d }
+                for x in a { if !m.cuando.apps.iter().any(|y| y.exe.eq_ignore_ascii_case(&x.exe)) { m.cuando.apps.push(x) } }
+                if let Some(c) = call { m.cuando.llamada = c }
+                let (i, n, t) = (m.icon, m.name.clone(), if m.cuando.any() { m.cuando.text() } else { "Solo a mano".into() });
+                self.dirty_cfg = true;
+                self.toast(ToastKind::Info, &format!("modo{i}"), "Rutinas", &format!("{n} se pone solo"), &t, 5)
+            }
             Orden::Actualizar => { let b = self.cursor_bar(); self.act(b, A::UpdNow, false) }
             Orden::Tarea(t) => { say(self, "o_todo", &t, "Está en tus tareas"); self.st.cfg.todos.insert(0, Todo { text: t, done: false }); self.dirty_cfg = true }
             Orden::Evento(t) => { let (_, n, d) = Orden::Evento(t.clone()).show(&self.st); self.st.cal_ed.set(&t); self.act(0, A::EvAdd, false); say(self, "campana", &n, &d) }
@@ -2149,7 +2362,7 @@ impl App {
         t += &format!("\nPantallas, de izquierda a derecha: {}", st.screens.iter().enumerate().map(|(k, s)| format!("{}{}{}{}", s.n, if s.main { " (principal)" } else { "" }, if k == here { " (el usuario está aquí)" } else { "" }, if n > 1 && s.aspect < 1.0 { " (vertical)" } else { "" })).collect::<Vec<_>>().join("; "));
         t += &format!("\nApps abiertas: {}", st.apps.iter().filter(|a| !a.wins.is_empty()).map(|a| if a.wins.len() > 1 { format!("{} ({} ventanas)", a.name, a.wins.len()) } else { a.name.clone() }).collect::<Vec<_>>().join(", "));
         t += &format!("\nOtras apps que tiene (hay más): {}", voc.some(45).into_iter().filter(|n| !st.apps.iter().any(|a| !a.wins.is_empty() && a.name == *n)).collect::<Vec<_>>().join(", "));
-        t += &format!("\nModos: {}. Puesto: {}", st.cfg.modos.iter().map(|m| m.name.as_str()).collect::<Vec<_>>().join(", "), st.cfg.modo.and_then(|k| st.cfg.modos.get(k)).map_or("ninguno", |m| &m.name));
+        t += &format!("\nModos: {}. Puesto: {}", st.cfg.modos.iter().map(|m| if m.cuando.any() { format!("{} (se pone solo: {})", m.name, m.cuando.text()) } else { m.name.clone() }).collect::<Vec<_>>().join(", "), st.cfg.modo.and_then(|k| st.cfg.modos.get(k)).map_or("ninguno", |m| &m.name));
         t += &format!("\nPlantillas de ventanas: {}", st.cfg.layouts.iter().map(|l| l.name.as_str()).collect::<Vec<_>>().join(", "));
         t += &format!("\nFondos: windows, {}. Volumen {} %{}", crate::walls::NAMES.join(", "), (st.vol * 100.0).round(), if st.mute { ", en silencio" } else { "" });
         if let Some(m) = &st.media { t += &format!("\n{} en {}: «{}» de {}", if m.playing { "Suena" } else { "En pausa" }, m.app, m.title, m.artist) }
@@ -2337,6 +2550,7 @@ impl App {
                 }
                 (k, true, if what == 2 { "Se le ha pedido que se cierre; puede preguntar si guardar" } else { "Hecho" }.into())
             }
+            Haz::Orden(Orden::Encargo(t)) => { let k = step(self, "o_ia", &format!("Encargo: {}", t.chars().take(60).collect::<String>())); match self.charge(&t) { Ok(()) => (k, true, "En marcha. Dile que le avisarás cuando acabe".into()), Err(e) => (k, false, e) } }
             Haz::Orden(o) => {
                 let (mut icon, mut text, sub) = { let s = o.show(&self.st); (s.0.to_string(), s.1, s.2) };
                 match &o {

@@ -8,6 +8,9 @@ pub enum Orden {
     /// Apagar o reiniciar dentro de tantos segundos; 0 es ahora mismo.
     Apagar(u32), Reiniciar(u32), Cancelar, Suspender, Bloquear,
     Tempo(u32), ParaTempo, Energia(u8), Volumen(u8), Silencio(bool), Modo(usize), SinModo, Actualizar,
+    /** Encargo en segundo plano para otro Claude. */ Encargo(String),
+    /// Rutinas: guardar lo que hay a la vista con un nombre, y cuándo se pone sola (hora, días, apps, llamadas y si antes se olvida lo que tuviera).
+    Recuerda(String), Cuando(usize, Option<u16>, u8, Vec<Quien>, Option<bool>, bool),
     /// Colocar ventanas, abrir y cerrar apps, fondos y paneles.
     Plantilla(usize, Option<Donde>), Mosaico(Option<Donde>), Abrir(Vec<Quien>, Como), Cerrar(Vec<Quien>), Fondo(u8), Panel(crate::ui::P), Escritorio, Deshacer,
     /// Sonido: subir o bajar, una app (cuánto o a cuánto) y silenciarla, y la música (pausa, sigue, siguiente, anterior).
@@ -90,6 +93,14 @@ pub fn parse(text: &str, now: Now, modos: &[crate::modos::Modo], put: Option<usi
     }
     if let Some(r) = strip(t, &["temporizador", "temporizador de", "timer", "cuenta atras", "avisame en", "avisame dentro de"]) { let r = strip(r, &["de", "en"]).unwrap_or(r); return dur(r).map(Tempo) }
     if let Some(r) = strip(t, &["volumen", "vol"]) { return strip(r, &["al"]).unwrap_or(r).trim_end_matches('%').trim().parse::<u8>().ok().filter(|v| *v <= 100).map(Volumen) }
+    for h in ["en segundo plano", "encargate de", "te encargo", "encargo"] { if strip(t, &[h]).is_some_and(|r| r.split(' ').count() >= 2) { return Some(Encargo(text.trim().split_whitespace().skip(h.split(' ').count()).collect::<Vec<_>>().join(" "))) } }
+    if let Some(r) = t.strip_suffix(" en segundo plano").filter(|r| r.split(' ').count() >= 2) { return Some(Encargo(text.trim().split_whitespace().take(r.split(' ').count()).collect::<Vec<_>>().join(" "))) }
+    if let Some(n) = ["recuerda esto como", "recuerdame esto como", "guarda esto como", "guardame esto como", "aprende esto como", "aprendete esto como", "apunta esto como", "recuerda esta rutina como", "guarda esta rutina como"].iter().find(|h| strip(t, &[h]).is_some_and(|r| !r.is_empty())) {
+        let w: Vec<&str> = text.trim().split_whitespace().skip(n.split(' ').count()).collect();
+        let w = if w.len() > 1 && matches!(plain(w[0]).as_str(), "modo" | "rutina" | "el" | "la") { &w[1..] } else { &w[..] };
+        let n: String = w.join(" ").trim_matches(|c: char| !c.is_alphanumeric()).chars().take(24).collect();
+        if !n.is_empty() { return Some(Recuerda(n)) }
+    }
     if let Some(r) = strip(t, &["modo"]) { return modos.iter().position(|m| plain(&m.name) == r).map(Modo) }
     // Lo apuntado conserva mayúsculas y acentos
     let rest = |n: usize| text.trim().split_whitespace().skip(n).collect::<Vec<_>>().join(" ");
@@ -148,6 +159,9 @@ impl Orden {
             Spoti(p) => ("o_nota", format!("{} {}", if p.queue { "Añadir" } else { "Poner" }, p.label()), "Spotify".into()),
             Micro(off) => ("o_mic", if *off { "Silenciar tu micro" } else { "Activar tu micro" }.into(), "Discord".into()),
             Sordo(on) => ("o_mute", if *on { "Silenciar la llamada" } else { "Oír la llamada" }.into(), "Discord".into()), Cuelga => ("o_x", "Colgar la llamada".into(), "Discord".into()),
+            Encargo(t) => ("o_ia", format!("Encargo: {}", t.chars().take(70).collect::<String>()), "Claude lo hace en segundo plano y te lo deja en una nota".into()),
+            Recuerda(n) => ("modo7", format!("Recordar esto como «{n}»"), "Las ventanas a la vista, el GoXLR y la lista que suena".into()),
+            Cuando(k, h, _, v, c, _) => ("reloj", format!("{} se pone solo", st.cfg.modos.get(*k).map_or("", |m| &m.name)), [h.map(|h| format!("a las {}", hhmm(h))), (!v.is_empty()).then(|| format!("al abrir {}", join(v))), (*c == Some(true)).then(|| "al entrar en una llamada".into())].into_iter().flatten().collect::<Vec<_>>().join(", ")),
             SinModo => ("o_x", "Quitar el modo".into(), "Todo vuelve a como estaba".into()),
             Tarea(t) => ("o_todo", t.clone(), "Añadir a las tareas".into()),
             Evento(t) => { let p = parse_event(t, n); ("campana", p.title.clone(), format!("Recordatorio · {}{}", p.date.unwrap_or(n.date).largo(), p.time.map_or(String::new(), |h| format!(" a las {}", hhmm(h))))) }
@@ -185,7 +199,7 @@ mod tests {
     }
     #[test] fn ordenes() {
         for (s, o) in [("apagar en 30 min", Apagar(1800)), ("Apaga el PC dentro de una hora", Apagar(3600)), ("apagar", Apagar(0)), ("apagar a las 23:30", Apagar(2400)), ("apagar a las 22:00", Apagar(1390 * 60)), ("reiniciar ahora", Reiniciar(0)), ("cancelar", Cancelar),
-            ("temporizador 10", Tempo(600)), ("temporizador de 1h30", Tempo(5400)), ("timer 90s", Tempo(90)), ("modo ahorro", Energia(0)), ("Quitar modo ahorro", Energia(1)), ("modo jugar", Modo(0)), ("Modo Directo", Modo(1)), ("quitar modo", SinModo), ("Actualizar", Actualizar),
+            ("temporizador 10", Tempo(600)), ("temporizador de 1h30", Tempo(5400)), ("timer 90s", Tempo(90)), ("modo ahorro", Energia(0)), ("Quitar modo ahorro", Energia(1)), ("modo jugar", Modo(0)), ("Modo Directo", Modo(1)), ("quitar modo", SinModo), ("Encárgate de comparar tres monitores", Encargo("comparar tres monitores".into())), ("compárame estos monitores en segundo plano", Encargo("compárame estos monitores".into())), ("recuerda esto como «Directo»", Recuerda("Directo".into())), ("Guarda esto como rutina Noche de peli", Recuerda("Noche de peli".into())), ("aprende esto como modo estudio.", Recuerda("estudio".into())), ("Actualizar", Actualizar),
             ("volumen 30", Volumen(30)), ("vol 100%", Volumen(100)), ("silencio", Silencio(true)), ("tarea Comprar pan", Tarea("Comprar pan".into())), ("recuérdame llamar a Ana mañana a las 10", Evento("llamar a Ana mañana a las 10".into()))] { assert_eq!(p(s), Some(o), "{s}") }
         // Lo que se parece a una orden pero no lo es
         for s in ["apagar luces", "apagar en el salón", "temporizador", "volumen", "volumen 300", "modo avión", "tarea", "apagón", "recuérdame quién soy", "reiniciar router", "tareas", "vol"] { assert_eq!(p(s), None, "{s}") }

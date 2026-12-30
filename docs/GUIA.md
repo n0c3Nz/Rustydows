@@ -6,7 +6,7 @@ Tus ajustes, tareas y notas están en `%USERPROFILE%\Rustydows`. Borra esa carpe
 
 ## Qué hace cada cosa
 - **Clic en una isla:** se despliega. **Arrastrar una isla o un icono:** cambia el orden. **Esc:** cierra.
-- **Rueda sobre un icono:** volumen de esa app. **Rueda en el resto:** volumen general.
+- **Rueda sobre un icono:** volumen de esa app. **Rueda en el resto:** volumen general. Con Spotify, en su icono y en el panel de Música, cambia el volumen del propio Spotify. Las teclas de volumen enseñan el de Rustydows en vez del de Windows.
 - **Clic derecho en un icono:** ventanas, abrir otra, anclar, cerrar.
 - **Ratón sobre una app abierta:** vista previa de sus ventanas para elegir o cerrar (X o botón central). Si tiene varias, también ponerlas en mosaico.
 - **Buscador:** apps, archivos, ajustes, cuentas (`15% de 249`) y web.
@@ -42,7 +42,7 @@ Centro de control > Aspecto:
 - **Con la música:** ecualizador, ondas (tres cordilleras que suben con graves, medios y agudos), latido (cada golpe recorre la barra desde el centro), chispas (saltan en cada golpe) o luces (paneles que cambian de color), al ritmo de lo que suena y con el color de la carátula o el de acento. Escucha la salida donde suena el reproductor, no graba nada, y para con la música o a pantalla completa. Apagado de serie; también lo pone el modo Música.
 - **Efectos de las ventanas** al abrir, minimizar, mover y cerrar, cada uno por separado: Lámpara, Elástica, Televisor, Píxeles, Glitch, Agujero negro, Fundido suave y Plasma. El botón ▶ enseña una muestra.
 - Para minimizar y cerrar, Rustydows guarda en memoria la última imagen de la ventana activa y de las dos anteriores. No se escribe en disco ni sale del PC, y no ocurre si esos efectos están en "Las de Windows".
-- **Con un juego o un vídeo a pantalla completa** la barra se aparta. Los avisos, el volumen, la voz y lo que haga Claude siguen saliendo en la isla del centro, sin el resto de la barra. Para verla entera, lleva el ratón al borde y déjalo ahí un momento, o abre un panel con su atajo. Si el juego esconde o encierra el ratón, el borde no la llama.
+- **Con un juego o un vídeo a pantalla completa** (también en ventana sin bordes) la barra de esa pantalla se esconde del todo. Los avisos y el volumen salen en una burbuja pequeña en una esquina: un clic la abre y el botón derecho la quita. La esquina se elige en Aspecto > «Burbuja de avisos en los juegos», y con «No» no sale ninguna.
 - Rustydows reserva su franja en cada pantalla: las ventanas maximizadas y las plantillas acaban donde empieza la barra.
 - Con algún efecto puesto se apagan las animaciones de ventana de Windows; vuelven al cerrar Rustydows.
 
@@ -102,6 +102,10 @@ El botón de arriba del Panel del día enseña el modo actual o, si no hay ningu
 
 **Páginas del navegador:** si entre las ventanas guardadas hay alguna de Opera, Chrome, Edge, Brave, Vivaldi o Firefox, el modo tiene la fila «Páginas del navegador». Cada ventana lleva las suyas (hasta 12): una dirección, una palabra suelta (`twitch` abre `twitch.com`) o una búsqueda. Al poner el modo se abren en una ventana nueva, en el sitio guardado; si la que abrió Rustydows sigue ahí, se usa esa aunque hayas navegado a otra parte. Un navegador sin páginas usa la ventana que haya, como antes.
 
+**Rutinas:** deja las ventanas como te gusten y escribe en `Win + Q` o di «recuerda esto como directo». Guarda las ventanas que se ven y su sitio, la página de cada navegador, el perfil del GoXLR y la lista de Spotify que suena. Si ya había un modo con ese nombre, lo pone al día. No usa IA.
+
+**Se pone solo:** en la ficha del modo eliges si salta al entrar en una llamada, al abrir una app o a una hora y unos días. Al cerrar esa app o colgar, se quita y todo vuelve a su sitio; el que salta por hora se queda puesto. Si el PC dormía a esa hora, vale hasta diez minutos después.
+
 ### Hablarle a la barra (Win + J)
 
 Mantén `Win + J`, di lo que quieras y suelta. Con un toque corto escucha hasta entenderte (8 segundos como mucho); otro toque es «ya está» y, si es nada más empezar, la calla. Se apaga en Aspecto > «Hablarle con Win + J».
@@ -149,6 +153,15 @@ La isla enseña lo que ha entendido, cada paso y la respuesta, y se enciende un 
 
 - **Lleva tus notas:** «apunta cinco cosas para la compra en las notas», «añade pan a la nota de la compra», «léeme la nota del viaje». Son las de la barra; el Bloc de notas de Windows es una app aparte y necesita el modo libre. Si al cambiar una se pierde bastante de lo que tenía, pregunta. Solo se manda a Anthropic la nota que haga falta leer.
 - **Se acuerda de lo anterior** durante cinco minutos: «y ahora ponlo a la derecha».
+
+### Encargos
+
+«Encárgate de comparar estos tres monitores», «busca un hotel tranquilo en Lisboa y déjamelo en una nota». Otro Claude lo investiga por su cuenta mientras sigues con lo tuyo, y te avisa al acabar. En `Win + Q` también vale empezar por `encárgate de` o acabar en `en segundo plano`.
+
+- **En la barra** sale una burbuja por encargo. Al pulsarlas ves por dónde va cada uno, y puedes pararlo o abrir su nota. Caben tres a la vez.
+- **Usa su propio navegador,** que no se ve: vacío, sin tus sesiones y sin tocar tu ratón. Se borra al acabar. Necesita Chrome, Edge o Brave; sin ellos solo lee páginas sencillas.
+- **No ve nada tuyo:** ni la pantalla, ni tus notas, ni tu agenda. Solo recibe el encargo. Tampoco se registra, compra ni rellena formularios.
+- **La nota** trae la conclusión arriba y las fuentes al final. Puede equivocarse: comprueba lo importante. Cada encargo gasta de tu plan de Claude y tiene un máximo de 12 minutos.
 
 ### Modo libre
 

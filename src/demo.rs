@@ -86,7 +86,7 @@ pub fn shots(dir: &str) -> windows::core::Result<()> {
         let mut s = state(); s.art_col = base.art_col; s.menu_app = "Explorador de archivos".into(); s.focus = match p { P::Notes => Some(Field::Note), _ => None };
         s.tray = (0..8).map(|_| TrayIcon { icon: base.apps[1].icon.clone(), ..Default::default() }).collect();
         if p == P::ZoneEdit { s.zed = Some((Some(1), s.cfg.layouts[1].tree.clone())); s.zone_ed.set("Principal y dos") }
-        if matches!(p, P::Modos | P::ModoEdit | P::ModoWeb | P::Dash) { s.cfg.modo = Some(1); let m = &mut s.cfg.modos[1]; m.set.gx = Some("Directo".into()); m.set.wall = Some(4); m.layout = Some(1); m.apps = base.apps.iter().take(3).map(|a| Placed { name: a.name.clone(), launch: a.launch.clone(), exe: a.launch.clone(), aumid: String::new(), rect: [0; 4], max: false, ..Default::default() }).collect(); for (j, (t, v)) in [("Lo-fi para estudiar - YouTube", vec!["https://www.youtube.com/watch?v=jfKfPfyJRdk", "https://docs.rs/windows/latest/windows/"]), ("", vec![])].into_iter().enumerate() { m.apps[j].exe = r"C:\opera.exe".into(); m.apps[j].title = t.into(); m.apps[j].pages = v.into_iter().map(String::from).collect() } if p == P::ModoWeb { s.web_at = Some((1, 0)); s.web_ed.set("twitch.tv"); s.focus = Some(Field::Web) } s.med = Some(1); s.modo_ed.set("Directo") }
+        if matches!(p, P::Modos | P::ModoEdit | P::ModoWeb | P::ModoAuto | P::Dash) { s.cfg.modo = Some(1); let m = &mut s.cfg.modos[1]; m.set.gx = Some("Directo".into()); m.lista = Some(("spotify:playlist:x".into(), "Para el directo".into())); m.cuando = crate::rutinas::Cuando { hora: Some(17 * 60 + 30), dias: 31, llamada: true, apps: vec![crate::rutinas::Abre { name: base.apps[2].name.clone(), exe: base.apps[2].exe.clone(), icon: base.apps[2].icon.clone() }] }; m.set.wall = Some(4); m.layout = Some(1); m.apps = base.apps.iter().take(3).map(|a| Placed { name: a.name.clone(), launch: a.launch.clone(), exe: a.launch.clone(), aumid: String::new(), rect: [0; 4], max: false, ..Default::default() }).collect(); for (j, (t, v)) in [("Lo-fi para estudiar - YouTube", vec!["https://www.youtube.com/watch?v=jfKfPfyJRdk", "https://docs.rs/windows/latest/windows/"]), ("", vec![])].into_iter().enumerate() { m.apps[j].exe = r"C:\opera.exe".into(); m.apps[j].title = t.into(); m.apps[j].pages = v.into_iter().map(String::from).collect() } if p == P::ModoWeb { s.web_at = Some((1, 0)); s.web_ed.set("twitch.tv"); s.focus = Some(Field::Web) } s.med = Some(1); s.modo_ed.set("Directo") }
         if matches!(p, P::Zones | P::ModoEdit | P::Modos) { s.screens = [("2", 0usize, 1.85f32), ("1", 1, 1.83)].map(|(n, zone, aspect)| Screen { name: n.into(), n: n.into(), main: n == "1", zone, aspect, ..Default::default() }).to_vec(); s.zone_to = Some(1); s.cfg.modos[1].on.insert("2".into(), 0); }
         if p == P::Calendar { s.cal_ed.set("Gimnasio todos los lunes de 7 a 8") }
         snap(&format!("2_{p:?}"), &s, Some(p), no, None)?;
@@ -126,6 +126,12 @@ pub fn shots(dir: &str) -> windows::core::Result<()> {
             let mut c = Call::new(); c.since = Instant::now().checked_sub(Duration::from_secs(1512)).unwrap_or_else(Instant::now); c.eco = Eco { vol: 0.8, me: 0.3, them: 0.5 };
             let p = |id: &str, n: &str, talking, mic_off, me| Persona { id: id.into(), name: n.into(), vol: 100.0, talking, mic_off, me, ..Default::default() };
             let sala = Sala { id: "1".into(), name: "Partidita".into(), people: vec![p("11", "Nora", true, false, false), p("27", "Leo", false, true, false), p("35", "Tú", false, false, true), p("48", "Iris", false, false, false)], ..Default::default() };
+            {
+                use crate::encargos::Encargo;
+                let mut s = state(); s.art_col = base.art_col; s.cfg.order.insert(2, Isl::Enc);
+                s.encargos = vec![Encargo::sample("Vuelos baratos a Lisboa en marzo", "", 9, 142, Some((true, "El más barato sale el martes 9 por la mañana, desde 38 €".into(), Some("x".into())))), Encargo::sample("Comparar tres monitores de 27 pulgadas para jugar y dejarlo en una nota", "Leyendo rtings.com", 6, 48, None), Encargo::sample("Resumen de las novedades de Rust", "", 2, 12, Some((false, "Claude no contesta. Mira la conexión a internet".into(), None)))];
+                snap("e_barra", &s, None, no, None)?; snap("e_panel", &s, Some(P::Encargos), no, None)?;
+            }
             let mut s = state(); s.art_col = base.art_col; s.cfg.order.insert(2, Isl::Call); s.call = Some(c.clone());
             snap("l_barra1", &s, None, no, None)?; snap("l_panel1", &s, Some(P::Call), no, None)?;
             s.focus = Some(Field::Cid); s.cid_ed.set("1234567890123456789"); s.sec_ed.set("abcdefghijklmnopqrstuvwxyz"); snap("l_conectar", &s, Some(P::CallLink), no, None)?;
@@ -294,7 +300,7 @@ pub fn shots(dir: &str) -> windows::core::Result<()> {
     }
     let mut a = a;
     a.walls = (1..=crate::walls::N).map(|k| crate::walls::still(&g, k, &crate::walls::first(k as u8), crate::walls::TW, crate::walls::TH, 40.0).ok()).collect();
-    for (n, p, at, ink) in [("fondos", P::Walls, 0.0, 0u8), ("fondos2", P::Walls, 900.0, 0), ("color", P::Ink, 0.0, 0), ("color2", P::Ink, 0.0, 1), ("color3", P::Ink, 0.0, 2), ("colorf", P::InkW, 0.0, 4), ("asp1", P::Look, 340.0, 0), ("asp2", P::Look, 800.0, 0), ("asp3", P::Look, 1300.0, 0), ("control", P::Control, 0.0, 0)] {
+    for (n, p, at, ink) in [("fondos", P::Walls, 0.0, 0u8), ("aspecto_a", P::Look, 1250.0, 0), ("aspecto_b", P::Look, 1700.0, 0), ("aspecto_c", P::Look, 2200.0, 0), ("fondos2", P::Walls, 900.0, 0), ("color", P::Ink, 0.0, 0), ("color2", P::Ink, 0.0, 1), ("color3", P::Ink, 0.0, 2), ("colorf", P::InkW, 0.0, 4), ("asp1", P::Look, 340.0, 0), ("asp2", P::Look, 800.0, 0), ("asp3", P::Look, 1300.0, 0), ("control", P::Control, 0.0, 0)] {
         let mut s = state();
         s.cfg.wall.on = 1; s.ink = ink; s.cfg.edge = 1; s.cfg.air = 1;
         if ink == 2 { s.cfg.air = 3; s.cfg.airink.own = true; s.cfg.edge = 5 }

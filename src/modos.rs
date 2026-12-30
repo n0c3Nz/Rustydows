@@ -5,7 +5,9 @@ use crate::state::*;
 use crate::ui::*;
 use serde::{Deserialize, Serialize};
 
-pub const MAX: usize = 6;
+pub const MAX: usize = 8;
+/// Alto de cada fila del editor.
+const RP: f32 = 43.0;
 pub const ICONS: [&[&str]; 8] = [ic::GAMEPAD, ic::RADIO, ic::BOOK_OPEN, ic::BRIEFCASE, ic::COFFEE, ic::HEADPHONES, ic::MOON, ic::STAR];
 const PAD: f32 = 12.0;
 
@@ -14,7 +16,9 @@ const PAD: f32 = 12.0;
 #[serde(default)]
 pub struct Modo { pub name: String, pub icon: u8, pub set: Set, pub apps: Vec<Placed>,
     /// Plantilla de la pantalla principal, de cuando solo había una por modo; `on`, la de cada pantalla por su nombre.
-    pub layout: Option<usize>, pub on: std::collections::BTreeMap<String, usize> }
+    pub layout: Option<usize>, pub on: std::collections::BTreeMap<String, usize>,
+    /// Lista de Spotify que pone: dirección y nombre. Y cuándo se pone solo.
+    pub lista: Option<(String, String)>, pub cuando: crate::rutinas::Cuando }
 impl Modo {
     fn layout_in(&self, s: &Screen) -> Option<usize> { self.on.get(&s.name).copied().or(self.layout.filter(|_| s.main)) }
     pub fn layouts(&self, v: &[Screen]) -> Vec<(String, usize)> { v.iter().filter_map(|s| Some((s.name.clone(), self.layout_in(s)?))).collect() }
@@ -60,6 +64,7 @@ fn turn<T: PartialEq + Clone>(v: &mut Option<T>, all: impl IntoIterator<Item = T
 fn list_rows(st: &State) -> Vec<(u8, String)> {
     let mut v = vec![(0, "Perfil del GoXLR".to_string())];
     if st.screens.len() < 2 { v.push((10, "Plantilla de ventanas".into())) } else { v.extend(st.screens.iter().take(4).enumerate().map(|(k, s)| (10 + k as u8, format!("Plantilla, pantalla {}", s.n)))) }
+    if !st.listas.is_empty() || st.med.and_then(|k| st.cfg.modos.get(k)).is_some_and(|m| m.lista.is_some()) { v.push((6, "Lista de Spotify".into())) }
     v.extend([(2, "Fondo de pantalla"), (3, "Efecto en reposo"), (4, "Con la música"), (5, "Avisos")].map(|(k, s)| (k, s.to_string())));
     v
 }
@@ -71,6 +76,7 @@ pub fn turn_row(st: &mut State, row: u8, d: i8) {
         3 => turn(&mut m.set.air, 0..crate::ambient::NAMES.len() as u8, d),
         4 => turn(&mut m.set.beat, 0..crate::musica::NAMES.len() as u8, d),
         5 => turn(&mut m.set.popups, [false, true], d),
+        6 => { let mut l = st.listas.clone(); if let Some(x) = &m.lista { if !l.iter().any(|y| y.0 == x.0) { l.push(x.clone()) } } turn(&mut m.lista, l, d) }
         k => if let Some(s) = st.screens.get(k as usize - 10) {
             let mut v = m.layout_in(s);
             turn(&mut v, 0..st.cfg.layouts.len(), d);
@@ -87,6 +93,7 @@ fn row_text(st: &State, m: &Modo, row: u8) -> Option<String> {
         3 => m.set.air.map(|k| crate::ambient::NAMES[k as usize % crate::ambient::NAMES.len()].into()),
         4 => m.set.beat.map(|k| crate::musica::NAMES[k as usize % crate::musica::NAMES.len()].into()),
         5 => m.set.popups.map(|p| if p { "Visibles" } else { "Callados" }.into()),
+        6 => m.lista.as_ref().map(|l| l.1.clone()),
         k => st.screens.get(k as usize - 10).and_then(|s| m.layout_in(s)).and_then(|k| st.cfg.layouts.get(k)).map(|l| l.name.clone()),
     }
 }
@@ -95,6 +102,7 @@ pub fn summary(st: &State, m: &Modo) -> String {
     let mut v: Vec<String> = vec![];
     match m.apps.len() { 0 => {} 1 => v.push(m.apps[0].name.clone()), n => v.push(format!("{n} ventanas")) }
     v.extend(pages_text(m));
+    if let Some(l) = &m.lista { v.push(format!("♪ {}", l.1)) }
     if let Some(p) = &m.set.gx { v.push(format!("GoXLR {p}")) }
     let l = m.layouts(&st.screens);
     if let Some((_, k)) = l.first() { v.push(if l.iter().all(|x| x.1 == *k) { st.cfg.layouts.get(*k).map_or(String::new(), |l| l.name.clone()) } else { format!("{} plantillas", l.len()) }) }
@@ -110,7 +118,7 @@ pub fn summary(st: &State, m: &Modo) -> String {
 
 pub fn size(st: &State, edit: bool) -> (f32, f32) {
     let n = st.cfg.modos.len();
-    if edit { (380.0, 198.0 + list_rows(st).len() as f32 * 47.0 + 34.0 + if st.med.and_then(|k| st.cfg.modos.get(k)).is_some_and(|m| m.apps.iter().any(browser)) { 47.0 } else { 0.0 }) } else { (380.0, 54.0 + n.max(1) as f32 * 66.0 + if n < MAX { 48.0 } else { 0.0 } + 34.0) }
+    if edit { (380.0, 198.0 + (list_rows(st).len() + 1) as f32 * RP + 34.0 + if st.med.and_then(|k| st.cfg.modos.get(k)).is_some_and(|m| m.apps.iter().any(browser)) { RP } else { 0.0 }) } else { (380.0, 54.0 + n.max(1) as f32 * 66.0 + if n < MAX { 48.0 } else { 0.0 } + 34.0) }
 }
 fn on_acc(u: &Ui) -> Col { if u.acc.luma() > 0.45 { INK } else { WHITE } }
 
@@ -179,7 +187,7 @@ pub fn list(u: &mut Ui, w: f32, h: f32) {
         g.disc(q.x + 32.0, q.cy(), 19.0, c.a(0.13));
         g.icon(ICONS[m.icon as usize % 8], q.x + 32.0, q.cy(), 18.0, c);
         g.text(&m.name, r(q.x + 62.0, q.y + 11.0, iw - 120.0, 20.0), 14.0, 600, c, 0);
-        g.text(&summary(st, m), r(q.x + 62.0, q.y + 31.0, iw - 116.0, 18.0), 12.0, 400, c.a(0.66), 0);
+        g.text(&if m.cuando.any() { format!("{} · {}", m.cuando.text(), summary(st, m)) } else { summary(st, m) }, r(q.x + 62.0, q.y + 31.0, iw - 116.0, 18.0), 12.0, 400, c.a(0.66), 0);
         u.ghost(q.x + q.w - 26.0, q.cy(), 15.0, ic::PENCIL, c.a(0.8), A::ModoEdit(k));
         y += 66.0;
     }
@@ -213,27 +221,35 @@ pub fn edit(u: &mut Ui, w: f32, h: f32) {
     let n = m.apps.len().min(7);
     for (k, a) in m.apps.iter().take(7).enumerate() { u.app_icon(&crate::panels::icon_key(&a.launch, &a.exe, &a.aumid), q.x + q.w - 26.0 - (n - 1 - k) as f32 * 25.0, q.y + 21.0, 20.0) }
     let half = if m.apps.is_empty() { iw - 16.0 } else { (iw - 24.0) / 2.0 };
-    u.label_btn(r(q.x + 8.0, q.y + 44.0, half, 34.0), if m.apps.is_empty() { "Usar lo que tengo abierto ahora" } else { "Usar lo de ahora" }, A::ModoApps(true));
+    u.label_btn(r(q.x + 8.0, q.y + 44.0, half, 34.0), if m.apps.is_empty() { "Usar lo que tengo a la vista" } else { "Usar lo de ahora" }, A::ModoApps(true));
     if !m.apps.is_empty() { u.label_btn(r(q.x + 16.0 + half, q.y + 44.0, half, 34.0), "No abrir nada", A::ModoApps(false)) }
     let mut y = 198.0;
     if m.apps.iter().any(browser) {
-        let q = r(PAD, y, iw, 42.0);
+        let q = r(PAD, y, iw, RP - 4.0);
         u.btn(q, 18.0, CARD, A::Open(P::ModoWeb));
-        g.text("Páginas del navegador", r(q.x + 16.0, q.y, 160.0, 42.0), 13.0, 600, WHITE, 0);
+        g.text("Páginas del navegador", r(q.x + 16.0, q.y, 160.0, q.h), 13.0, 600, WHITE, 0);
         let v = pages_text(m);
-        g.text(v.as_deref().unwrap_or("Elegir"), r(q.x + 176.0, q.y, iw - 176.0 - 34.0, 42.0), 13.0, 600, if v.is_some() { u.acc } else { DIM }, 2);
+        g.text(v.as_deref().unwrap_or("Elegir"), r(q.x + 176.0, q.y, iw - 176.0 - 34.0, q.h), 13.0, 600, if v.is_some() { u.acc } else { DIM }, 2);
         g.icon(ic::CHEVRON_RIGHT, q.x + iw - 18.0, q.cy(), 15.0, WHITE);
-        y += 47.0;
+        y += RP;
     }
+    // Cuándo se pone solo
+    let q = r(PAD, y, iw, RP - 4.0);
+    u.btn(q, 18.0, CARD, A::Open(P::ModoAuto));
+    g.text("Se pone solo", r(q.x + 16.0, q.y, 120.0, q.h), 13.0, 600, WHITE, 0);
+    let on = m.cuando.any();
+    g.text(&if on { m.cuando.text() } else { "Nunca".into() }, r(q.x + 126.0, q.y, iw - 126.0 - 34.0, q.h), 13.0, 600, if on { u.acc } else { DIM }, 2);
+    g.icon(ic::CHEVRON_RIGHT, q.x + iw - 18.0, q.cy(), 15.0, WHITE);
+    y += RP;
     for (k, name) in list_rows(st) {
-        let q = r(PAD, y, iw, 42.0);
+        let q = r(PAD, y, iw, RP - 4.0);
         u.card(q);
-        g.text(&name, r(q.x + 16.0, q.y, 152.0, 42.0), 13.0, 600, WHITE, 0);
+        g.text(&name, r(q.x + 16.0, q.y, 152.0, q.h), 13.0, 600, WHITE, 0);
         let off = k == 0 && st.gx.is_none() && m.set.gx.is_none();
         let v = row_text(st, m, k);
-        g.text(if off { "Sin GoXLR" } else { v.as_deref().unwrap_or("No tocar") }, r(q.x + iw - 172.0, q.y, 140.0, 42.0), 13.0, 600, if v.is_some() { u.acc } else { DIM }, 1);
+        g.text(if off { "Sin GoXLR" } else { v.as_deref().unwrap_or("No tocar") }, r(q.x + iw - 172.0, q.y, 140.0, q.h), 13.0, 600, if v.is_some() { u.acc } else { DIM }, 1);
         if !off { u.ghost(q.x + iw - 186.0, q.cy(), 15.0, ic::CHEVRON_LEFT, WHITE, A::ModoSet(k, -1)); u.ghost(q.x + iw - 18.0, q.cy(), 15.0, ic::CHEVRON_RIGHT, WHITE, A::ModoSet(k, 1)) }
-        y += 47.0;
+        y += RP;
     }
     g.text("Al quitar el modo, todo esto vuelve a como estaba", r(PAD, h - 32.0, iw, 22.0), 12.0, 400, DIM, 1);
 }
