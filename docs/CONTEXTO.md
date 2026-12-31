@@ -2,13 +2,13 @@
 
 Lo que tiene que saber quien coja Rustydows desde cero, persona o IA. Instalarlo y el mapa de archivos están en [AGENTS.md](../AGENTS.md); lo que hace cada cosa, en la [guía](GUIA.md); cómo funciona hablarle, con su diagrama, en [VOZ.md](VOZ.md).
 
-*Puesto al día el 31 de diciembre de 2026. Si algo de aquí no cuadra con el código, manda el código: corrige este archivo.*
+*Puesto al día el 1 de enero de 2027. Si algo de aquí no cuadra con el código, manda el código: corrige este archivo.*
 
 ## En qué punto está
 
-- **Publicada:** la 1.8.0. Es la que se descarga desde la portada y la que tienen los demás.
-- **En `main`:** la 1.9.0, terminada y sin publicar. La portada y la guía ya la describen.
-- Trae la conversación con Windows + J, los tres ayudantes, Laya, los modos Turbo y YOLO, Ollama, órdenes de terminal sin ventana, arrastrar con el clic, Ajustes por secciones, la X y las apps agrupadas en Alt + Tab, y la pantalla completa sin pasar por Claude.
+- **Publicada:** la 1.9.0, que es también lo que hay en `main`. A quien tenga la 1.1.0 o posterior le sale el aviso; con la 1.0.0 hay que instalarla a mano.
+- **Laya no va en la descarga.** Quien no tenga sus archivos no ve ni su interruptor, y todo lo demás funciona igual.
+- La 1.9.0 trae la conversación con Windows + J, los tres ayudantes, Laya, el modo YOLO (Turbo ya estaba), Ollama, órdenes de terminal sin ventana, arrastrar con el clic, Ajustes por secciones, la X y las apps agrupadas en Alt + Tab, y la pantalla completa sin pasar por Claude.
 - 152 pruebas pasan; otras 31 se piden aparte porque necesitan un navegador, un modelo o una ventana.
 
 ## Empezar en otra cuenta o en otro PC
@@ -105,7 +105,7 @@ Cada release se publica **solo cuando la persona lo dice**; que diera permiso pa
 
 **Por decidir o comprobar**
 
-- Publicar la 1.9.0. Laya tendría que ir en una descarga aparte, o quedarse fuera.
+- Si Laya se ofrece a los demás, y cómo: tendría que ir en una descarga aparte.
 - Con voz real: las frases nuevas de pantalla completa y ventanas, y que Laya aguante las pausas.
 - En un navegador de verdad: `F11`, la pantalla completa del vídeo y la función `atajo`. Solo se han probado en seco.
 - Ollama con una cuenta real. Se ha probado con un servidor de mentira.
