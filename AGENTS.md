@@ -1,6 +1,6 @@
 # Rustydows: guía para agentes de IA
 
-Rustydows es una barra de tareas para Windows 11 escrita en Rust. Sustituye a la de Windows mientras está abierta. Este archivo explica cómo instalarla para una persona y cómo trabajar en el código.
+Rustydows es una barra de tareas para Windows 11 escrita en Rust. Sustituye a la de Windows mientras está abierta. Este archivo explica cómo instalarla para una persona y cómo trabajar en el código. **Si vas a seguir con el proyecto, lee antes [docs/CONTEXTO.md](docs/CONTEXTO.md)**: en qué punto está, qué se ha decidido y qué queda. Cómo funciona Windows + J, con su diagrama, está en [docs/VOZ.md](docs/VOZ.md).
 
 *English: this file tells an AI agent how to install Rustydows on Windows 11 (x64) and how to work on the code. The app's interface is in Spanish.*
 
@@ -121,4 +121,4 @@ Para probar Claude sin tocar el PC, en compilación de desarrollo: `RUSTY_PIDE` 
 
 Costumbres del proyecto: textos y comentarios en español, sin dependencias nuevas si `windows` ya lo resuelve, y nada de trabajo continuo en reposo: la barra solo dibuja cuando algo cambia.
 
-El manual sale de `docs/manual.html`, impreso a PDF con Edge o Chrome (los márgenes y el tamaño ya van dentro).
+El manual se escribe en `herramientas/manual.py`, que deja `docs/manual.html` y el PDF. Los diagramas de Windows + J, en `herramientas/diagrama.py`. No cambies a mano lo que generan. Al tocar algo que cuente `docs/CONTEXTO.md` o `docs/VOZ.md`, ponlos al día en el mismo commit.

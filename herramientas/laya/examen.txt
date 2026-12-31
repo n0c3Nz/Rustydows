@@ -1,0 +1,79 @@
+baja	ponme el volumen un poquito más bajo | que me duele la cabeza
+baja	oye esto está altísimo bájalo un poco | anda
+baja	me voy a quedar sordo quítale volumen | por favor
+baja	ponlo más flojito | que está durmiendo la niña
+baja	el sonido déjalo algo más suave | que no me concentro
+sube	no oigo nada súbele un poco | a esto
+sube	ponme la música más alta | que me encanta esta canción
+sube	dale más caña al volumen | que estoy solo en casa
+sube	se escucha fatal ponlo más fuerte | venga
+silencio	quítame todo el sonido | que me llaman por teléfono
+silencio	calla el ordenador | un momento
+silencio	ponlo en silencio | que entro en una reunión
+pausa	me están llamando así que páusame lo que está sonando | ahora mismo
+pausa	para la música | un segundo que no oigo
+pausa	quita la música un momento | que me están hablando
+pausa	detén la canción | que tengo que contestar
+sigue	ya puedes seguir con la música | que he colgado
+sigue	vuelve a poner lo que estaba sonando | porfa
+sigue	dale otra vez al play | que ya he terminado
+siguiente	pasa a la siguiente canción | que esta me aburre
+siguiente	esta no me gusta pon otra | anda
+siguiente	sáltate esta canción | que la tengo muy oída
+anterior	vuelve a la canción de antes | que me gustaba
+anterior	ponme otra vez la anterior | que no la he oído bien
+tempo	ponme una alarma de veinte minutos | que tengo la pizza en el horno
+tempo	avísame dentro de media hora | que tengo que salir
+tempo	cuéntame diez minutos | que voy a hacer una pausa
+tempo	que suene algo en un cuarto de hora | que se me quema el arroz
+tempo	necesito que me avises en cinco minutos | para sacar la lavadora
+abre	ábreme el Opera | que tengo que mirar una cosa
+abre	necesito el bloc de notas | para apuntar un teléfono
+abre	enséñame el Discord | a ver si me ha escrito alguien
+abre	arranca Steam | que vamos a echar una partida
+abre	sácame la calculadora | que tengo que hacer una cuenta
+cierra	cierra el Spotify | que ya no lo quiero para nada
+cierra	quítame el Steam de en medio ciérralo | que no voy a jugar
+cierra	ya no necesito la calculadora ciérrala | por favor
+izquierda	déjame la terminal bien grandecita en la mitad izquierda |
+izquierda	pon el Discord a la izquierda | para verlo mientras trabajo
+izquierda	colócame la pizarra al lado izquierdo | que voy a dibujar
+izquierda	quiero el Opera pegado a la izquierda | de la pantalla
+derecha	ponme el navegador en la mitad derecha | que voy a comparar
+derecha	el Spotify lo quiero a la derecha | para tenerlo a mano
+derecha	mueve la terminal al lado derecho | que me tapa el vídeo
+otra	pon el Discord en la otra pantalla | que me molesta aquí
+otra	llévame el Opera a la segunda pantalla | que quiero ver el vídeo ahí
+otra	pásame la terminal al otro monitor | que aquí no cabe
+maximiza	pon el Discord a pantalla completa | que quiero leerlo bien
+maximiza	maximiza el Opera | que no veo las letras
+maximiza	hazme la terminal lo más grande posible | que tengo mala vista
+modo	pon esto en modo estudio | que me voy a poner con los apuntes
+modo	activa el modo jugar | que ya han llegado todos
+modo	cámbiame al modo directo | que empiezo a emitir
+canta	quiero oír algo de Estopa | para animarme un poco
+canta	ponme una de Rosalía | que estoy de buen humor
+canta	busca en Spotify música para estudiar | y ponla
+canta	me apetece escuchar jazz tranquilo | mientras leo
+canta	pon la última de Quevedo | que me la han recomendado
+web	búscame en internet cuánto mide la torre Eiffel | que es para un trabajo
+web	mira en Google qué tiempo hace en Sevilla | que me voy mañana
+web	busca recetas de lentejas | que no sé qué comer
+nota	apunta que tengo que comprar pan y leche | que si no se me olvida
+nota	anota que el dentista es el jueves | a las cinco
+nota	recuérdame en las notas llamar a mi madre | esta tarde
+nada	si te digo que abras Steam no lo abras todavía |
+nada	ayer estuve jugando con el Steam hasta las tantas |
+nada	no toques el volumen para nada |
+nada	mi hermano siempre pone la música muy alta |
+nada	espera que estoy pensando qué quiero |
+nada	pues me han dicho que Discord va fatal hoy |
+nada	luego si eso te pido que pares la música |
+nada	estaba hablando con mi madre no contigo |
+nada	qué buena es esta canción me encanta |
+nada	antes tenía la terminal a la izquierda y me gustaba |
+nada	no cierres nada que estoy trabajando |
+nada	tengo la pizza en el horno y huele que alimenta |
+nada	a ver cómo te lo explico yo a ti |
+nada	el otro día se me cerró Opera solo |
+nada	todavía no pauses la música |

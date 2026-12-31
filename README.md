@@ -69,6 +69,8 @@ cargo run --release -- --junto
 
 `--junto` la abre sin ocultar la barra de Windows. `.\empaqueta.ps1` deja en `dist` el instalador, el manual y las sumas SHA-256. El instalador es el propio programa con otro nombre.
 
+**Para seguir con el proyecto**, empieza por [docs/CONTEXTO.md](docs/CONTEXTO.md). [Cómo funciona Windows + J](docs/VOZ.md) lleva su diagrama de flujo.
+
 ## Licencia
 
 [MIT](LICENSE). Letra Inter (OFL) e iconos Lucide (ISC); los textos están en [LICENCIAS.md](LICENCIAS.md).
