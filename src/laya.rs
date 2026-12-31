@@ -1,0 +1,294 @@
+//! Laya: un modelo pequeño que lee la frase en la gráfica, palabra a palabra, y dice en unas centésimas de qué va.
+//! No escribe nada: solo elige entre unas pocas órdenes. Es opcional: sin su carpeta junto a los ajustes, la barra va igual que siempre.
+//! Lo ejecuta el motor de Windows (Windows ML), en un proceso aparte que solo vive mientras se conversa.
+use crate::bus::{post, Msg};
+use crate::ia::{Ev, Haz};
+use crate::ordenes::Orden;
+use std::fs::File;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::windows::fs::FileExt;
+use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use windows::core::{Interface, HSTRING};
+use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+use windows::AI::MachineLearning::*;
+
+/// Lo que puede contestar, en el orden en que se le enseñó.
+pub const CLASES: [&str; 20] = ["sube", "baja", "silencio", "pausa", "sigue", "siguiente", "anterior", "tempo", "abre", "cierra", "izquierda", "derecha", "otra", "maximiza", "modo", "canta", "web", "nota", "nada", "falta"];
+/// Lo segura que tiene que estar para hacerlo a la primera.
+pub const SEGURA: f32 = 0.97;
+/// Lo que sigue cargada después de la última frase.
+const QUEDA: u64 = 90;
+/// Con una gráfica más lenta no se adelanta a nadie: mejor no usarla (ms).
+const LENTA: u128 = 150;
+
+pub enum Cmd {
+    /// Empieza una conversación: que esté lista.
+    Abre,
+    /// Qué frase es, lo dicho sin adornos y lo que hay que leer.
+    Lee(u32, String, String),
+    Cierra,
+}
+static TX: OnceLock<Mutex<Sender<Cmd>>> = OnceLock::new();
+pub fn send(c: Cmd) {
+    // Sin haberla usado no hay nada que cerrar
+    if matches!(c, Cmd::Cierra) && TX.get().is_none() { return }
+    let t = TX.get_or_init(|| { let (t, r) = channel(); let _ = std::thread::Builder::new().name("laya".into()).spawn(move || run(r)); Mutex::new(t) });
+    if let Ok(t) = t.lock() { let _ = t.send(c); }
+}
+fn place() -> PathBuf { crate::state::dir().join("laya") }
+/// Está en este PC.
+pub fn here() -> bool { static H: OnceLock<bool> = OnceLock::new(); *H.get_or_init(|| place().join("laya.onnx").is_file() && place().join("laya.bin").is_file()) }
+
+/// El proceso donde vive. Aparte, porque el motor de Windows se queda con cientos de MB aunque se cierre el modelo: así, al acabar, no queda nada.
+struct Casa { c: Child, w: ChildStdin, no: Arc<AtomicBool> }
+impl Casa {
+    fn new() -> Option<Casa> {
+        let mut c = Command::new(std::env::current_exe().ok()?).arg("--laya").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(if cfg!(debug_assertions) { Stdio::inherit() } else { Stdio::null() }).creation_flags(0x0800_0000).spawn().ok()?;
+        crate::ia::tie(&c);
+        let (w, o) = (c.stdin.take()?, c.stdout.take()?);
+        let no = Arc::new(AtomicBool::new(false));
+        let n = no.clone();
+        std::thread::spawn(move || for l in BufReader::new(o).lines().map_while(Result::ok) {
+            let v: Vec<&str> = l.split('\t').collect();
+            match v[..] {
+                [f, now, k, p] => if let (Ok(f), Ok(k), Ok(p)) = (f.parse(), k.parse::<usize>(), p.parse()) { if k < CLASES.len() { post(Msg::Ia(Ev::Laya(f, now.into(), k, p))) } },
+                _ => n.store(true, Relaxed),
+            }
+        });
+        Some(Casa { c, w, no })
+    }
+}
+impl Drop for Casa { fn drop(&mut self) { let _ = self.c.kill(); let _ = self.c.wait(); } }
+
+fn run(r: Receiver<Cmd>) {
+    let mut m: Option<Casa> = None;
+    let mut at = Instant::now();
+    // Si no puede (sin memoria, gráfica lenta), no se insiste hasta que se vuelva a abrir la barra
+    let mut off = false;
+    loop {
+        let c = match r.recv_timeout(Duration::from_secs(if m.is_some() { 10 } else { 3600 })) {
+            Ok(c) => c,
+            Err(RecvTimeoutError::Timeout) => { if at.elapsed().as_secs() > QUEDA { m = None } continue }
+            Err(_) => return,
+        };
+        if m.as_ref().is_some_and(|m| m.no.load(Relaxed)) { m = None; off = true }
+        match c {
+            Cmd::Cierra => m = None,
+            _ if off => {}
+            Cmd::Abre => { at = Instant::now(); if m.is_none() { m = Casa::new(); off = m.is_none() } }
+            Cmd::Lee(f, now, t) => {
+                at = Instant::now();
+                let line = [now, t].map(|s| s.replace(['\t', '\n', '\r'], " ")).join("\t");
+                if m.as_mut().is_some_and(|m| writeln!(m.w, "{f}\t{line}").is_err()) { m = None; off = true }
+            }
+        }
+    }
+}
+/// El otro lado: lee lo que se va diciendo y contesta. Se cierra solo si se cierra la barra.
+pub fn casa() {
+    let (tx, rx) = channel::<String>();
+    std::thread::spawn(move || { for l in std::io::stdin().lines().map_while(Result::ok) { if tx.send(l).is_err() { break } } std::process::exit(0) });
+    // En su propio hilo: el principal es de ventanas y el motor no quiere esperar ahí
+    let _ = std::thread::spawn(move || if let Err(e) = lee(rx) { println!("no: {}", e.replace(['\t', '\n', '\r'], " ")) }).join();
+}
+fn lee(rx: Receiver<String>) -> Result<(), String> {
+    let _t = Instant::now();
+    let m = Motor::new(&place())?;
+    // Las primeras preparan la gráfica; la última dice lo que tarda
+    let mut ms = 0;
+    for t in ["hola", "pon la", "sube un poco"] { let a = Instant::now(); m.lee(t)?; ms = a.elapsed().as_millis() }
+    #[cfg(debug_assertions)] eprintln!("laya lista en {} ms; tarda {ms} ms", _t.elapsed().as_millis());
+    if ms > LENTA { return Err("la gráfica va lenta".into()) }
+    // Ya está todo en la gráfica: lo que se ha leído del disco no hace falta en memoria
+    unsafe { let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX); }
+    while let Ok(mut l) = rx.recv() {
+        // Solo importa lo último que se ha dicho
+        while let Ok(n) = rx.try_recv() { l = n }
+        let mut v = l.splitn(3, '\t');
+        let (Some(f), Some(now), Some(t)) = (v.next(), v.next(), v.next()) else { continue };
+        if let Some((k, p)) = m.lee(t)? { println!("{f}\t{now}\t{k}\t{p}") }
+    }
+    Ok(())
+}
+
+// ───────────── El modelo ─────────────
+const D: usize = 768;
+struct Motor { s: LearningModelSession, f: File, fila: u64, largo: usize, fijo: usize, letras: Vec<[u32; 2]>, une: Vec<[u32; 4]>, base: Vec<f32>, fin: Vec<f32> }
+impl Drop for Motor { fn drop(&mut self) { let _ = self.s.Close(); } }
+impl Motor {
+    fn new(p: &std::path::Path) -> Result<Motor, String> {
+        let e = |e: windows::core::Error| e.to_string();
+        let mut f = File::open(p.join("laya.bin")).map_err(|e| e.to_string())?;
+        let mut h = [0u8; 32];
+        f.read_exact(&mut h).map_err(|e| e.to_string())?;
+        let n = |k: usize| u32::from_le_bytes([h[8 + k * 4], h[9 + k * 4], h[10 + k * 4], h[11 + k * 4]]) as usize;
+        let (largo, fijo, clases, piezas, une, letras) = (n(0), n(1), n(2), n(3), n(4), n(5));
+        let size = f.metadata().map_err(|e| e.to_string())?.len();
+        let want = 32 + (letras * 8 + une * 16) as u64 + ((fijo + 1 + piezas) * D * 2) as u64;
+        if &h[..8] != b"LAYA0001" || clases != CLASES.len() || largo > 1024 || fijo + 8 > largo || size != want { return Err("no es la Laya de esta barra".into()) }
+        let mut b = vec![0u8; letras * 8 + une * 16 + (fijo + 1) * D * 2];
+        f.read_exact(&mut b).map_err(|e| e.to_string())?;
+        let w: Vec<u32> = b[..letras * 8 + une * 16].chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        let base = half(&b[letras * 8 + une * 16..]);
+        let l = LearningModel::LoadFromFilePath(&HSTRING::from(p.join("laya.onnx").as_path())).map_err(e)?;
+        let d = LearningModelDevice::Create(LearningModelDeviceKind::DirectXHighPerformance).map_err(e)?;
+        let s = LearningModelSession::CreateFromModelOnDevice(&l, &d).map_err(e)?;
+        let _ = l.Close();
+        Ok(Motor { s, f, fila: size - (piezas * D * 2) as u64, largo, fijo, letras: w[..letras * 2].chunks_exact(2).map(|c| [c[0], c[1]]).collect(), une: w[letras * 2..].chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect(), fin: base[fijo * D..].to_vec(), base: base[..fijo * D].to_vec() })
+    }
+    /// Parte el texto en las piezas con las que se le enseñó: junta letras según lo a menudo que van juntas.
+    fn trocea(&self, t: &str) -> Vec<u32> {
+        let id = |c: char| self.letras.binary_search_by_key(&(c as u32), |l| l[0]).ok().map(|k| self.letras[k][1]);
+        let mut out = vec![];
+        for w in t.split(' ').filter(|w| !w.is_empty()) {
+            let mut v: Vec<u32> = std::iter::once('▁').chain(w.chars()).filter_map(id).collect();
+            while let Some((k, m)) = v.windows(2).enumerate().filter_map(|(k, p)| self.une.binary_search_by_key(&[p[0], p[1]], |m| [m[0], m[1]]).ok().map(|m| (k, self.une[m]))).min_by_key(|(k, m)| (m[2], *k)) { v[k] = m[3]; v.remove(k + 1); }
+            out.append(&mut v);
+        }
+        out
+    }
+    /// De qué va lo dicho y cómo de segura está. Nada si es más largo de lo que lee.
+    fn lee(&self, t: &str) -> Result<Option<(usize, f32)>, String> {
+        Ok(self.todas(t)?.and_then(|p| p.into_iter().enumerate().max_by(|a, b| a.1.total_cmp(&b.1))))
+    }
+    fn todas(&self, t: &str) -> Result<Option<Vec<f32>>, String> {
+        let v = self.trocea(&limpio(t));
+        let n = self.fijo + v.len() + 1;
+        if v.is_empty() || n > self.largo { return Ok(None) }
+        let mut x = Vec::with_capacity(self.largo * D);
+        x.extend_from_slice(&self.base);
+        let mut b = [0u8; D * 2];
+        for i in v { self.f.seek_read(&mut b, self.fila + i as u64 * (D * 2) as u64).map_err(|e| e.to_string())?; x.append(&mut half(&b)) }
+        x.extend_from_slice(&self.fin);
+        x.resize(self.largo * D, 0.0);
+        let tapa: Vec<f32> = (0..self.largo).map(|k| if k < n { 0.0 } else { -6e4 }).collect();
+        self.pasa(&x, &tapa).map(Some).map_err(|e| e.to_string())
+    }
+    fn pasa(&self, x: &[f32], tapa: &[f32]) -> windows::core::Result<Vec<f32>> {
+        let l = self.largo as i64;
+        let b = LearningModelBinding::CreateFromSession(&self.s)?;
+        b.Bind(&HSTRING::from("entra"), &TensorFloat::CreateFromShapeArrayAndDataArray(&[1, l, D as i64], x)?)?;
+        b.Bind(&HSTRING::from("tapa"), &TensorFloat::CreateFromShapeArrayAndDataArray(&[1, 1, 1, l], tapa)?)?;
+        let r = self.s.Evaluate(&b, &HSTRING::new())?;
+        let v: Vec<f32> = r.Outputs()?.Lookup(&HSTRING::from("sale"))?.cast::<TensorFloat>()?.GetAsVectorView()?.into_iter().collect();
+        let top = v.iter().copied().fold(f32::MIN, f32::max);
+        let e: Vec<f32> = v.iter().map(|x| (x - top).exp()).collect();
+        let sum: f32 = e.iter().sum();
+        Ok(e.into_iter().map(|x| x / sum).collect())
+    }
+}
+/// De 16 a 32 bits.
+fn half(b: &[u8]) -> Vec<f32> {
+    b.chunks_exact(2).map(|c| {
+        let h = u16::from_le_bytes([c[0], c[1]]) as u32;
+        let (s, e, m) = ((h & 0x8000) << 16, (h >> 10) & 31, h & 0x3ff);
+        match e { 0 => { let v = m as f32 / 16_777_216.0; if s != 0 { -v } else { v } } 31 => f32::from_bits(s | 0x7f80_0000 | m << 13), _ => f32::from_bits(s | (e + 112) << 23 | m << 13) }
+    }).collect()
+}
+/// Como se le enseñó a leer: minúsculas, sin acentos ni comas, y la eñe se queda.
+fn limpio(t: &str) -> String {
+    let mut o = String::with_capacity(t.len());
+    for c in t.to_lowercase().chars() { match c { 'ñ' => o.push('ñ'), 'á' | 'à' => o.push('a'), 'é' | 'è' => o.push('e'), 'í' | 'ï' => o.push('i'), 'ó' | 'ò' => o.push('o'), 'ú' | 'ü' => o.push('u'), 'ç' => o.push('c'), 'a'..='z' | '0'..='9' => o.push(c), _ => o.push(' ') } }
+    o.split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+// ───────────── Lo que se hace con ello ─────────────
+/// Lo que haría la barra con lo que ha entendido. Los nombres y las cantidades los pone la barra: Laya no los sabe.
+/// `abierta` dice si esa app tiene alguna ventana.
+pub fn haz(k: usize, dicho: &str, voc: &crate::habla::Voc, abierta: impl Fn(&crate::habla::Quien) -> bool) -> Option<Haz> {
+    let t = crate::directo::flat(dicho);
+    let w: Vec<&str> = t.split(' ').collect();
+    // Con un «no» o un «mejor» por medio, que lo lea entero alguien que sepa
+    if w.iter().any(|w| crate::carril::vuelta(w)) { return None }
+    let apps = voc.nombradas(dicho);
+    let pon = |c: crate::habla::Como| match &apps[..] { [q] if abierta(q) => Some(Orden::Abrir(vec![q.clone()], c)), _ => None };
+    let zona = |z: [f32; 4]| crate::habla::Como { zone: Some(z), ..Default::default() };
+    let o = match CLASES[k] {
+        c @ ("sube" | "baja") => {
+            // Ha dicho a cuánto: eso lo cuenta la barra o Claude
+            if !crate::carril::vago(&t) { return None }
+            let by = if w.iter().any(|w| matches!(*w, "mucho" | "bastante" | "muchisimo")) { 25 } else { 10 } * if c == "sube" { 1 } else { -1 };
+            match &apps[..] { [] => Orden::Sube(by), [q] => Orden::VolApp(q.clone(), Some(by), 0), _ => return None }
+        }
+        "silencio" if apps.is_empty() => Orden::Silencio(true),
+        "pausa" => Orden::Suena(0), "sigue" => Orden::Suena(1), "siguiente" => Orden::Suena(2), "anterior" => Orden::Suena(3),
+        "izquierda" => pon(zona([0.0, 0.0, 0.5, 1.0]))?,
+        "derecha" => pon(zona([0.5, 0.0, 0.5, 1.0]))?,
+        "maximiza" => pon(zona([0.0, 0.0, 1.0, 1.0]))?,
+        "otra" => pon(crate::habla::Como { at: Some(voc.donde("la otra pantalla")?), ..Default::default() })?,
+        _ => return None,
+    };
+    Some(Haz::Orden(o))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn lee_como_se_le_enseno() {
+        assert_eq!(limpio("¡Súbele, ÑOÑO! 20 %"), "subele ñoño 20");
+        assert_eq!(half(&[0, 0x3c, 0, 0xc0, 0, 0, 1, 0]), [1.0, -2.0, 0.0, 1.0 / 16_777_216.0]);
+    }
+    #[test] fn lo_que_hace() {
+        let v = crate::habla::sample();
+        let h = |c: &str, t: &str| match haz(CLASES.iter().position(|x| *x == c).unwrap(), t, &v, |q| q.name != "Steam") { Some(Haz::Orden(o)) => Some(o), None => None, _ => panic!() };
+        assert_eq!(h("baja", "ponlo más flojito"), Some(Orden::Sube(-10)));
+        assert_eq!(h("sube", "dale bastante más caña"), Some(Orden::Sube(25)));
+        // Con una cantidad, un «no» o algo que no sabe hacer, se queda quieta
+        for (c, t) in [("baja", "ponlo a veinte"), ("baja", "ponlo flojito no espera"), ("tempo", "avísame en un rato"), ("cierra", "quita Spotify de ahí"), ("nada", "ayer estuve"), ("izquierda", "colócamelo al lado izquierdo")] { assert_eq!(h(c, t), None, "{t}") }
+        assert!(matches!(h("izquierda", "colócame el Spotify al lado izquierdo"), Some(Orden::Abrir(q, c)) if q.len() == 1 && q[0].name == "Spotify" && c.zone == Some([0.0, 0.0, 0.5, 1.0])));
+        // Sin ventana que mover, o con dos nombres, no se la juega
+        assert_eq!(h("izquierda", "colócame el Steam al lado izquierdo"), None);
+        assert_eq!(h("izquierda", "colócame el Spotify y el Discord al lado izquierdo"), None);
+        assert!(matches!(h("baja", "ponme el Spotify más flojito"), Some(Orden::VolApp(q, Some(-10), 0)) if q.name == "Spotify"));
+        assert_eq!(h("pausa", "deja de sonar"), Some(Orden::Suena(0)));
+    }
+    /// Lo que ocupa en cada fase, para mirarlo desde fuera: espera entre una y otra.
+    #[test] #[ignore] fn lo_que_ocupa() {
+        let Some(p) = std::env::var_os("RUSTY_LAYA").map(PathBuf::from) else { return };
+        let show = |s: &str| {
+            std::thread::sleep(Duration::from_millis(1500));
+            let c = format!("$p=Get-Process -Id {0};$g=((Get-Counter '\\GPU Process Memory(pid_{0}_*)\\Dedicated Usage' -EA 0).CounterSamples|Measure-Object CookedValue -Sum).Sum;'{{0:N0}} MB RAM, {{1:N0}} propios, {{2:N0}} grafica' -f ($p.WorkingSet64/1MB),($p.PrivateMemorySize64/1MB),($g/1MB)", std::process::id());
+            println!("{s}: {}", String::from_utf8_lossy(&std::process::Command::new("powershell").args(["-NoProfile", "-Command", &c]).output().unwrap().stdout).trim());
+        };
+        show("antes");
+        let m = Motor::new(&p).unwrap();
+        show("cargada");
+        for _ in 0..50 { m.lee("ponme esto un poco más flojito").unwrap(); }
+        show("usada");
+        drop(m);
+        show("quitada");
+        let m = Motor::new(&p).unwrap(); m.lee("hola").unwrap(); drop(m);
+        show("quitada otra vez");
+    }
+    /// Contra el modelo de verdad, si está: que conteste lo mismo que donde se le enseñó. RUSTY_LAYA es su carpeta.
+    #[test] #[ignore] fn de_verdad() {
+        let Some(p) = std::env::var_os("RUSTY_LAYA").map(PathBuf::from) else { return };
+        let j: serde_json::Value = serde_json::from_slice(&std::fs::read(p.join("prueba.json")).unwrap()).unwrap();
+        let t = Instant::now();
+        let m = Motor::new(&p).unwrap();
+        m.lee("hola").unwrap();
+        println!("lista en {} ms", t.elapsed().as_millis());
+        for (f, i) in j["frases"].as_array().unwrap().iter().zip(j["ids"].as_array().unwrap()) { assert_eq!(m.trocea(f.as_str().unwrap()), i.as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u32).collect::<Vec<_>>(), "{f}") }
+        let (mut same, mut far, mut ms, mut acts) = (0, 0f32, vec![], 0);
+        let r = j["r"].as_array().unwrap();
+        for x in r {
+            let t = Instant::now();
+            let q = m.todas(x["t"].as_str().unwrap()).unwrap().unwrap();
+            ms.push(t.elapsed().as_secs_f32() * 1000.0);
+            let p: Vec<f32> = x["p"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect();
+            let top = |v: &[f32]| (0..v.len()).max_by(|a, b| v[*a].total_cmp(&v[*b])).unwrap();
+            same += (top(&p) == top(&q)) as usize;
+            acts += (top(&p) == top(&q) && (p[top(&p)] >= SEGURA) == (q[top(&q)] >= SEGURA)) as usize;
+            far = p.iter().zip(&q).map(|(a, b)| (a - b).abs()).fold(far, f32::max);
+        }
+        ms.sort_by(f32::total_cmp);
+        println!("iguales {same}/{}, misma decisión {acts}, la que más se aparta {far:.3}; ms mediana {:.1}, p90 {:.1}, peor {:.1}", r.len(), ms[ms.len() / 2], ms[ms.len() * 9 / 10], ms[ms.len() - 1]);
+        assert!(same * 100 >= r.len() * 99);
+    }
+}

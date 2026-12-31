@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![allow(dead_code)]
 #[cfg(debug_assertions)] mod pila;
-mod actualiza; mod burbuja; mod rutinas; mod navega; mod encargos; mod alterna; mod app; mod audio; mod bus; mod busca; mod latido; mod centro; mod goxlr; mod habla; mod consola; mod ia; mod ollama; mod ajustes; mod oreja; mod directo; mod gesto; mod discord; mod llamada; mod manos; mod mando; mod corre; mod carril; mod vida; mod spoti; mod voz; mod instala; mod menu; mod modos; mod ordenes; mod uso; mod porta; mod musica; mod prof; mod demo; mod fx; mod gfx; mod glass; mod hook; mod icons; mod media; mod melt; mod ambient; mod frases; mod walls; mod notif; mod overlay; mod panels; mod shell; mod state; mod sysinfo; mod taskbar; mod tray; mod ui; mod zones;
+mod actualiza; mod burbuja; mod rutinas; mod navega; mod encargos; mod alterna; mod app; mod audio; mod bus; mod busca; mod latido; mod centro; mod goxlr; mod habla; mod consola; mod ia; mod ollama; mod ajustes; mod oreja; mod directo; mod gesto; mod discord; mod llamada; mod manos; mod mando; mod corre; mod carril; mod laya; mod vida; mod spoti; mod voz; mod instala; mod menu; mod modos; mod ordenes; mod uso; mod porta; mod musica; mod prof; mod demo; mod fx; mod gfx; mod glass; mod hook; mod icons; mod media; mod melt; mod ambient; mod frases; mod walls; mod notif; mod overlay; mod panels; mod shell; mod state; mod sysinfo; mod taskbar; mod tray; mod ui; mod zones;
 
 use app::App;
 use std::cell::RefCell;
@@ -150,6 +150,7 @@ fn main() {
         if let Some(i) = flag("--vigia") { return taskbar::guard(args[i + 1].parse().unwrap_or(0), args[i + 2].parse().unwrap_or(0)) }
         if let Some(i) = flag("--manos") { return ia::relay(args.get(i + 1).map_or("", |s| s)) }
         if flag("--fondo").is_some() { if let Err(e) = walls::run() { log(&format!("fondo: {e:?}")) } return }
+        if flag("--laya").is_some() { return laya::casa() }
         if flag("--restaurar").is_some() { return taskbar::restore(0) }
         if let Some(i) = flag("--shot") { let _ = std::fs::create_dir_all(&args[i + 1]); if let Err(e) = demo::shots(&args[i + 1]) { eprintln!("{e:?}"); std::process::exit(1) } return }
         #[cfg(debug_assertions)]

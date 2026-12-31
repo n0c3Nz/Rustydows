@@ -99,6 +99,20 @@ impl Voc {
         })
     }
     /// ¿Es el nombre de algo de aquí?
+    /// Las apps que se nombran en una frase cualquiera, sin repetir.
+    pub fn nombradas(&self, s: &str) -> Vec<Quien> {
+        const NO: [&str; 14] = ["musica", "sonido", "volumen", "audio", "pantalla", "ventana", "cancion", "monitor", "mitad", "lado", "windows", "modo", "grande", "derecha"];
+        let w = words(s);
+        let w: Vec<&str> = w.iter().map(|s| s.as_str()).collect();
+        let (mut v, mut k): (Vec<Quien>, usize) = (vec![], 0);
+        while k < w.len() {
+            let mut c = Cur(&w[k..]);
+            let q = if NO.contains(&w[k]) { None } else { self.app(&mut c).or_else(|| if w[k].len() > 3 { self.quien(w[k]) } else { None }) };
+            k += (w.len() - k - c.0.len()).max(1);
+            if let Some(q) = q { if !v.contains(&q) { v.push(q) } }
+        }
+        v
+    }
     pub fn sabe(&self, s: &str) -> bool { Self::only(s, |c| self.app(c)).is_some() || self.modo(s).is_some() || self.plantilla(s).is_some() || self.fondo(s).is_some() || panel_of(s).is_some() }
     pub fn like(&self, s: &str) -> Vec<String> { let q = plain(s); let w: Vec<&str> = q.split_whitespace().filter(|w| w.len() > 2).collect(); self.apps.iter().filter(|a| { let n = plain(&a.1.name); w.iter().any(|w| n.contains(w)) }).map(|a| a.1.name.clone()).take(6).collect() }
     pub fn plantilla(&self, s: &str) -> Option<usize> { Self::only(s, |c| { c.any(&["plantilla"]); c.name(&self.layouts) }) }

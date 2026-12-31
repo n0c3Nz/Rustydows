@@ -189,6 +189,8 @@ pub struct Cfg {
     pub ia_vivo: u8,
     /// Que varios Claude rápidos se adelanten mientras se habla.
     pub ia_ayuda: bool,
+    /// Que Laya decida en la gráfica lo más sencillo. Solo cuenta si está en este PC.
+    pub ia_laya: bool,
     /// De quién son los modelos: 0 Claude, 1 Ollama, con cuál y si no deja apagar el pensar. La clave va aparte, cifrada.
     pub ia_fuente: u8, pub ia_ollama: String, pub ia_piensa: bool,
     /// Puesto de la isla de la llamada, que no va en `order`: una versión anterior no sabría leerla.
@@ -223,7 +225,7 @@ impl Cfg {
 }
 impl Default for Cfg {
     fn default() -> Self {
-        Cfg { accent: 0, opacity: 0.985, anim: 0, top: false, design: 0, looks: HashMap::new(), alt: 0, order: vec![Isl::Apps, Isl::Hub, Isl::Timer, Isl::Status, Isl::Clock], all_monitors: true, popups: true, bub: 0, win_key: true, win_panels: true, timer_min: 25, voice: true, ia: false, ia_libre: false, ia_turbo: false, ia_yolo: false, ia_vivo: 2, ia_ayuda: true, ia_fuente: 0, ia_ollama: String::new(), ia_piensa: false, ia_modelo: crate::ia::MODEL.into(), call_pos: 2, layouts: crate::zones::defaults(), zone_of: HashMap::new(), zone_gap: 8, zones_always: false, zone_all: false, only_ours: true, tone: 0, hue: 0.62, glass: false, edge: 0, fx: [0; 4], melt: 1, frame: Ink::default(), fxink: Ink::default(), air: 0, air_amt: 0.5, airink: Ink::default(), wall: Wall::default(), pins: None, todos: vec![], events: vec![], spaces: vec![], modos: crate::modos::defaults(), modo: None, modo_last: 0, updates: true, upd_at: 0, ver: String::new(), modo_put: Default::default(), modo_before: Default::default(), clips: true, beat: 0, beat_amt: 0.5, beat_art: true }
+        Cfg { accent: 0, opacity: 0.985, anim: 0, top: false, design: 0, looks: HashMap::new(), alt: 0, order: vec![Isl::Apps, Isl::Hub, Isl::Timer, Isl::Status, Isl::Clock], all_monitors: true, popups: true, bub: 0, win_key: true, win_panels: true, timer_min: 25, voice: true, ia: false, ia_libre: false, ia_turbo: false, ia_yolo: false, ia_vivo: 2, ia_ayuda: true, ia_laya: true, ia_fuente: 0, ia_ollama: String::new(), ia_piensa: false, ia_modelo: crate::ia::MODEL.into(), call_pos: 2, layouts: crate::zones::defaults(), zone_of: HashMap::new(), zone_gap: 8, zones_always: false, zone_all: false, only_ours: true, tone: 0, hue: 0.62, glass: false, edge: 0, fx: [0; 4], melt: 1, frame: Ink::default(), fxink: Ink::default(), air: 0, air_amt: 0.5, airink: Ink::default(), wall: Wall::default(), pins: None, todos: vec![], events: vec![], spaces: vec![], modos: crate::modos::defaults(), modo: None, modo_last: 0, updates: true, upd_at: 0, ver: String::new(), modo_put: Default::default(), modo_before: Default::default(), clips: true, beat: 0, beat_amt: 0.5, beat_art: true }
     }
 }
 

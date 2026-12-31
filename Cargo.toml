@@ -18,7 +18,7 @@ windows-future = "0.3"
 [dependencies.windows]
 version = "0.62.2"
 features = [
-  "Data_Xml_Dom", "System", "UI_Composition", "UI_Composition_Desktop", "Graphics", "Graphics_Capture", "Graphics_DirectX", "Graphics_DirectX_Direct3D11", "Devices_Radios", "Foundation", "Foundation_Collections", "Media", "Media_Control",
+  "AI_MachineLearning", "Data_Xml_Dom", "System", "UI_Composition", "UI_Composition_Desktop", "Graphics", "Graphics_Capture", "Graphics_DirectX", "Graphics_DirectX_Direct3D11", "Devices_Radios", "Foundation", "Foundation_Collections", "Media", "Media_Control",
   "Networking_Connectivity", "Storage_Streams", "ApplicationModel", "UI_Notifications", "UI_Notifications_Management",
   "Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common",
   "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D_Fxc", "Win32_System_StationsAndDesktops", "Win32_Graphics_Direct3D11", "Win32_Graphics_DirectComposition", "Win32_Graphics_DirectWrite",

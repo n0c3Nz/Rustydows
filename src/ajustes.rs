@@ -182,7 +182,10 @@ pub fn claude(u: &mut Ui, w: f32, h: f32) {
             let v = [("No", A::IaVivo(0), c.ia_vivo == 0), ("Rápida", A::IaVivo(1), c.ia_vivo == 1), ("Con tu modelo", A::IaVivo(2), c.ia_vivo > 1)];
             if ol { segs(u, "Conversación: actúa mientras hablas", &[("No", A::IaVivo(0), c.ia_vivo == 0), ("Sí", A::IaVivo(2), c.ia_vivo > 0)], y, iw) } else { segs(u, "Conversación: actúa mientras hablas", &v, y, iw) }
             y += SEG;
-            if c.ia_vivo > 0 { sw(u, &mut y, iw, "Adelantarse mientras hablas", c.ia_ayuda, A::IaAyuda) }
+            if c.ia_vivo > 0 {
+                sw(u, &mut y, iw, "Adelantarse mientras hablas", c.ia_ayuda, A::IaAyuda);
+                if crate::laya::here() { sw(u, &mut y, iw, "Laya: decidir lo sencillo en tu gráfica", c.ia_laya, A::IaLaya) }
+            }
         }
         sw(u, &mut y, iw, "Modo libre: que maneje el PC por ti", c.ia_libre, A::IaFree);
     }

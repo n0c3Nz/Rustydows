@@ -45,7 +45,9 @@ pub enum Ev { Call(u32, String, Value, Reply), End(u32, bool, String),
     /// Y lo que contesta Claude, antes de que el dictado dé la frase por cerrada.
     Eco(u32, String),
     /// Lo que propone un ayudante para un trozo (de qué frase y cuál): una función, o que ya ha acabado.
-    Idea(u32, u32, Option<(String, Value)>) }
+    Idea(u32, u32, Option<(String, Value)>),
+    /// Lo que entiende Laya: de qué frase, con qué palabras, cuál de sus clases y cómo de segura.
+    Laya(u32, String, usize, f32) }
 
 // ───────────── Lo que se ve ─────────────
 #[derive(Clone, Debug)]

@@ -80,6 +80,8 @@ struct Directo {
     gest: Option<(u32, usize, String)>,
     /// Los ayudantes que se adelantan: el número de la frase, el último trozo que se les ha pasado, lo que proponen y lo que ya se ha hecho en esta frase, cómo se cuenta y si ha sido por ellos. Y de lo anterior, lo último que se dijo y se hizo.
     frase: u32, draft: String, drafts: u32, ideas: Vec<crate::carril::Idea>, gone: Vec<(ia::Haz, String, bool)>, before: Vec<String>, hizo: Vec<String>,
+    /// Laya: lo último que se le ha dado a leer, lo que ha entendido y si ya ha hecho algo en esta frase.
+    leido: String, entiende: Option<(String, usize)>, sola: bool,
 }
 const MORE: &str = "No se ha hecho: el usuario ha dicho más. Lo tienes en el mensaje siguiente";
 const FRENO: &str = "No se ha hecho: el usuario te ha frenado para corregirte. Lee su mensaje siguiente";
@@ -87,7 +89,7 @@ const FRENO: &str = "No se ha hecho: el usuario te ha frenado para corregirte. L
 const SIGO: f32 = 12.0;
 const SIGO_LLAMADA: f32 = 6.0;
 impl Directo {
-    fn new(voc: habla::Voc, busy: bool) -> Directo { Directo { v: Default::default(), full: vec![], base: 0, at: Instant::now(), idle: Instant::now(), voc, end: false, todo: Default::default(), was: vec![], busy, spec: false, closed: busy, brake: false, left: vec![], off: false, sent: String::new(), sent_at: None, told: false, did: vec![], held: Default::default(), eco: None, hands: busy, lost: 0, view: None, seen: String::new(), gest: None, frase: crate::carril::frase(), draft: String::new(), drafts: 0, ideas: vec![], gone: vec![], before: vec![], hizo: vec![] } }
+    fn new(voc: habla::Voc, busy: bool) -> Directo { Directo { v: Default::default(), full: vec![], base: 0, at: Instant::now(), idle: Instant::now(), voc, end: false, todo: Default::default(), was: vec![], busy, spec: false, closed: busy, brake: false, left: vec![], off: false, sent: String::new(), sent_at: None, told: false, did: vec![], held: Default::default(), eco: None, hands: busy, lost: 0, view: None, seen: String::new(), gest: None, frase: crate::carril::frase(), draft: String::new(), drafts: 0, ideas: vec![], gone: vec![], before: vec![], hizo: vec![], leido: String::new(), entiende: None, sola: false } }
     /// Mira la ventana de delante mientras se habla: si hace falta, Claude ya la tiene y se ahorra una vuelta entera.
     fn look(&mut self, turn: u32) {
         if !crate::manos::on() || self.busy { return }
@@ -111,7 +113,7 @@ impl Directo {
         let t = self.v.toks()[..k.min(self.v.toks().len())].join(" ");
         if !t.is_empty() { self.before.push(t); if self.before.len() > 3 { self.before.remove(0); } }
         self.frase = crate::carril::frase();
-        self.draft.clear(); self.drafts = 0; self.ideas.clear(); self.gone.clear();
+        self.draft.clear(); self.drafts = 0; self.ideas.clear(); self.gone.clear(); self.leido.clear(); self.entiende = None; self.sola = false;
         self.base = (self.base + k).min(self.full.len());
         self.v = self.v.next_one(&self.full[self.base..]);
         self.sent.clear(); self.spec = false; self.brake = false
@@ -537,7 +539,7 @@ impl App {
         }
         // Mientras algo ocupe la pantalla se mira más a menudo: salir de ella no siempre avisa
         let on = self.bars.iter().any(|b| b.cover);
-        if on != std::mem::replace(&mut self.guard, on) { if on { SetTimer(Some(self.main), T_FULL, 100, None); } else { let _ = KillTimer(Some(self.main), T_FULL); } }
+        if on != std::mem::replace(&mut self.guard, on) { if on { crate::laya::send(crate::laya::Cmd::Cierra); SetTimer(Some(self.main), T_FULL, 100, None); } else { let _ = KillTimer(Some(self.main), T_FULL); } }
         self.hubs()
     } }
     /// Con algo a pantalla completa, la isla del centro solo sale si se le habla o Claude está en ello. Lo demás, en una burbuja.
@@ -1417,6 +1419,7 @@ impl App {
             }
             A::OlForget => { if crate::ollama::set_key(None) { self.st.ol_key = false; self.st.ol_n += 1; self.st.ol_test = Default::default(); self.ia_again() } }
             A::OlSite => { self.close_panel(false); shell::open("https://ollama.com/settings/keys") }
+            A::IaLaya => { self.st.cfg.ia_laya ^= true; cfg(self); if !self.st.cfg.ia_laya { crate::laya::send(crate::laya::Cmd::Cierra) } }
             A::IaAyuda => { self.st.cfg.ia_ayuda ^= true; cfg(self); if !self.st.cfg.ia_ayuda { crate::carril::send(crate::carril::Cmd::Cierra) } }
             A::IaVivo(k) => if k != self.st.cfg.ia_vivo { self.st.cfg.ia_vivo = k; cfg(self); self.live_sync() },
             A::IaStop => self.ia_stop(),
@@ -2406,6 +2409,8 @@ impl App {
                 crate::manos::chat(self.ia_n + 1);
                 let t = self.ia_ctx() + "\n\n[Preparado] Va a hablar. Contesta «Listo».";
                 ia::send(ia::Cmd::Prepara(self.live_model(), t));
+                // Con un juego delante la gráfica es suya
+                if self.laya_on() { crate::laya::send(crate::laya::Cmd::Abre) }
                 // Siempre con el más rápido: solo adelantan lo sencillo, y lo repasa el elegido
                 if self.st.cfg.ia_ayuda { crate::carril::send(crate::carril::Cmd::Abre(if self.st.ollama() { self.st.modelo() } else { ia::MODELS[0].0.into() })) }
             }
@@ -2533,6 +2538,7 @@ impl App {
             let Some(t) = k.and_then(|k| d.todo.remove(k)) else { break };
             self.touch(t)
         }
+        self.read();
         self.ahead();
         self.guess();
         self.ideas();
@@ -2698,6 +2704,33 @@ impl App {
         }
         // Ya ha empezado con otra cosa, o hace rato que se ha callado: esta está completa, y lo que siga es otra
         if part.is_some() || self.dir.as_ref().is_some_and(|d| !d.end && hushed(d)) { if let Some(d) = &mut self.dir { d.closed = true; d.left.clear(); d.off = false } self.settle(k) }
+    }
+    fn laya_on(&self) -> bool { self.st.cfg.ia_laya && crate::laya::here() && !self.bars.iter().any(|b| b.cover) }
+    /// Laya lee lo dicho con cada palabra, en la gráfica. Si está segura de algo sencillo, se hace sin esperar a nadie más.
+    fn read(&mut self) {
+        let on = self.laya_on();
+        let Some(d) = &mut self.dir else { return };
+        if !on || d.sola || d.busy || d.brake || d.end || !d.left.is_empty() || !crate::carril::merece(d.v.toks()) || directo::corrige(d.v.toks()) || d.v.loose() < 2 { return }
+        let now = d.v.now();
+        // Lo que sabe la barra ya lo hace ella, y lo de la ventana de delante es de quien pueda mirarla
+        if crate::manos::on() && crate::manos::about_here(&d.v.said()) || d.voc.parse(&d.v.rest()).is_some_and(|v| directo::sola(&v)) { return }
+        if now != d.leido { d.leido = now.clone(); crate::laya::send(crate::laya::Cmd::Lee(d.frase, now.clone(), d.v.rest())) }
+        let Some((_, k)) = d.entiende.clone().filter(|e| e.0 == now) else { return };
+        if self.wait.is_some() || self.ia_tx.is_some() || !self.queue.is_empty() || self.st.ia.as_ref().is_some_and(|c| c.q.is_some()) { return }
+        let Some(d) = &self.dir else { return };
+        if !d.todo.is_empty() { return }
+        let open = |q: &habla::Quien| self.app_of(q).is_some_and(|a| !a.wins.is_empty());
+        let Some(h) = crate::laya::haz(k, &d.v.rest(), &d.voc, open) else { return };
+        let done = d.gone.iter().any(|g| crate::carril::hecho(&g.0, &h, &now));
+        #[cfg(debug_assertions)] eprintln!("laya hace a los {} ms de la última palabra: {h:?}{}", d.quiet().0, if done { " (ya estaba)" } else { "" });
+        if let Some(d) = &mut self.dir { d.sola = true }
+        if done { return }
+        self.live_open();
+        // No ha sido Claude: que no salga su icono
+        if let Some(c) = &mut self.st.ia { c.claude = None }
+        let t = self.tell_haz(&h);
+        if let Some(d) = &mut self.dir { d.did.push(t.clone()); d.gone.push((h.clone(), t, true)) }
+        self.ia_do(h, channel().0)
     }
     /// Les pasa a los ayudantes lo dicho hasta ahora, palabra a palabra, si es algo que la barra no entiende.
     fn ahead(&mut self) {
@@ -3088,6 +3121,12 @@ impl App {
                     return self.direct()
                 }
                 self.call(name, args, tx)
+            }
+            ia::Ev::Laya(f, now, k, p) => {
+                #[cfg(debug_assertions)] eprintln!("laya {f}: {} {p:.3} · {now}", crate::laya::CLASES[k]);
+                let Some(d) = self.dir.as_mut().filter(|d| d.frase == f && p >= crate::laya::SEGURA) else { return };
+                d.entiende = Some((now, k));
+                return self.direct()
             }
             ia::Ev::Idea(f, n, what) => {
                 let h = what.as_ref().map(|(n, a)| self.what(n, a));

@@ -135,11 +135,11 @@ pub fn hecho(gone: &Haz, h: &Haz, now: &str) -> bool {
     casi(gone, h) || match (gone, h) { (Haz::Orden(Orden::Volumen(_)), Haz::Orden(Orden::Volumen(_) | Orden::Sube(_))) | (Haz::Orden(Orden::Sube(_)), Haz::Orden(Orden::Volumen(_))) => vago(now), (Haz::Orden(Orden::VolApp(a, ..)), Haz::Orden(Orden::VolApp(b, ..))) => a.name == b.name && vago(now), _ => false }
 }
 /// Sin decir cuánto.
-fn vago(now: &str) -> bool {
+pub fn vago(now: &str) -> bool {
     !now.split(' ').any(|w| w.chars().any(|c| c.is_ascii_digit()) || vuelta(w) || matches!(w, "mitad" | "doble" | "maximo" | "minimo" | "tope" | "todo" | "cero") || crate::frases::number(w).is_some_and(|n| n > 1))
 }
 /// Una palabra que puede darle la vuelta a lo dicho.
-fn vuelta(w: &str) -> bool { matches!(w, "no" | "mejor" | "espera" | "perdon" | "digo" | "para" | "nono") }
+pub fn vuelta(w: &str) -> bool { matches!(w, "no" | "mejor" | "espera" | "perdon" | "digo" | "para" | "nono") }
 /// Dónde empieza el motivo: «quita la música | que me están llamando». Lo de antes ya es la orden entera.
 fn motivo(v: &[&str]) -> Option<usize> {
     (2..v.len()).find(|&k| match v[k] {
