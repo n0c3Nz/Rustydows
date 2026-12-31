@@ -71,7 +71,76 @@ pub fn known(w: &[&str], voc: &Voc) -> Vec<bool> {
     } }
     v
 }
+// ───────────── Conversación: el micro sigue abierto y lo dicho se parte en trozos ─────────────
+/// Dónde queda en el texto nuevo lo que estaba en `at`: el dictado repasa lo de atrás y a veces cambia cuántas palabras hay.
+pub fn remap(old: &[String], new: &[String], at: usize) -> usize {
+    let n = |v: &[String]| v.iter().map(|w| norm(w)).collect::<Vec<_>>();
+    let (a, b) = (n(old), n(new));
+    let at = at.min(a.len());
+    if b.len() >= at && a[..at] == b[..at] { return at }
+    // Lo que tienen en común, en orden
+    let mut m = vec![vec![0u16; b.len() + 1]; a.len() + 1];
+    for i in (0..a.len()).rev() { for j in (0..b.len()).rev() { m[i][j] = if a[i] == b[j] { m[i + 1][j + 1] + 1 } else { m[i + 1][j].max(m[i][j + 1]) } } }
+    let (mut i, mut j, mut last, mut next) = (0, 0, None, b.len());
+    while i < a.len() && j < b.len() {
+        if a[i] == b[j] { if i < at { last = Some((i, j)) } else { next = j; break } i += 1; j += 1 } else if m[i + 1][j] >= m[i][j + 1] { i += 1 } else { j += 1 }
+    }
+    let digit = |w: Option<&String>| w.is_some_and(|w| w.chars().any(|c| c.is_ascii_digit()));
+    match last {
+        // «cuatro cuatro cuatro» que acaba siendo «444»: varias palabras en una
+        Some((i, j)) if at - i > 2 && digit(b.get(j + 1)) && !a[i + 1..at].iter().any(|w| digit(Some(w))) => j + 2,
+        Some((i, j)) => j + at - i,
+        None => at,
+    }.min(next)
+}
+fn bare(w: &[String]) -> Vec<String> { w.iter().map(|w| norm(w)).filter(|w| !w.is_empty()).collect() }
+fn all(w: &[String], some: &[&str], more: &[&str]) -> bool { let v = bare(w); v.iter().any(|x| some.contains(&x.as_str())) && v.iter().all(|x| some.contains(&x.as_str()) || more.contains(&x.as_str())) }
+/// Le está corrigiendo, o frenando: hay que parar ya, sin esperar a oír el resto.
+pub fn corrige(w: &[String]) -> bool {
+    let v = bare(w);
+    let v: Vec<&str> = v.iter().map(|w| w.as_str()).skip_while(|w| fill(w) || matches!(*w, "pero" | "que" | "ay" | "uy" | "hey" | "claude")).collect();
+    let Some(first) = v.first() else { return false };
+    matches!(*first, "no" | "nono" | "para" | "parate" | "espera" | "esperate" | "quieto" | "alto" | "stop" | "mejor" | "perdon" | "perdona" | "digo" | "cancela" | "cancelalo" | "dejalo" | "deshaz" | "deshazlo" | "vuelve" | "atras" | "mal" | "basta" | "corrige" | "detente")
+    // «así no», «por ahí no», «ese no»
+    || !matches!(*first, "si" | "cuando" | "como" | "donde" | "porque") && v.iter().take(4).skip(1).any(|w| *w == "no") && v.iter().take(3).any(|w| matches!(*w, "asi" | "ahi" | "ese" | "esa" | "eso" | "este" | "esta" | "esto" | "aqui" | "alli" | "tanto"))
+}
+/// Solo pide que pare.
+pub fn basta(w: &[String]) -> bool { all(w, &["para", "parate", "stop", "alto", "quieto", "cancela", "cancelalo", "dejalo", "basta", "olvidalo", "detente", "espera", "esperate"], &["ya", "no", "un", "momento", "segundo", "todo", "vale", "eso", "lo", "por", "favor", "porfa", "claude", "nono", "quieta", "asi", "nada", "y"]) }
+/// Se despide: ya no hace falta seguir escuchando.
+pub fn adios(w: &[String]) -> bool {
+    let f = bare(w).join(" ");
+    all(w, &["gracias", "adios"], &["muchas", "vale", "perfecto", "genial", "ya", "esta", "eso", "es", "todo", "nada", "mas", "claude", "muy", "bien", "ok", "listo", "pues", "hasta", "luego", "y", "no"])
+    || ["eso es todo", "nada mas", "no nada mas", "ya esta", "vale ya esta", "hasta luego", "deja de escuchar", "deja de escucharme", "ya puedes cerrar", "cierra el micro"].contains(&f.as_str())
+}
+/// Un «vale» o un «genial»: no pide nada.
+pub fn vale(w: &[String]) -> bool { bare(w).iter().all(|w| fill(w) || matches!(w.as_str(), "perfecto" | "genial" | "ok" | "okay" | "bien" | "guay" | "muy" | "eso" | "es" | "asi" | "si" | "exacto" | "claro" | "ahi" | "mola" | "hala" | "jaja" | "claude" | "esta")) }
+fn manda(w: &str) -> bool { verb(w) || matches!(w, "haz" | "hazme" | "hazlo" | "crea" | "creame" | "ejecuta" | "lanza" | "conecta" | "conectate" | "conectalo" | "conectala" | "entra" | "ve" | "vete" | "pulsa" | "pulsale" | "dale" | "descarga" | "descargame" | "reproduce" | "cambia" | "cambiale" | "borra" | "borralo" | "guarda" | "guardalo" | "copia" | "copialo" | "pega" | "pegalo" | "selecciona" | "ensename" | "muestrame" | "cuentame" | "resume" | "resumeme" | "traduce" | "traducelo" | "lee" | "leeme" | "apaga" | "enciende" | "vuelve" | "arrastra" | "arrastralo" | "junta" | "juntalos" | "ordena" | "compara" | "mira" | "comprueba" | "instala" | "arranca" | "escucha" | "llama" | "rellena" | "marca" | "sigue" | "termina" | "agranda" | "deja" | "dejalo" | "trae" | "traeme" | "abrelo" | "abrela" | "abrelos" | "cierralo" | "cierrala" | "ponle" | "ponerlo" | "metelo" | "mete" | "saca" | "tradúceme") }
+/// Lleva un texto libre: lo que venga detrás puede ser parte de él, aunque parezca una orden.
+fn libre(w: &str) -> bool { ["escrib", "dile", "diles", "decirle", "manda", "envia", "respond", "contest", "apunt", "anot", "record", "recuerd", "avis", "pregunt", "nota", "mensaj", "correo", "tarea", "busca"].iter().any(|k| w.starts_with(k)) }
 impl Vivo {
+    /// La frase de ahora sin lo que cuelga al final: «haz esto y» es, de momento, «haz esto».
+    pub fn now(&self) -> String { let mut k = self.toks.len(); while k > 0 && matches!(norm(&self.toks[k - 1]).as_str(), "" | "y" | "eh" | "em" | "mmm" | "pues" | "luego" | "bueno") { k -= 1 } flat(&self.toks[..k].join(" ")) }
+    /// Las palabras de esta frase.
+    pub fn toks(&self) -> &[String] { &self.toks }
+    /// Una frase nueva: solo se recuerda de qué app se hablaba.
+    pub fn next_one(&self, rest: &[String]) -> Vivo { let mut v = Vivo { who: self.who.clone(), ..Default::default() }; v.hear(&rest.join(" ")); v }
+    /// Hasta dónde llega el primer encargo si ya ha empezado otro: «abre dos terminales | y pon una a escuchar…». Así se hace el primero mientras dice el segundo.
+    pub fn clausula(&self) -> Option<usize> {
+        let w: Vec<String> = self.toks.iter().map(|w| norm(w)).collect();
+        let from = self.used.min(w.len());
+        let first = |k: usize| w[from..k].iter().any(|w| manda(w)) && w[from..k].iter().filter(|w| !fill(w) && !no(w)).count() >= 2;
+        for k in from + 2..w.len() {
+            if w[from..k].iter().any(|w| libre(w)) { return None }
+            // «y luego pon…»: hasta el verbo solo hay relleno
+            let mut v = k;
+            while v < w.len() && matches!(w[v].as_str(), "y" | "luego" | "despues" | "entonces" | "ahora" | "tambien" | "a" | "la" | "vez" | "me" | "lo" | "te" | "") { v += 1 }
+            if v >= w.len() || !manda(&w[v]) { continue }
+            let link = v > k || self.toks[k - 1].ends_with([',', '.', ';', ':']);
+            let loose = !matches!(w[k - 1].as_str(), "no" | "que" | "de" | "a" | "para" | "la" | "el" | "un" | "una" | "se" | "lo" | "me" | "y" | "o" | "si" | "en" | "con" | "luego" | "ahora" | "despues" | "tambien" | "entonces");
+            if (link || loose && k - from >= 4) && first(k) { return Some(k) }
+        }
+        None
+    }
     /// Todo lo que se ha oído hasta ahora.
     pub fn said(&self) -> String { self.toks.join(" ") }
     /// Lo que falta por atender.
@@ -210,6 +279,34 @@ mod tests {
         assert_eq!(run(&["cierra Discord|", "cierra Discord no|", "cierra Discord no Spotify|"]).last().unwrap(), "corrige: cierra Spotify");
         assert!(run(&["apaga el pc en una hora|"]).len() == 1);
         assert_eq!(run(&[]), Vec::<String>::new());
+    }
+    fn w(s: &str) -> Vec<String> { s.split_whitespace().map(String::from).collect() }
+    #[test] fn dialogo() {
+        for s in ["no", "No, por ahí no, por aquí", "para", "espera", "pero no", "mejor en Opera", "así no", "por ahí no", "ese no, el otro", "eso no", "vuelve atrás", "ay no, la otra"] { assert!(corrige(&w(s)), "{s}") }
+        for s in ["abre también Discord", "y baja el volumen", "si no hay, créalo", "y luego pon música", "ahora la otra terminal", "vale", "pon una que no sea larga", ""] { assert!(!corrige(&w(s)), "{s}") }
+        for s in ["para", "Para, para", "espera un momento", "no, para", "déjalo", "cancela todo", "Stop."] { assert!(basta(&w(s)), "{s}") }
+        for s in ["para la música", "no", "cancela la reunión", "espera, abre Discord", "no, por aquí"] { assert!(!basta(&w(s)), "{s}") }
+        for s in ["gracias", "Vale, gracias.", "eso es todo", "ya está, gracias", "nada más"] { assert!(adios(&w(s)), "{s}") }
+        for s in ["dale las gracias a Ana", "ya está roto", "vale", "abre Discord gracias"] { assert!(!adios(&w(s)), "{s}") }
+        for s in ["vale", "Perfecto.", "eh, bueno", "muy bien"] { assert!(vale(&w(s)), "{s}") }
+        assert!(!vale(&w("vale, ahora la otra")));
+    }
+    #[test] fn trozos() {
+        let cut = |s: &str| { let mut v = Vivo::default(); v.hear(s); v.clausula().map(|k| v.toks[..k].join(" ")) };
+        assert_eq!(cut("Abre dos terminales de WSL de Kali y pon"), Some("Abre dos terminales de WSL de Kali".into()));
+        assert_eq!(cut("pon una a escuchar con Netcat en el puerto 4444 y conecta la otra"), Some("pon una a escuchar con Netcat en el puerto 4444".into()));
+        assert_eq!(cut("busca el tiempo y luego"), None);
+        assert_eq!(cut("crea una carpeta prueba y luego abre la"), Some("crea una carpeta prueba".into()));
+        for s in ["Abre dos terminales de WSL de Kali y", "Abre dos terminales de WSL de Kali", "escríbele a Ana que venga y abre la puerta", "haz una nota que diga compra pan y pon la mesa", "pon música y", "no pon la otra", "quiero que pongas eso", "haz que abra"] { assert_eq!(cut(s), None, "{s}") }
+    }
+    #[test] fn recolocar() {
+        let f = |a: &str, b: &str, at: usize| remap(&w(a), &w(b), at);
+        assert_eq!(f("abre dos terminables de", "abre dos terminales de Kali", 3), 3);
+        assert_eq!(f("abre el cuaderno y", "abre cuaderno y pon", 3), 2);
+        assert_eq!(f("pon la uno dos tres", "pon la 123 y luego", 5), 3);
+        assert_eq!(f("abre spotify", "abre Spotify, ponlo", 2), 2);
+        assert_eq!(f("", "hola", 0), 0); assert_eq!(f("a b c", "", 3), 0);
+        assert_eq!(f("net cat en el puerto y", "Netcat en el puerto y conecta", 5), 4);
     }
     #[test] fn para_claude() {
         assert_eq!(run(&["abre Spotify y", "abre Spotify y busca vuelos a Roma|", "abre Spotify y busca vuelos a Roma para mayo|"]), ["abre Spotify", "claude: busca vuelos a Roma", "claude: para mayo"]);

@@ -15,6 +15,8 @@ pub enum Cmd {
     Keep(Option<String>),
     /// Empezar a grabar, mandar lo dicho, tirarlo.
     Rec, Sent, Drop,
+    /// En una conversación: empezar otra vez a dictar sin que la persona lo note.
+    Otra,
     /// Parar lo que esté haciendo; escribirle algo.
     Stop, Type(String),
 }
@@ -31,6 +33,8 @@ pub static LISTED: AtomicBool = AtomicBool::new(false);
 pub static HEARD: AtomicBool = AtomicBool::new(false);
 /// Ir contando lo que se dice mientras se dice.
 pub static LIVE: AtomicBool = AtomicBool::new(false);
+/// Es una conversación: si el dictado se para solo, se vuelve a abrir.
+pub static CHARLA: AtomicBool = AtomicBool::new(false);
 
 /// Pruebas: en vez de abrir el micro se teclean estas frases, una cada vez. Una vacía es que no ha oído nada.
 fn fake() -> Option<String> {
@@ -56,10 +60,13 @@ pub fn ask_trust() { if let Some(e) = ia::find() {
     let _ = c.current_dir(folder()).creation_flags(0x10).spawn();
 } }
 
+/// Pruebas: cuándo se ha «dicho» la última palabra.
+#[cfg(debug_assertions)] static SAID: Mutex<Option<Instant>> = Mutex::new(None);
+#[cfg(debug_assertions)] pub fn just_said() -> bool { SAID.lock().is_ok_and(|s| s.is_some_and(|t| t.elapsed().as_millis() < 330)) }
 #[derive(PartialEq)]
 enum Fase { Quieta, Oye, /** Desde cuándo se espera lo dicho, y si ya se ha pulsado Intro. */ Espera(Instant, bool) }
 struct Oreja { con: Consola, pipe: String, model: String, at: Instant, used: bool, up: Option<Instant>, fase: Fase, mark: usize, mine: bool,
-    /** En directo: lo último que se veía escrito, cuándo ha ido llegando cada cosa y, en las pruebas, lo que falta por teclear. */ part: String, seen: Vec<(u128, String)>, typing: Vec<(Instant, String)> }
+    /** En directo: lo último que se veía escrito, cuándo ha ido llegando cada cosa y, en las pruebas, lo que falta por teclear. */ part: String, seen: Vec<(u128, String)>, typing: Vec<(Instant, String)>, /** Cuándo se miró si se quejaba, y cuántas veces se ha tenido que volver a abrir. */ look: Instant, again: u32 }
 impl Drop for Oreja { fn drop(&mut self) { STATE.store(0, Relaxed); let _ = std::fs::OpenOptions::new().read(true).write(true).open(&self.pipe); } }
 impl Oreja {
     fn new(model: &str) -> Result<Oreja, String> {
@@ -77,18 +84,32 @@ impl Oreja {
         LISTED.store(false, Relaxed);
         STATE.store(1, Relaxed);
         let con = Consola::new(&exe, &args, &d, &env).map_err(|e| { STATE.store(0, Relaxed); e.to_string() })?;
-        Ok(Oreja { con, pipe, model: model.into(), at: Instant::now(), used: false, up: None, fase: Fase::Quieta, mark: 0, mine: false, part: String::new(), seen: vec![], typing: vec![] })
+        Ok(Oreja { con, pipe, model: model.into(), at: Instant::now(), used: false, up: None, fase: Fase::Quieta, mark: 0, mine: false, part: String::new(), seen: vec![], typing: vec![], look: Instant::now(), again: 0 })
     }
     fn text(&self) -> String { self.con.out.lock().map(|o| o.text.clone()).unwrap_or_default() }
     /// Lo que ha salido desde que se empezó a grabar.
     fn news(&self) -> String { let t = self.text(); let mut k = self.mark.min(t.len()); while !t.is_char_boundary(k) { k += 1 } bare(&t[k..]) }
     fn clean(&mut self) { self.con.key("\x15"); std::thread::sleep(Duration::from_millis(40)); }
+        /// Abre el dictado con la casilla vacía.
+    fn rec(&mut self) {
+        HEARD.store(false, Relaxed);
+        self.clean();
+        self.mark = self.text().len();
+        self.part.clear();
+        if self.typing.is_empty() { match fake() {
+            None => { self.con.key(" "); }
+            // Como si hablara: una palabra cada 280 ms; «|» es una pausa, y «|3000» una de tres segundos
+            Some(t) if LIVE.load(Relaxed) => { let mut at = Instant::now() + Duration::from_millis(300); for w in t.split(' ') { if let Some(n) = w.strip_prefix('|') { at += Duration::from_millis(n.parse().unwrap_or(700)); continue } self.typing.push((at, format!("{w} "))); at += Duration::from_millis(280) } }
+            Some(_) => {}
+        } }
+        self.fase = Fase::Oye; self.look = Instant::now(); self.used = true; self.mine = true
+    }
     /// Cómo ha ido saliendo el texto, para el diagnóstico.
     fn log(&self) -> String { self.seen.iter().map(|(t, s)| format!("{t:>6} {s}\n")).collect() }
     /// Lo que se va escribiendo en la casilla, en cuanto cambia.
     fn live(&mut self) {
         if !LIVE.load(Relaxed) || self.fase == Fase::Quieta { return }
-        while self.typing.first().is_some_and(|w| w.0 <= Instant::now()) { let w = self.typing.remove(0).1; self.con.key(&w); }
+        while self.typing.first().is_some_and(|w| w.0 <= Instant::now()) { let w = self.typing.remove(0).1; #[cfg(debug_assertions)] if let Ok(mut s) = SAID.lock() { *s = Some(Instant::now()) } self.con.key(&w); }
         let Some(t) = self.con.out.lock().ok().and_then(|o| o.grid.prompt()) else { return };
         if t == self.part || t.is_empty() { return }
         self.seen.push((self.at.elapsed().as_millis(), t.clone()));
@@ -103,6 +124,17 @@ impl Oreja {
             return
         }
         self.live();
+        // Tras un minuto sin palabras el dictado se para solo. Si se sigue conversando, se vuelve a abrir
+        if self.fase == Fase::Oye && CHARLA.load(Relaxed) && self.look.elapsed().as_millis() > 600 {
+            self.look = Instant::now();
+            if let Some(why) = wrong(&self.news()) {
+                self.again += 1;
+                note(&format!("{why}; vuelta {}", self.again), &self.log());
+                if self.again > 6 || !matches!(why, "dictado cortado" | "no ha oído palabras") { self.fase = Fase::Quieta; self.clean(); return post(Msg::Ia(Ev::Deaf)) }
+                self.rec();
+                return post(Msg::Ia(Ev::Nueva))
+            }
+        }
         let Fase::Espera(t, sent) = self.fase else { return };
         if HEARD.swap(false, Relaxed) { self.fase = Fase::Quieta; note(&format!("oído en {} ms", t.elapsed().as_millis()), &self.log()); return }
         let ms = t.elapsed().as_millis();
@@ -165,19 +197,11 @@ fn run(r: Receiver<Cmd>) {
                 match c {
                     Cmd::Rec => {
                         if m.at.elapsed().as_millis() < 400 { std::thread::sleep(Duration::from_millis(250)) }
-                        HEARD.store(false, Relaxed);
-                        m.clean();
-                        m.mark = m.text().len();
-                        m.part.clear(); m.seen.clear(); m.typing.clear();
-                        match fake() {
-                            None => { m.con.key(" "); }
-                            // Como si hablara: una palabra cada 280 ms, y «|» es una pausa
-                            Some(t) if LIVE.load(Relaxed) => { let mut at = Instant::now() + Duration::from_millis(300); for w in t.split(' ') { if w == "|" { at += Duration::from_millis(700); continue } m.typing.push((at, format!("{w} "))); at += Duration::from_millis(280) } }
-                            Some(_) => {}
-                        }
-                        m.fase = Fase::Oye; m.at = Instant::now(); m.used = true; m.mine = true
+                        m.seen.clear(); m.typing.clear(); m.again = 0; m.at = Instant::now();
+                        m.rec()
                     }
-                    Cmd::Sent => if m.fase == Fase::Oye { let f = fake(); if LIVE.load(Relaxed) && f.is_some() { for w in std::mem::take(&mut m.typing) { m.con.key(&w.1); } } else { m.con.key(&f.unwrap_or(" ".into())); } m.fase = Fase::Espera(Instant::now(), false) },
+                    Cmd::Otra => if m.fase == Fase::Oye { if fake().is_none() { m.con.key("\x1b"); std::thread::sleep(Duration::from_millis(120)) } m.rec(); post(Msg::Ia(Ev::Nueva)) },
+                    Cmd::Sent => if m.fase == Fase::Oye { let f = fake(); if LIVE.load(Relaxed) && f.is_some() { for w in std::mem::take(&mut m.typing) { m.con.key(&w.1); } if !m.part.is_empty() { m.con.key(" "); } } else { m.con.key(&f.unwrap_or(" ".into())); } m.fase = Fase::Espera(Instant::now(), false) },
                     Cmd::Drop => if m.fase != Fase::Quieta { m.con.key("\x1b"); m.fase = Fase::Quieta; m.at = Instant::now() },
                     Cmd::Stop => if m.mine { m.con.key("\x1b"); m.mine = false; m.at = Instant::now() },
                     Cmd::Type(t) => {

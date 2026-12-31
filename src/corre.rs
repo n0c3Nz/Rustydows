@@ -117,7 +117,11 @@ pub fn run(en: En, cmd: &str, stop: &dyn Fn() -> bool, each: &mut dyn FnMut(&str
     Ok((done.map_or(-1, |d| d.0), t.trim_end().to_string(), cut))
 }
 /// Enseña lo que hay dentro de un archivo o de una página: lo que venga detrás ya no va sin preguntar.
-fn reads(cmd: &str) -> bool { cmd.to_lowercase().split(|c: char| !c.is_alphanumeric() && c != '-').any(|w| ["cat", "type", "get-content", "gc", "more", "less", "head", "tail", "grep", "findstr", "select-string", "sls", "awk", "sed", "curl", "wget", "iwr", "irm", "invoke-webrequest", "invoke-restmethod", "get-clipboard", "git", "gh", "strings", "xxd"].contains(&w)) }
+fn reads(cmd: &str) -> bool {
+    let has = |v: &[&str]| cmd.to_lowercase().split(|c: char| !c.is_alphanumeric() && c != '-').any(|w| v.contains(&w));
+    // En turbo, los archivos de uno son de uno: solo cuenta lo que llega de internet
+    has(&["curl", "wget", "iwr", "irm", "invoke-webrequest", "invoke-restmethod", "get-clipboard", "gh"]) || !crate::manos::turbo() && has(&["cat", "type", "get-content", "gc", "more", "less", "head", "tail", "grep", "findstr", "select-string", "sls", "awk", "sed", "git", "strings", "xxd"])
+}
 /// La que ha pedido Claude: cuenta el resultado a los dos.
 pub fn go(en: En, cmd: String, turn: u32, k: usize, tx: Reply) {
     let _ = std::thread::Builder::new().name("orden".into()).spawn(move || {

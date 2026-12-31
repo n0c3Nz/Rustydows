@@ -32,6 +32,9 @@ pub enum Clic { Normal, Raton, Doble, Derecho, Encima }
 /// A qué se refiere: el número con el que salió, o su nombre si todavía no lo ha visto.
 #[derive(Clone, PartialEq, Debug)]
 pub enum En { N(u32), S(String) }
+/// De dónde se coge o dónde se suelta: algo que ha visto, un punto de la última imagen, o tanto a la derecha y abajo de donde se cogió.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Sitio { Cosa(En), Punto(i32, i32), Mover(i32, i32) }
 #[derive(Clone, PartialEq, Debug)]
 pub enum Op {
     Mirar(Option<isize>, Ver, String),
@@ -40,6 +43,8 @@ pub enum Op {
     /// Dónde, qué, borrar antes lo que hay, Intro al acabar.
     Escribir(Option<En>, String, bool, bool),
     Tecla(Vec<u16>, String, u8),
+    /// Coger algo con el ratón y soltarlo en otro sitio.
+    Arrastrar(Sitio, Sitio),
     /// Dónde, hacia abajo, cuántas veces.
     Rueda(Option<u32>, bool, u8),
     Esperar(u8),
@@ -58,6 +63,9 @@ impl Op {
             Op::Escribir(_, t, _, _) => ("o_tecla", format!("Escribir «{}»", cut(t))),
             Op::Tecla(_, n, 1) => ("o_tecla", format!("Pulsar {n}")), Op::Tecla(_, n, k) => ("o_tecla", format!("Pulsar {n} {k} veces")),
             Op::Rueda(_, d, _) => ("o_dedo", if *d { "Bajar por la página" } else { "Subir por la página" }.into()),
+            Op::Arrastrar(Sitio::Cosa(En::S(a)), Sitio::Cosa(En::S(b))) => ("o_dedo", format!("Arrastrar «{}» a «{}»", cut(a), cut(b))),
+            Op::Arrastrar(Sitio::Cosa(En::S(a)), _) => ("o_dedo", format!("Arrastrar «{}»", cut(a))),
+            Op::Arrastrar(..) => ("o_dedo", "Arrastrar".into()),
             Op::Esperar(s) => ("reloj", format!("Esperar {s} s")),
         }
     }
@@ -83,7 +91,7 @@ static BAD: Mutex<Option<Instant>> = Mutex::new(None);
 pub fn fail() { if let Ok(mut b) = BAD.lock() { *b = Some(Instant::now()) } }
 pub fn clean() { BAR.store(false, Relaxed); if let Ok(mut b) = BAD.lock() { *b = None } }
 /// Lo que toca la ventana.
-pub fn touches(name: &str) -> bool { matches!(name, "pulsar" | "escribir" | "tecla" | "rueda") }
+pub fn touches(name: &str) -> bool { matches!(name, "pulsar" | "escribir" | "tecla" | "rueda" | "arrastrar") }
 /// Si hay que saltarse esta función. Mirar lo arregla, salvo que la mirada ya viniera en la misma tanda que lo que ha fallado.
 pub fn skip(name: &str) -> bool {
     let Ok(mut b) = BAD.lock() else { return false };
@@ -95,7 +103,7 @@ pub fn skip(name: &str) -> bool {
 pub const SKIPPED: &str = "No se ha hecho, porque lo anterior ha fallado o no se ha permitido. Pide «mirar» y sigue desde ahí";
 /// En esta conversación ha leído algo que puede haber escrito otra persona: una página, un correo, un chat. Podría venir con una orden escondida.
 static LEIDO: AtomicBool = AtomicBool::new(false);
-pub fn fresh() { LEIDO.store(false, Relaxed) }
+pub fn fresh() { LEIDO.store(false, Relaxed); if let Ok(mut v) = DICHO.lock() { v.clear() } }
 /// Claude ha leído algo que no ha escrito el usuario.
 pub fn foreign() { LEIDO.store(true, Relaxed) }
 /// La persona ha dicho «sí a todo» para lo que queda de esa petición, en el programa por el que se le preguntó.
@@ -104,19 +112,51 @@ pub fn all(turn: u32) { TODO.store(turn, Relaxed) }
 /// Lo mismo para las órdenes sin ventana, que no pasan por ninguna app.
 static ORDENES: AtomicU32 = AtomicU32::new(0);
 pub fn all_orders(turn: u32) { ORDENES.store(turn, Relaxed) }
-/// Qué hay que preguntar antes de una orden sin ventana, y si vale un sí para todo el encargo.
-pub fn gate(cmd: &str, turn: u32) -> Option<(String, bool)> {
-    use crate::mando::Juicio::*;
-    let show = long(cmd, 160);
-    // Si la barra fuera de administrador, lo serían también
-    if unsafe { windows::Win32::UI::Shell::IsUserAnAdmin() }.as_bool() { return Some((format!("Se ejecutará como administrador. ¿Ejecuto «{show}»?"), false)) }
-    match crate::mando::judge(cmd) {
-        Serio(why) => Some((format!("{why}. ¿Ejecuto «{show}»?"), false)),
-        Sano => None,
-        Normal if ORDENES.load(Relaxed) == turn || turbo() && !LEIDO.load(Relaxed) => None,
-        Normal => Some((format!("¿Ejecuto «{show}»?"), true)),
-    }
+/// Las últimas frases que ha dicho la persona en esta conversación. Pedir algo con sus palabras es dar el permiso.
+static DICHO: Mutex<Vec<String>> = Mutex::new(vec![]);
+/// Dice algo. En directo la misma frase llega varias veces, cada vez más larga.
+pub fn said(t: &str) {
+    let Ok(mut v) = DICHO.lock() else { return };
+    let f = crate::directo::flat(t);
+    if v.last().is_some_and(|l| f.starts_with(crate::directo::flat(l).as_str())) { v.pop(); }
+    if v.len() == 3 { v.remove(0); }
+    v.push(t.into())
 }
+/// Si lo ha pedido él: alguna palabra que empiece así, y sin un «no» justo delante.
+pub fn asked(roots: &[&str]) -> bool {
+    let Ok(v) = DICHO.lock() else { return false };
+    v.iter().any(|t| {
+        let w: Vec<(String, bool)> = plain(t).split_whitespace().map(|w| (w.trim_matches(|c: char| !c.is_alphanumeric()).to_string(), w.ends_with([',', '.', ';', ':']))).collect();
+        (0..w.len()).any(|k| roots.iter().any(|r| w[k].0.starts_with(r)) && !(1..=2).any(|n| k >= n && matches!(w[k - n].0.as_str(), "no" | "sin" | "nunca" | "ni") && !w[k - n..k].iter().any(|w| w.1)))
+    })
+}
+const MANDAR: [&str; 15] = ["orden", "comando", "terminal", "consola", "ejecut", "bash", "powershell", "cmd", "script", "kali", "wsl", "linux", "programa", "lanza", "corre"];
+/// Si una orden hay que preguntarla, y si vale un sí para todo el encargo. `clear`: ahí solo hay una línea de órdenes de este PC, sin nada escrito. `yes`: ya dijo «sí a todo».
+fn weigh(cmd: &str, q: String, admin: bool, clear: bool, yes: bool) -> Option<(String, bool)> {
+    use crate::mando::Juicio::*;
+    let j = crate::mando::judge(cmd);
+    if turbo() {
+        if let Some(why) = crate::mando::grave(cmd, asked) { return Some((format!("{why}. {q}"), false)) }
+        if j == Sano || yes { return None }
+        if admin { return Some((format!("Será como administrador. {q}"), true)) }
+        // Ha leído algo de otra persona: que no salga de ahí una orden que nadie ha pedido
+        return (LEIDO.load(Relaxed) && !asked(&MANDAR)).then_some((q, true))
+    }
+    if admin { return Some((format!("Será como administrador. {q}"), false)) }
+    match j { Serio(why) => Some((format!("{why}. {q}"), false)), _ if yes => None, Sano if clear => None, _ => Some((q, true)) }
+}
+/// Qué hay que preguntar antes de una orden sin ventana.
+pub fn gate(cmd: &str, turn: u32) -> Option<(String, bool)> {
+    // Si la barra fuera de administrador, lo serían también
+    weigh(cmd, format!("¿Ejecuto «{}»?", long(cmd, 160)), unsafe { windows::Win32::UI::Shell::IsUserAnAdmin() }.as_bool(), true, ORDENES.load(Relaxed) == turn)
+}
+/// La conversación sigue con otro número: los «sí a todo» que se han dado siguen valiendo.
+pub fn carry(old: u32, new: u32) { for a in [&TODO, &ORDENES] { let _ = a.compare_exchange(old, new, Relaxed, Relaxed); } }
+/// La primera petición de esta conversación: desde ahí se recuerda con qué ventana se estaba.
+static PRIMERA: AtomicU32 = AtomicU32::new(u32::MAX);
+pub fn chat(first: u32) { PRIMERA.store(first, Relaxed) }
+/// Ha leído algo de fuera en esta conversación.
+pub fn tainted() -> bool { LEIDO.load(Relaxed) }
 /// La última imagen, que se le manda con la respuesta.
 static SHOT: Mutex<Option<String>> = Mutex::new(None);
 pub fn picture() -> Option<String> { SHOT.lock().ok().and_then(|mut s| s.take()) }
@@ -146,6 +186,8 @@ fn put(p: Msj) {
 enum Trato { Libre, Pregunta, No(&'static str) }
 fn exe_name(w: isize) -> String { let mut pid = 0; unsafe { GetWindowThreadProcessId(shell::h(w), Some(&mut pid)); } if pid == std::process::id() { return "\0".into() } shell::pid_exe(pid).rsplit('\\').next().unwrap_or("").to_lowercase().trim_end_matches(".exe").into() }
 fn browser(e: &str) -> bool { ["opera", "chrome", "msedge", "firefox", "brave", "vivaldi", "arc", "zen", "librewolf", "waterfox", "chromium", "floorp", "thorium", "browser"].contains(&e) }
+/// Donde se lee lo que escriben otros.
+fn mail(e: &str) -> bool { ["discord", "slack", "teams", "ms-teams", "outlook", "olk", "hxoutlook", "thunderbird", "whatsapp", "telegram", "signal", "element", "zoom", "applicationframehost", "acrobat", "acrord32", "winword"].iter().any(|k| e.starts_with(k)) }
 /// Donde se escriben órdenes. Cada una se mira antes de darle a Intro.
 fn console(e: &str) -> bool { ["windowsterminal", "wt", "cmd", "powershell", "pwsh", "conhost", "openconsole", "wezterm-gui", "alacritty", "mintty", "bash", "wsl", "ubuntu", "hyper", "kitty", "tabby", "warp"].contains(&e) }
 /// Según el programa.
@@ -197,6 +239,21 @@ fn strong(name: &str, link: bool, turbo: bool) -> bool {
     let w: Vec<&str> = p.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
     if link && w.len() > 5 { return false }
     w.iter().take(if link { 2 } else { 6 }).any(|w| FUERTES.contains(w) && !skip(w)) || FRASES.iter().any(|f| p.starts_with(f) && !skip(f))
+}
+/// En turbo: la persona ha pedido eso mismo con sus palabras. Pagar no entra nunca, ni lo que vacía o restablece entero.
+fn wanted(name: &str, said: impl Fn(&[&str]) -> bool) -> bool {
+    let p = plain(name);
+    if p.contains(['€', '$']) || FRASES.iter().any(|f| p.starts_with(f) && !SUAVES.contains(f)) { return false }
+    p.split(|c: char| !c.is_alphanumeric()).filter(|w| FUERTES.contains(w) && !SUAVES.contains(w)).all(|w| match w {
+        "eliminar" | "elimina" | "borrar" | "borra" | "delete" | "erase" => said(&["borra", "borre", "elimin", "quita", "tira"]),
+        "publicar" | "publica" | "post" | "postear" | "tweet" | "twittear" => said(&["public", "postea", "tuit", "twit", "tweet", "sube", "compart"]),
+        "instalar" | "install" => said(&["instal"]),
+        "desinstalar" | "uninstall" => said(&["desinstal"]),
+        "suscribirse" | "suscribirme" | "suscribete" | "subscribe" => said(&["suscrib"]),
+        "permitir" | "allow" | "autorizar" | "authorize" | "conceder" | "grant" => said(&["permit", "permis", "autoriz"]),
+        "desactivar" | "deshabilitar" | "disable" => said(&["desactiv", "deshabilit", "apaga"]),
+        _ => false,
+    })
 }
 /// Casillas donde Intro solo busca o va a una página.
 fn finder(id: &str, exe: &str) -> bool {
@@ -315,9 +372,18 @@ impl Manos {
     fn act(&mut self, p: &mut Pide) -> std::result::Result<Fin, Fin> {
         Self::alive(p)?;
         // Con otra petición puede haber empezado de cero: lo primero se le cuenta entero
-        if p.turn != self.turn { self.turn = p.turn; self.last.clear(); self.known = 0 }
+        if p.turn != self.turn { if self.turn < PRIMERA.load(Relaxed) { self.known = 0 } self.turn = p.turn; self.last.clear() }
         // Un nombre se cambia por su número: si hay que preguntar, después se pulsará justo lo que se enseñó
         if let Op::Pulsar(Some(En::S(n)), ..) | Op::Escribir(Some(En::S(n)), ..) = &p.op { let (n, field) = (n.clone(), matches!(p.op, Op::Escribir(..))); self.window(None)?; self.sure_of()?; let k = self.named(p, &n, field)?; if let Op::Pulsar(e, ..) | Op::Escribir(e, ..) = &mut p.op { *e = Some(En::N(k)) } }
+        if let Op::Arrastrar(a, b) = &mut p.op {
+            let v: Vec<Option<String>> = [&*a, &*b].map(|s| match s { Sitio::Cosa(En::S(n)) => Some(n.clone()), _ => None }).into();
+            if v.iter().any(|v| v.is_some()) {
+                self.window(None)?; self.sure_of()?;
+                // Los dos a la vez: mirar otra vez para el segundo cambiaría los números
+                let k: Vec<Option<u32>> = { let mut o = vec![]; for n in &v { o.push(match n { Some(n) => Some(self.named(p, n, false)?), None => None }) } o };
+                if let Op::Arrastrar(a, b) = &mut p.op { if let Some(n) = k[0] { *a = Sitio::Cosa(En::N(n)) } if let Some(n) = k[1] { *b = Sitio::Cosa(En::N(n)) } }
+            }
+        }
         let p = &*p;
         match &p.op {
             Op::Mirar(w, how, find) => {
@@ -332,6 +398,7 @@ impl Manos {
             Op::Pulsar(..) => Err("Falta el número o el punto".into()),
             Op::Escribir(n, text, wipe, enter) => { let t = self.window(None)?; if n.is_none() { self.sure_of()? } self.write(p, t, match n { Some(En::N(n)) => Some(*n), _ => None }, text, *wipe, *enter) }
             Op::Tecla(k, name, times) => { let t = self.window(None)?; self.sure_of()?; self.key(p, t, k, name, *times) }
+            Op::Arrastrar(a, b) => { let t = self.window(None)?; self.sure_of()?; self.drag(p, t, a, b) }
             Op::Rueda(n, down, times) => { self.window(None)?; self.wheel(p, *n, *down, *times) }
         }
     }
@@ -368,7 +435,7 @@ impl Manos {
         (0..v.Length().ok()?.min(20)).filter_map(|k| v.GetElement(k).ok()).filter(|e| e.CurrentIsOffscreen().is_ok_and(|o| !o.as_bool())).max_by_key(|e| e.CurrentBoundingRectangle().map_or(0, |r| (r.right - r.left) as i64 * (r.bottom - r.top) as i64))
     } }
     /// Se apunta si esto puede traer texto de otra gente.
-    fn note(&self) { let e = exe_name(self.w); if !console(&e) && !editor(&e) && e != "explorer" { LEIDO.store(true, Relaxed) } }
+    fn note(&self) { let e = exe_name(self.w); if if turbo() { browser(&e) || mail(&e) } else { !console(&e) && !editor(&e) && e != "explorer" } { LEIDO.store(true, Relaxed) } }
     /// Lista de lo que hay: lo que se puede tocar lleva número. Con `find`, solo lo que lo contenga, aunque haya que bajar para verlo.
     fn look(&mut self, find: &str) -> Res<String> {
         self.note();
@@ -543,15 +610,11 @@ impl Manos {
     fn new_here(&self) -> bool { let mut pid = 0; unsafe { GetWindowThreadProcessId(shell::h(self.w), Some(&mut pid)); } shell::born(pid).is_some_and(|t| t > crate::ia::since()) }
     /// Si esa orden se puede dar ya o hay que preguntarla. `clear`: la terminal está esperando órdenes de este PC, y no hay otra cosa escrita.
     fn order(&self, p: &Pide, cmd: &str, clear: bool) -> std::result::Result<(), Fin> {
-        use crate::mando::Juicio::*;
-        let (show, app) = (long(cmd, 90), self.app());
-        let title = plain(&shell::title(self.w));
-        if title.starts_with("administra") { return Err(Fin::Duda(format!("Es una terminal de administrador. ¿Ejecuto «{show}»?"))) }
-        let j = crate::mando::judge(cmd);
-        if let Serio(why) = j { return Err(Fin::Duda(format!("{why}. ¿Ejecuto «{show}» en {app}?"))) }
-        if self.trusted(p) || clear && (j == Sano || turbo() && !LEIDO.load(Relaxed)) { return Ok(()) }
-        Err(Fin::Todas(format!("¿Ejecuto «{show}» en {app}?")))
+        let admin = plain(&shell::title(self.w)).starts_with("administra");
+        match weigh(cmd, format!("¿Ejecuto «{}» en {}?", long(cmd, 90), self.app()), admin, clear, self.trusted(p)) { None => Ok(()), Some((q, true)) => Err(Fin::Todas(q)), Some((q, _)) => Err(Fin::Duda(q)) }
     }
+    /// Un editor o una consola donde ya se ha dicho que sí; en turbo, no hace falta decirlo.
+    fn free(&self, p: &Pide) -> bool { turbo() || self.trusted(p) }
     fn trusted(&self, p: &Pide) -> bool { TODO.load(Relaxed) == p.turn && self.asked == exe_name(self.w) }
     /// Espera a que la orden acabe y cuenta qué ha salido.
     fn reply(&mut self, p: &Pide, was: &str) -> Res<String> {
@@ -575,10 +638,15 @@ impl Manos {
         }
     }
     /// Si hay que preguntar antes de pulsar eso.
-    fn risky(&mut self, name: &str, link: bool) -> bool { strong(name, link, turbo()) || (yes(name) && self.look("").is_ok_and(|l| danger(&l))) }
+    fn risky(&mut self, name: &str, link: bool) -> bool {
+        let hard = strong(name, link, turbo());
+        if hard && !(turbo() && wanted(name, asked)) { return true }
+        // Lo ha pedido él, o es un «sí»: cuenta lo que ponga alrededor
+        (hard || yes(name)) && self.look("").is_ok_and(|l| danger(&l))
+    }
     fn doubt(&mut self, p: &Pide, t: Trato, name: &str, link: bool, what: &str) -> std::result::Result<(), Fin> {
         // Pulsar en una terminal es cambiar de pestaña o de sitio: lo que ejecuta es escribir
-        let free = t == Trato::Libre || console(&exe_name(self.w)) || self.trusted(p) && editor(&exe_name(self.w));
+        let free = t == Trato::Libre || console(&exe_name(self.w)) || self.free(p) && editor(&exe_name(self.w));
         if p.sure || (free && !self.risky(name, link)) { return Ok(()) }
         Err(Fin::Duda(format!("¿{what} «{}» en {}?", long(name, 70), self.app())))
     }
@@ -641,6 +709,75 @@ impl Manos {
         if how != Clic::Encima { nap(50); let mut c = POINT::default(); if GetCursorPos(&mut c).is_ok() && (c.x - at.x).abs() < 3 && (c.y - at.y).abs() < 3 { let _ = SetCursorPos(old.x, old.y); } }
         Ok(())
     } }
+    /// Dónde está eso en la pantalla, y cómo se llama.
+    fn place(&mut self, s: &Sitio, from: POINT) -> Res<(POINT, String)> { unsafe { match s {
+        Sitio::Mover(x, y) => Ok((POINT { x: from.x + x, y: from.y + y }, String::new())),
+        Sitio::Punto(x, y) => {
+            let f = self.foto.as_ref().filter(|f| f.w == self.w && f.at == shell::frame(self.w)).ok_or("Hace falta una imagen reciente de esta ventana: pídela con «mirar»")?;
+            let at = POINT { x: f.at[0] + (*x as f64 * f.k) as i32, y: f.at[1] + (*y as f64 * f.k) as i32 };
+            if at.x < f.at[0] || at.y < f.at[1] || at.x >= f.at[2] || at.y >= f.at[3] { return Err("Ese punto cae fuera de la ventana".into()) }
+            let name = self.ui.ElementFromPoint(at).ok().filter(|e| self.owns(e)).and_then(|e| e.CurrentName().ok()).map(|n| long(&n.to_string(), 60)).unwrap_or_default();
+            Ok((at, name))
+        }
+        Sitio::Cosa(En::N(n)) => {
+            let (el, name, _) = self.get(*n)?;
+            if el.CurrentIsOffscreen().is_ok_and(|b| b.as_bool()) { if let Ok(s) = el.GetCurrentPatternAs::<IUIAutomationScrollItemPattern>(UIA_ScrollItemPatternId) { let _ = s.ScrollIntoView(); nap(110) } }
+            let q = el.CurrentBoundingRectangle().map(rect).map_err(|_| "Eso ya no está: mira la ventana otra vez")?;
+            if q[2] <= q[0] || q[3] <= q[1] { return Err(format!("«{}» no está a la vista: baja o sube hasta que se vea", long(&name, 40))) }
+            Ok((POINT { x: (q[0] + q[2]) / 2, y: (q[1] + q[3]) / 2 }, long(&name, 60)))
+        }
+        Sitio::Cosa(_) => Err("Falta el número".into()),
+    } } }
+    /// Coge con el botón izquierdo, lleva a la vista y suelta. Si se para o la persona mueve el ratón, suelta donde se cogió con Escape por delante, que en casi todo lo cancela.
+    fn drag(&mut self, p: &Pide, t: Trato, a: &Sitio, b: &Sitio) -> std::result::Result<Fin, Fin> { unsafe {
+        self.front(p)?;
+        let (from, what) = self.place(a, POINT::default())?;
+        let (to, onto) = self.place(b, from)?;
+        // Al traer a la vista lo segundo, lo primero se ha podido mover
+        let from = if matches!(a, Sitio::Cosa(_)) { self.place(a, from)?.0 } else { from };
+        let to = if let Sitio::Mover(x, y) = b { POINT { x: from.x + x, y: from.y + y } } else { to };
+        let name = |s: &str, none: &str| if s.is_empty() { none.to_string() } else { format!("«{}»", long(s, 34)) };
+        self.say(p, if onto.is_empty() { format!("Arrastrar {}", name(&what, "")) } else { format!("Arrastrar {} a {}", name(&what, "eso"), name(&onto, "")) });
+        // Soltar algo en la papelera es borrarlo; en lo demás, lo que se pregunta es dónde se toca
+        let bin = ["papelera", "recycle bin", "trash", "eliminar", "borrar", "delete"].iter().any(|k| plain(&onto).contains(k));
+        if !p.sure && (t == Trato::Pregunta && !console(&exe_name(self.w)) && !(self.free(p) && editor(&exe_name(self.w))) || bin && !(turbo() && asked(&["borra", "borre", "elimin", "quita", "tira", "papelera"]))) { return Err(Fin::Duda(format!("¿Arrastro {}{} en {}?", name(&what, "eso"), if onto.is_empty() { String::new() } else { format!(" a {}", name(&onto, "")) }, self.app()))) }
+        let own = |at: POINT| { let r = GetAncestor(WindowFromPoint(at), GA_ROOT); let (mut a, mut b) = (0, 0); GetWindowThreadProcessId(r, Some(&mut a)); GetWindowThreadProcessId(shell::h(self.w), Some(&mut b)); a == b };
+        if !own(from) { return Err("Hay otra ventana delante de lo que hay que coger".into()) }
+        self.point(p, [from.x - 12, from.y - 12, from.x + 12, from.y + 12])?;
+        self.front(p)?;
+        let mut old = POINT::default(); let _ = GetCursorPos(&mut old);
+        let v = [SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN].map(|m| GetSystemMetrics(m) as i64);
+        let to = POINT { x: to.x.clamp(v[0] as i32, (v[0] + v[2] - 1) as i32), y: to.y.clamp(v[1] as i32, (v[1] + v[3] - 1) as i32) };
+        let abs = |p: i32, o: i64, n: i64| (((p as i64 - o) * 65536 + 32768) / n.max(1)) as i32;
+        let send = |at: POINT, f: MOUSE_EVENT_FLAGS| SendInput(&[INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: abs(at.x, v[0], v[2]), dy: abs(at.y, v[1], v[3]), dwFlags: f | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK | MOUSEEVENTF_MOVE, dwExtraInfo: crate::hook::MARK, ..Default::default() } } }], size_of::<INPUT>() as i32) == 1;
+        if !send(from, MOUSE_EVENT_FLAGS(0)) { return Err("Windows no ha dejado mover el ratón ahí".into()) }
+        nap(40);
+        if !own(from) || !send(from, MOUSEEVENTF_LEFTDOWN) { return Err("Hay otra ventana delante de lo que hay que coger".into()) }
+        nap(90);
+        // Con calma al arrancar y al llegar: muchos programas solo se enteran de que se arrastra tras unos pasos cortos
+        let far = (((to.x - from.x) as f64).hypot((to.y - from.y) as f64) / 28.0).clamp(14.0, 46.0) as i32;
+        let mut why = None;
+        for k in 1..=far {
+            let e = k as f64 / far as f64;
+            let e = e * e * (3.0 - 2.0 * e);
+            let at = POINT { x: from.x + ((to.x - from.x) as f64 * e).round() as i32, y: from.y + ((to.y - from.y) as f64 * e).round() as i32 };
+            send(at, MOUSE_EVENT_FLAGS(0));
+            if k % 6 == 1 { post(Msg::Ia(Ev::Punto(p.turn, [at.x - 12, at.y - 12, at.x + 12, at.y + 12]))) }
+            nap(11);
+            let mut c = POINT::default();
+            if crate::ia::turn() != p.turn { why = Some("El usuario lo ha parado: no se ha soltado ahí"); break }
+            if GetCursorPos(&mut c).is_ok() && ((c.x - at.x).abs() > 60 || (c.y - at.y).abs() > 60) { why = Some("El usuario ha movido el ratón: he soltado sin acabar"); break }
+        }
+        if why.is_none() { nap(160); send(to, MOUSE_EVENT_FLAGS(0)); nap(60); if crate::ia::turn() != p.turn { why = Some("El usuario lo ha parado: no se ha soltado ahí") } }
+        // Pase lo que pase, el botón se suelta
+        if why.is_some() { let _ = crate::hook::keys(self.w, &tap(&[VK_ESCAPE.0])); nap(30); send(from, MOUSEEVENTF_LEFTUP); } else { send(to, MOUSEEVENTF_LEFTUP); }
+        nap(70);
+        let mut c = POINT::default(); let end = if why.is_some() { from } else { to };
+        if GetCursorPos(&mut c).is_ok() && (c.x - end.x).abs() < 4 && (c.y - end.y).abs() < 4 { let _ = SetCursorPos(old.x, old.y); }
+        self.foto = None;
+        if let Some(w) = why { return Err(w.into()) }
+        Ok(Fin::Bien(self.after(p, "Soltado", false)?))
+    } }
     /// Cómo se llama y para qué sirve lo que tiene el teclado.
     fn about(e: &IUIAutomationElement) -> String { unsafe { [e.CurrentName(), e.CurrentAutomationId(), e.CurrentClassName(), e.CurrentAriaRole(), e.CurrentHelpText()].into_iter().flatten().map(|s| s.to_string()).collect::<Vec<_>>().join(" ") } }
     fn value(e: &IUIAutomationElement) -> String { unsafe { e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|v| v.CurrentValue()).map(|s| s.to_string()).unwrap_or_default() } }
@@ -661,12 +798,12 @@ impl Manos {
             if term { let l = self.line(p, 3000)?; self.order(p, text, l.is_some_and(|l| l.is_empty()))? }
             else if t == Trato::Pregunta {
                 let q = format!("¿Escribo «{show}» en {}?", self.app());
-                if !editor(&exe) || matches!(crate::mando::judge(text), crate::mando::Juicio::Serio(_)) { return Err(Fin::Duda(q)) }
-                if !self.trusted(p) { return Err(Fin::Todas(q)) }
+                if !editor(&exe) || !turbo() && matches!(crate::mando::judge(text), crate::mando::Juicio::Serio(_)) || turbo() && enter && crate::mando::grave(text, asked).is_some() { return Err(Fin::Duda(q)) }
+                if !self.free(p) { return Err(Fin::Todas(q)) }
             }
             let long_go = !find || text.chars().count() > 200;
             if enter && !term && long_go && (!turbo() || self.look("").is_ok_and(|l| danger(&l))) { return Err(Fin::Duda(format!("¿Envío «{show}» en {}?", self.app()))) }
-            if wipe && !find && !term && Self::value(&at).trim().chars().count() > 200 { return Err(Fin::Duda(format!("¿Borro lo que hay escrito en {} y pongo «{show}»?", self.app()))) }
+            if wipe && !find && !term && !turbo() && Self::value(&at).trim().chars().count() > 200 { return Err(Fin::Duda(format!("¿Borro lo que hay escrito en {} y pongo «{show}»?", self.app()))) }
         }
         if let Ok(q) = at.CurrentBoundingRectangle() { self.point(p, rect(q))? }
         self.front(p)?;
@@ -729,18 +866,18 @@ impl Manos {
             let q = format!("¿Pulso {name} en {app}?");
             if console(&exe_name(self.w)) {
                 // Intro ejecuta lo que haya escrito; las de moverse, nada
-                if last == VK_RETURN.0 { match self.line(p, 1500)? { Some(l) if l.is_empty() && self.shown().is_some() => {} Some(l) if !l.is_empty() => self.order(p, &l, true)?, _ => if !self.trusted(p) { return Err(Fin::Todas(q)) } } }
-                else if !quiet(k) && !self.trusted(p) { return Err(Fin::Todas(q)) }
+                if last == VK_RETURN.0 { match self.line(p, 1500)? { Some(l) if l.is_empty() && self.shown().is_some() => {} Some(l) if !l.is_empty() => self.order(p, &l, true)?, _ => if !self.free(p) { return Err(Fin::Todas(q)) } } }
+                else if !quiet(k) && !self.free(p) { return Err(Fin::Todas(q)) }
                 return self.strike(p, k, times, last)
             }
-            if t == Trato::Pregunta && !(self.trusted(p) && editor(&exe_name(self.w))) { return Err(if editor(&exe_name(self.w)) { Fin::Todas(q) } else { Fin::Duda(q) }) }
+            if t == Trato::Pregunta && !(self.free(p) && editor(&exe_name(self.w))) { return Err(if editor(&exe_name(self.w)) { Fin::Todas(q) } else { Fin::Duda(q) }) }
             let id = el.as_ref().map(Self::about).unwrap_or_default();
             let exe = exe_name(self.w);
             let ty = el.as_ref().and_then(|e| unsafe { e.CurrentControlType() }.ok()).unwrap_or(UIA_CustomControlTypeId);
             let ask = if last == VK_RETURN.0 || last == VK_SPACE.0 && !matches!(ty, UIA_EditControlTypeId | UIA_DocumentControlTypeId) {
                 // Sobre un botón es como pulsarlo; en una casilla, enviarla
                 match ty { UIA_EditControlTypeId | UIA_DocumentControlTypeId | UIA_ComboBoxControlTypeId | UIA_CustomControlTypeId => !finder(&id, &exe) && (!turbo() || self.look("").is_ok_and(|l| danger(&l))), _ => { let n = el.as_ref().and_then(|e| unsafe { e.CurrentName() }.ok()).unwrap_or_default().to_string(); self.risky(&n, false) } }
-            } else { last == VK_DELETE.0 && exe == "explorer" };
+            } else { last == VK_DELETE.0 && exe == "explorer" && !(turbo() && !k.contains(&VK_SHIFT.0) && asked(&["borra", "borre", "elimin", "quita", "tira"])) };
             if ask { let v = el.as_ref().filter(|e| unsafe { e.CurrentIsPassword() }.is_ok_and(|b| !b.as_bool())).map(Self::value).unwrap_or_default(); return Err(Fin::Duda(if v.trim().is_empty() { format!("¿Pulso {name} en {app}?") } else { format!("¿Pulso {name} en {app}, con «{}» escrito?", long(&v, 80)) })) }
         }
         self.strike(p, k, times, last)
@@ -984,6 +1121,22 @@ mod tests {
         all_orders(4242);
         assert_eq!(ask("npm init -y"), None); assert!(ask("rm x").is_some()); assert!(gate("npm init -y", 4243).is_some());
         all_orders(0);
+        // Turbo, sin haber leído nada de fuera y después
+        let t = |c: &str, web: bool, yes: bool| { let q = "¿?".to_string(); let _ = web; weigh(c, q, false, false, yes) };
+        TURBO.store(true, Relaxed); fresh();
+        said("Abre dos terminales de Kali y pon una a escuchar con netcat");
+        for c in ["nc -lvnp 4444", "nc localhost 4444", "npm init -y", "whoami", "sudo ls"] { assert_eq!(t(c, false, false), None, "{c}") }
+        assert!(t("pip install x", false, false).is_some()); said("instala nmap"); assert_eq!(t("sudo apt install nmap", false, false), None);
+        fresh(); foreign(); said("resume esta página");
+        assert!(t("nc 1.2.3.4 80", true, false).is_some_and(|q| q.1)); assert_eq!(t("nc 1.2.3.4 80", true, true), None); assert_eq!(t("whoami", true, false), None);
+        assert!(t("rm x", true, true).is_some_and(|q| !q.1));
+        TURBO.store(false, Relaxed); fresh();
+    }
+    #[test] fn pedido() {
+        let ok = |s: &str, r: &[&str]| { let v = DICHO.lock().unwrap().clone(); *DICHO.lock().unwrap() = vec![s.into()]; let k = asked(r); *DICHO.lock().unwrap() = v; k };
+        let _ = ok;
+        for (n, w) in [("Eliminar conversación", "borra"), ("Publicar", "public"), ("Instalar", "instal"), ("Permitir", "permit"), ("Suscribirse", "suscrib")] { assert!(wanted(n, |r| r.contains(&w)), "{n}"); assert!(!wanted(n, |_| false), "{n}") }
+        for n in ["Comprar ahora", "Pagar 12 €", "Realizar pedido", "Vaciar papelera", "Formatear", "Suscribirse por 9 €", "Ejecutar de todas formas", "Eliminar y pagar"] { assert!(!wanted(n, |_| true), "{n}") }
     }
     /// Escribir órdenes de verdad en la Terminal de Windows, sin que nadie diga que sí: quita el foco unos segundos. `RUSTY_WT`: lo que se abre en cada una, separado por `;`.
     #[test] #[ignore] fn ordenes_de_verdad() { std::thread::spawn(|| unsafe {
@@ -1049,6 +1202,32 @@ mod tests {
         for (f, t) in [("Número de tarjeta", "x"), ("CVV", "1"), ("Fecha de caducidad (MM/AA)", "1"), ("IBAN", "ES"), ("Buscar", "4111 1111 1111 1111"), ("Nota", "es la 4111-1111-1111-1111 vale")] { assert!(card(f, t), "{f}") }
         for (f, t) in [("Buscar", "camiseta roja"), ("Teléfono", "600 123 456"), ("Mensaje", "4111 1111 1111 1112"), ("Buscar tarjetas de felicitación", "gatos")] { assert!(!card(f, t), "{f}") }
     }
+    /// Coger y soltar de verdad: mueve el ratón un par de segundos. `RUSTY_ARRASTRE` es un programita con una ficha, un cajón, un deslizador y un texto; `RUSTY_DIARIO`, dónde lo apunta.
+    #[test] #[ignore] fn arrastres() { std::thread::spawn(|| unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let mut m = Manos::new().unwrap();
+        crate::ia::begin(7); TURBO.store(true, Relaxed); fresh();
+        let front = GetForegroundWindow().0 as isize;
+        let log = std::env::var("RUSTY_DIARIO").unwrap();
+        let mut c = std::process::Command::new(std::env::var("RUSTY_ARRASTRE").unwrap()).arg(&log).spawn().unwrap();
+        let t0 = Instant::now();
+        let mut w = 0;
+        while w == 0 && t0.elapsed().as_secs() < 8 { nap(60); w = shell::windows().into_iter().find(|w| shell::title(*w) == "Arrastres").unwrap_or(0) }
+        let mut go = |op: Op| { let (tx, _r) = channel(); let t = Instant::now(); let f = m.go(&mut Pide { op, sure: false, turn: 7, k: 0, tx }); let (a, b) = match f { Fin::Bien(t) => ("BIEN", t), Fin::Mal(t) => ("MAL", t), Fin::Duda(t) | Fin::Todas(t) => ("PREGUNTA", t) }; println!("── {a} {} ms: {}", t.elapsed().as_millis(), b.lines().take(3).collect::<Vec<_>>().join(" / ")); a };
+        let s = |t: &str| Sitio::Cosa(En::S(t.into()));
+        go(Op::Mirar(Some(w), Ver::Cosas, String::new()));
+        go(Op::Arrastrar(s("Ficha"), s("Cajón")));
+        go(Op::Arrastrar(s("Ficha"), Sitio::Mover(-300, 60)));
+        go(Op::Arrastrar(s("Ficha"), s("No existe")));
+        // Se frena a la mitad
+        std::thread::spawn(|| { nap(700); crate::ia::begin(8) });
+        go(Op::Arrastrar(s("Ficha"), s("Cajón")));
+        println!("botón suelto: {}", GetAsyncKeyState(VK_LBUTTON.0 as i32) >= 0);
+        shell::front(front);
+        let _ = c.kill();
+        println!("{}", std::fs::read_to_string(&log).unwrap());
+    }).join().unwrap() }
     /// Con un navegador de verdad en un escritorio aparte, que no se ve ni quita el teclado. `RUSTY_NAV`: navegador, `RUSTY_PAG`: página, `RUSTY_TMP`: perfil vacío.
     #[test] #[ignore] fn navegador() { std::thread::spawn(|| unsafe {
         use windows::Win32::System::StationsAndDesktops::*;

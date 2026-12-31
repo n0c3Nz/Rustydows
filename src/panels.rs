@@ -1085,7 +1085,7 @@ fn look(u: &mut Ui, w: f32, h: f32) {
             seg(u, &t, &o, y);
             y += 78.0;
             if c.voice {
-                seg(u, "Actuar mientras hablas (en pruebas)", &[("No", A::IaVivo(0), c.ia_vivo == 0), ("Rápido", A::IaVivo(1), c.ia_vivo == 1), ("Con tu modelo", A::IaVivo(2), c.ia_vivo > 1)], y);
+                seg(u, "Conversación: actúa mientras hablas", &[("No", A::IaVivo(0), c.ia_vivo == 0), ("Rápida", A::IaVivo(1), c.ia_vivo == 1), ("Con tu modelo", A::IaVivo(2), c.ia_vivo > 1)], y);
                 y += 78.0;
             }
         }

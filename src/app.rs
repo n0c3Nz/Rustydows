@@ -50,25 +50,62 @@ const T_DIR: usize = 12;
 /// Lo que tarda la barra en irse sobre un juego.
 const LEAVE: f64 = 0.15;
 
-/// Una petición en directo: lo que se va entendiendo y lo que falta por hacer.
+/// Una conversación: lo que se va entendiendo, por frases, y lo que está haciendo Claude.
 struct Directo {
-    v: directo::Vivo, voc: habla::Voc, at: Instant, end: bool, todo: std::collections::VecDeque<directo::Toca>,
+    /// La frase de ahora, y todo lo que ha escrito el dictado: `base` es dónde empieza la frase.
+    v: directo::Vivo, full: Vec<String>, base: usize,
+    /// Cuándo llegó la última palabra y cuándo acabó lo último que se hizo.
+    at: Instant, idle: Instant, voc: habla::Voc, end: bool, todo: std::collections::VecDeque<directo::Toca>,
     /// Las últimas apps que se abrieron y las ventanas que ya tenían, por si se corrige.
     was: Vec<(habla::Quien, Vec<isize>)>,
-    /// Esto es cosa de Claude: hay algo que la barra no entiende.
-    mine: bool,
-    /// Lo que se le ha mandado y cuándo. Va por delante: se le manda según se dice, sin esperar a que se acabe.
+    /// Claude está con algo ya decidido. `spec`: se le ha mandado la frase a medias, por adelantar, y aún puede cambiar.
+    busy: bool, spec: bool,
+    /// Lo decidido ya es la frase entera: no hay que esperar a que se calle para lo que no tiene arreglo.
+    closed: bool,
+    /// Le ha frenado una corrección, y lo que quedó a medias. `off`: lo mandó parar sin más, y no hay que retomarlo.
+    brake: bool, left: Vec<String>, off: bool,
+    /// Lo que se le ha mandado de esta frase y cuándo.
     sent: String, sent_at: Option<Instant>, told: bool, did: Vec<String>,
     /// Lo que ha pedido y aún no se hace, porque la persona podría seguir hablando.
     held: std::collections::VecDeque<(String, serde_json::Value, ia::Reply)>,
     /// Su respuesta, que se enseña con las mismas condiciones.
     eco: Option<String>,
+    /// Claude está usando el ratón, el teclado o una página: abrir otra cosa se lo quitaría de delante.
+    hands: bool,
+    /// Veces que se ha oído hablar sin que el dictado escriba nada.
+    lost: u32,
 }
 const MORE: &str = "No se ha hecho: el usuario ha dicho más. Lo tienes en el mensaje siguiente";
+const FRENO: &str = "No se ha hecho: el usuario te ha frenado para corregirte. Lee su mensaje siguiente";
+/// Lo que se espera a que diga algo más antes de cerrar el micro. En una llamada, menos: mientras tanto no le oyen.
+const SIGO: f32 = 12.0;
+const SIGO_LLAMADA: f32 = 6.0;
 impl Directo {
+    fn new(voc: habla::Voc, busy: bool) -> Directo { Directo { v: Default::default(), full: vec![], base: 0, at: Instant::now(), idle: Instant::now(), voc, end: false, todo: Default::default(), was: vec![], busy, spec: false, closed: busy, brake: false, left: vec![], off: false, sent: String::new(), sent_at: None, told: false, did: vec![], held: Default::default(), eco: None, hands: busy, lost: 0 } }
     /// Ha seguido hablando: lo que se había pedido para menos palabras ya no vale.
-    fn more(&mut self) { self.eco = None; for (_, _, tx) in self.held.drain(..) { let _ = tx.send((true, MORE.into())); } }
+    fn more(&mut self, why: &str) { self.eco = None; for (_, _, tx) in self.held.drain(..) { let _ = tx.send((true, why.into())); } }
+    /// Llega el texto entero otra vez. Devuelve si ha cambiado algo de la frase de ahora.
+    fn hear(&mut self, t: &str) -> bool {
+        let new: Vec<String> = t.split_whitespace().map(String::from).collect();
+        self.base = directo::remap(&self.full, &new, self.base).min(new.len());
+        self.full = new;
+        let was = directo::flat(&self.v.said());
+        self.v.hear(&self.full[self.base..].join(" "));
+        was != directo::flat(&self.v.said())
+    }
+    /// Lo primero de la frase ya está decidido: lo que siga es otra.
+    fn cut(&mut self, k: usize) {
+        self.base = (self.base + k).min(self.full.len());
+        self.v = self.v.next_one(&self.full[self.base..]);
+        self.sent.clear(); self.spec = false; self.brake = false
+    }
+    fn quiet(&self) -> (u128, bool) { (self.at.elapsed().as_millis(), voz::CALLADO.load(Relaxed) >= 300) }
+    /// Ha acabado la frase: se ha callado, o hace mucho que no sale ninguna palabra aunque haya ruido.
+    fn done(&self) -> bool { let (q, hush) = self.quiet(); self.end || hush && q >= 480 || q >= 1500 }
 }
+/// Se le ha mandado la frase tal y como está y lleva callado bastante más de lo que dura una pausa.
+fn hushed(d: &Directo) -> bool { let (q, hush) = d.quiet(); d.spec && d.v.now() == d.sent && (hush && q >= 1200 || q >= 2200) }
+fn up(t: &str) -> String { let t = t.trim(); t.chars().next().map_or(String::new(), |c| c.to_uppercase().collect::<String>() + &t[c.len_utf8()..]) }
 /// No tiene que esperar a que se abra ni se coloque ninguna ventana.
 fn alone(o: &Orden) -> bool { matches!(o, Orden::Volumen(_) | Orden::Silencio(_) | Orden::Sube(_) | Orden::VolApp(..) | Orden::Calla(..) | Orden::Suena(_) | Orden::Fondo(_) | Orden::Micro(_) | Orden::Sordo(_)) }
 
@@ -93,7 +130,7 @@ struct Melting { old: Look, t0: Option<Instant>, style: u8, by: Vec<Option<(Melt
 struct Press { b: usize, x: f32, y: f32, hit: Option<(R, A)>, isl: Option<(Isl, f32)>, moved: bool }
 
 /// Lo que se explica antes de encender el modo libre.
-pub const TURBO_AVISO: &str = "Claude irá más deprisa y casi no preguntará: enviará mensajes, aceptará avisos, descargará y cerrará apps sin confirmarlo. Seguirá preguntando antes de pagar, borrar, publicar, instalar, dar permisos o apagar el PC. Ejecutará órdenes corrientes sin preguntar, pero no las que borran, instalan, usan internet o tocan el sistema. Escape lo para todo. ¿Lo enciendo?";
+pub const TURBO_AVISO: &str = "Claude irá más deprisa y hará lo que le pidas sin confirmarlo: enviar, publicar, instalar, ejecutar órdenes, cerrar apps o apagar el PC. Solo preguntará antes de pagar, de borrar sin vuelta atrás, de tocar claves o ajustes delicados, o si no se lo has pedido tú. Di «no» o pulsa Escape para frenarlo. ¿Lo enciendo?";
 pub const LIBRE_AVISO: &str = "Claude podrá ver la ventana que use, manejarla con el ratón y el teclado y ejecutar órdenes, con tus sesiones abiertas. Lo que vea va a Anthropic con tu cuenta. Antes de enviar, comprar, borrar o dar permisos preguntará, y Escape lo para todo. Vigílalo: una página puede intentar engañarle. ¿Lo enciendo?";
 
 const HUSHED: &str = "callado.json";
@@ -2245,8 +2282,11 @@ impl App {
     fn spot(&self) -> usize { let h = self.here().0 as isize; self.st.screens.iter().position(|s| s.h == h).unwrap_or(0) }
     pub fn talk(&mut self, on: bool) {
         if !on { return voz::send(voz::Cmd::End) }
-        // Otro toque mientras escucha: se calla
-        if self.st.voz.as_ref().is_some_and(|v| v.end.is_none()) { return voz::send(voz::Cmd::Stop) }
+        // Otro toque mientras escucha: se calla. En una conversación, si no hay nada a medio decir, se cierra sin más
+        if self.st.voz.as_ref().is_some_and(|v| v.end.is_none()) {
+            if self.dir.as_ref().is_some_and(|d| !d.end && !d.full.is_empty() && d.v.toks().is_empty() && d.quiet().0 > 900) { self.hang(); return self.direct() }
+            return voz::send(voz::Cmd::Stop)
+        }
         self.screens();
         let here = self.spot();
         self.pretend();
@@ -2263,25 +2303,32 @@ impl App {
         // Lo que se le dice a la barra no se oye en la llamada
         self.hush(true);
         let ia = self.st.cfg.ia;
+        let live = ia && self.st.cfg.ia_vivo > 0 && oreja::ready();
+        // Vuelve a hablarle mientras trabaja: es la misma conversación, y puede corregirle
+        let again = live && ia::busy() && self.st.ia.as_ref().is_some_and(|c| c.end.is_none() && c.q.is_none() && c.chat);
         // Mientras se habla, Claude va arrancando. Si estaba con algo, lo deja, salvo que se le esté contestando
-        if ia {
+        if ia && !again {
             match &self.st.ia { Some(c) if c.end.is_none() && c.q.is_none() => self.ia_stop(), _ => {} }
             if self.st.ia.as_ref().is_none_or(|c| c.q.is_none()) { self.st.ia = None; if !oreja::ready() { ia::send(ia::Cmd::Warm(self.st.cfg.ia_modelo.clone(), false)) } }
         }
         // A una pregunta de «sí» o «no» contesta el reconocedor de Windows; lo demás lo escucha Claude
-        self.ear = ia && oreja::ready() && self.st.ia.is_none();
+        self.ear = ia && oreja::ready() && (self.st.ia.is_none() || again);
         if ia { crate::manos::prepare() }
         self.dir = None;
+        let live = live && self.ear;
         // Aunque no se vaya actuando, lo que se dice se ve según se dice
         oreja::LIVE.store(self.ear, Relaxed);
-        if self.ear && self.st.cfg.ia_vivo > 0 {
-            let t = self.ia_ctx() + "\n\n[Preparado] Va a decir una petición nueva. Contesta «Listo».";
-            ia::send(ia::Cmd::Prepara(self.live_model(), t));
-            self.dir = Some(Directo { v: Default::default(), voc: habla::Voc::new(&self.st, here), at: Instant::now(), end: false, todo: Default::default(), was: vec![], mine: false, sent: String::new(), sent_at: None, told: false, did: vec![], held: Default::default(), eco: None });
-            oreja::QUIET.store(false, Relaxed);
+        oreja::CHARLA.store(live, Relaxed);
+        if live {
+            if again { ia::send(ia::Cmd::Sigue); if let Some(c) = &mut self.st.ia { c.live = true } } else {
+                crate::manos::chat(self.ia_n + 1);
+                let t = self.ia_ctx() + "\n\n[Preparado] Va a hablar. Contesta «Listo».";
+                ia::send(ia::Cmd::Prepara(self.live_model(), t));
+            }
+            self.dir = Some(Directo::new(habla::Voc::new(&self.st, here), again));
             unsafe { SetTimer(Some(self.main), T_DIR, 30, None); }
         }
-        if self.ear { oreja::send(oreja::Cmd::Rec); voz::send(voz::Cmd::Solo(v.grammar(), Some(v.libre()))) } else { voz::send(voz::Cmd::Go(v.grammar(), ia.then(|| v.libre()))) }
+        if self.ear { voz::send(voz::Cmd::Solo(v.grammar(), Some(v.libre()), live)); oreja::send(oreja::Cmd::Rec) } else { voz::send(voz::Cmd::Go(v.grammar(), ia.then(|| v.libre()))) }
         self.voc = Some(v);
         self.st.voz = Some(voz::Voz::default());
         self.dirty()
@@ -2305,7 +2352,7 @@ impl App {
         };
         if self.ear && matches!(e, voz::Ev::Off | voz::Ev::Fail(_)) { self.ear = false; oreja::send(oreja::Cmd::Drop) }
         // En directo, con algo ya hecho, lo que cuenta es lo que se ha ido leyendo
-        if matches!(e, voz::Ev::Off | voz::Ev::Fail(_) | voz::Ev::Nothing) { if let Some(d) = &mut self.dir { if d.v.said().is_empty() { self.dir = None } else { d.end = true; self.st.voz = None; self.hush(false); return self.dirty() } } }
+        if self.st.voz.is_some() && matches!(e, voz::Ev::Off | voz::Ev::Fail(_) | voz::Ev::Nothing) { if let Some(d) = &mut self.dir { if d.full.is_empty() && !d.busy { self.dir = None } else { d.end = true; self.st.voz = None; self.hush(false); return self.dirty() } } }
         let Some(z) = &mut self.st.voz else { return };
         if z.end.is_some() { return }
         let close = |s: &mut Self, ok: bool, t: String, ms: u64| { if let Some(z) = &mut s.st.voz { z.text = t; z.since = Instant::now(); z.end = Some((ok, Instant::now() + Duration::from_millis(ms))) } s.hush(false); unsafe { SetTimer(Some(s.main), T_VOZ, ms as u32 + 20, None); } };
@@ -2383,10 +2430,12 @@ impl App {
     }
     /// Lo que Claude ha entendido, antes de que se ponga con ello.
     fn live_model(&self) -> String { if self.st.cfg.ia_vivo == 1 { ia::MODELS[0].0.into() } else { self.st.cfg.ia_modelo.clone() } }
-    /// En directo: hace lo que ya esté claro de lo que se lleva dicho.
+    /// La conversación, un momento más: lo que ya esté claro se hace, lo demás se le pasa a Claude y, si él está con algo, se mira si le corrige.
     fn direct(&mut self) {
-        let Some(d) = &mut self.dir else { return };
-        while let Some(t) = d.v.next(&d.voc, d.at.elapsed().as_millis() as u64, d.end) { d.todo.push_back(t) }
+        if self.dir.is_none() || self.reply() { return }
+        self.chat();
+        // Lo claro lo hace la barra al momento, si Claude no está con otra cosa
+        if let Some(d) = self.dir.as_mut().filter(|d| !(d.busy && d.hands) && !d.brake) { while let Some(t) = d.v.next(&d.voc, d.at.elapsed().as_millis() as u64, d.end) { d.todo.push_back(t) } }
         loop {
             let busy = self.wait.is_some() || self.ia_tx.is_some() || !self.queue.is_empty() || self.st.ia.as_ref().is_some_and(|c| c.q.is_some());
             let Some(d) = &mut self.dir else { return };
@@ -2398,48 +2447,141 @@ impl App {
         self.guess();
         self.release();
         self.answer();
+        self.wind()
+    }
+    /// Con una pregunta delante, lo que se diga la contesta.
+    fn reply(&mut self) -> bool {
+        let Some(c) = self.st.ia.as_ref() else { return false };
+        let Some(q) = &c.q else { return false };
+        let sure = q.then.is_some();
+        let Some(d) = &mut self.dir else { return false };
+        // Lo que ya se estaba diciendo cuando salió la pregunta no la contesta
+        if d.v.toks().is_empty() || d.at < q.at { return !d.end }
+        let t = d.v.said();
+        let w: Vec<String> = directo::flat(&t).split(' ').map(String::from).collect();
+        let has = |v: &[&str]| w.iter().any(|w| v.contains(&w.as_str()));
+        let (no, yes) = (has(&["no"]), has(&["si", "vale", "dale", "claro", "hazlo", "adelante"]));
+        if d.quiet().0 < if no || yes { 380 } else { 900 } && !d.end { return true }
+        // «No, mejor la otra»: contesta que no y además corrige
+        let more = sure && !(yes && !no) && w.iter().filter(|w| *w != "no" && w.len() > 2).count() > 0;
+        if !more { let k = d.v.toks().len(); d.cut(k); d.idle = Instant::now() }
+        self.unsay();
+        self.ia_said(&[t]);
+        true
+    }
+    /// Lo dicho ya está atendido: la cabecera deja de enseñar palabras sueltas.
+    fn unsay(&mut self) { let t = self.dir.as_ref().map(|d| d.v.said()).unwrap_or_default(); if let Some(z) = &mut self.st.voz { if t.is_empty() { z.words.clear(); z.text.clear() } } if !t.is_empty() { self.show_words(&t) } }
+    /// Lo que no es ningún encargo (parar, despedirse, un «vale») y lo que se dice mientras Claude trabaja.
+    fn chat(&mut self) {
         let Some(d) = &mut self.dir else { return };
-        if !d.end || !d.todo.is_empty() { return }
-        if d.mine {
-            if !d.told { d.told = true; ia::send(ia::Cmd::Fin(self.ia_n)); if let Some(c) = &mut self.st.ia { c.live = false } }
-            if d.held.is_empty() && d.sent_at.is_none_or(|t| t.elapsed().as_millis() >= 250) { self.dir = None }
-            return
+        let k = d.v.toks().len();
+        if k == 0 { let (q, hush) = d.quiet(); if d.busy && hush && q >= 800 { d.closed = true } return }
+        let p = d.v.toks().to_vec();
+        let (soon, done, busy) = (d.end || d.quiet().0 >= 300, d.done(), d.busy);
+        let fresh = !d.v.acted();
+        if fresh && soon && directo::adios(&p) { d.cut(k); self.unsay(); return self.hang() }
+        if fresh && soon && directo::basta(&p) {
+            if busy && !d.brake { self.brake() }
+            let Some(d) = &mut self.dir else { return };
+            d.more(FRENO); if d.spec { ia::send(ia::Cmd::Calla) }
+            d.cut(k); d.busy = false; d.off = true; d.idle = Instant::now();
+            if let Some(c) = &mut self.st.ia { c.busy = false; c.tell("Parado. Dime por dónde seguimos") }
+            self.unsay();
+            return self.dirty()
         }
-        if self.wait.is_some() || self.ia_tx.is_some() || !self.queue.is_empty() || self.st.ia.as_ref().is_some_and(|c| c.q.is_some()) { return }
-        // Lo ha hecho todo la barra
-        if d.sent_at.is_some() { d.more(); ia::send(ia::Cmd::Calla) }
-        self.dir = None;
-        if let Some(c) = self.st.ia.as_mut().filter(|c| c.live) { let ok = c.pasos.iter().all(|p| p.ok != Some(false)); c.live = false; c.end = Some((ok, Instant::now() + Duration::from_millis(2200))); hook::ESC.store(false, Relaxed) }
+        if fresh && done && directo::vale(&p) { d.cut(k); return self.unsay() }
+        if !busy { return }
+        if !d.brake && directo::corrige(&p) { self.brake() }
+        let Some(d) = &mut self.dir else { return };
+        // Lo ha hecho todo la barra: Claude ni se entera hasta que se le diga algo más
+        if d.done() && d.v.used() > 0 && d.v.loose() == 0 && !d.v.claude && !d.brake { d.cut(k); return self.unsay() }
+        let Some(k) = (if d.done() { Some(k) } else { d.v.clausula() }) else { return };
+        let used = d.v.used();
+        let t = p[if d.v.claude || used >= k { 0 } else { used }..k].join(" ");
+        // Subir el volumen o pausar no estorba a lo que esté haciendo
+        if let Some(v) = d.voc.parse(&t).filter(|v| !d.brake && v.iter().all(alone)) { d.cut(k); self.unsay(); return self.touch(directo::Toca::Haz(v, false)) }
+        crate::manos::said(&t);
+        let did = std::mem::take(&mut d.did);
+        let mut s = if did.is_empty() { String::new() } else { format!("[La barra ya ha hecho] {}\n", did.join("; ")) };
+        let fix = d.brake;
+        if fix {
+            d.more(FRENO);
+            s += &format!("[Corrige] {t}");
+            let left = std::mem::take(&mut d.left);
+            if !left.is_empty() { s += &format!("\n[Se ha quedado a medias] {}", left.join("; ")) }
+        } else { s += &format!("[Además] {t}") }
+        #[cfg(debug_assertions)] eprintln!("charla, a los {} ms: {s}", d.quiet().0);
+        d.cut(k); d.busy = true; d.closed = true; d.sent_at = Some(Instant::now());
+        let model = self.live_model();
+        ia::send(if fix { ia::Cmd::Dice(self.ia_n, model, s) } else { ia::Cmd::Suma(self.ia_n, s) });
+        if let Some(c) = &mut self.st.ia { c.ask = up(&t); c.busy = true; c.at = Instant::now(); if fix { c.say.clear() } }
+        self.unsay();
         self.dirty()
+    }
+    /// «No, por ahí no»: se para en seco, sin esperar a oír el resto. Lo que ya estaba hecho se queda.
+    fn brake(&mut self) {
+        #[cfg(debug_assertions)] eprintln!("charla: frena, {} ms después de oírlo", self.dir.as_ref().map_or(0, |d| d.quiet().0));
+        ia::send(ia::Cmd::Calla);
+        self.turn();
+        if let Some(d) = &mut self.dedo { d.leave() }
+        if self.ia_tx.take().is_some() { self.queue.clear() }
+        let mut left = vec![];
+        if let Some(c) = &mut self.st.ia { for p in c.pasos.iter_mut().filter(|p| p.ok.is_none()) { p.set(false); left.push(p.text.clone()) } c.at = Instant::now() }
+        if let Some(d) = &mut self.dir { left.extend(d.held.iter().map(|h| h.0.clone())); d.more(FRENO); d.left = left; d.off = false; d.brake = true; d.eco = None }
+        self.dirty()
+    }
+    /// Otro número de petición en la misma conversación: lo que aún se estuviera haciendo con el de antes se para solo.
+    fn turn(&mut self) {
+        let old = self.ia_n;
+        self.ia_n += 1;
+        crate::manos::carry(old, self.ia_n);
+        if let Some(c) = &mut self.st.ia { c.id = self.ia_n }
+        ia::begin(self.ia_n)
+    }
+    /// Lo primero de la frase es de Claude, y se queda con ello.
+    fn settle(&mut self, k: usize) {
+        let Some(d) = &mut self.dir else { return };
+        let t = d.v.toks()[..k.min(d.v.toks().len())].join(" ");
+        d.cut(k); d.busy = true; d.did.clear();
+        if let Some(c) = &mut self.st.ia { c.ask = up(&t); c.busy = true }
+        self.unsay()
     }
     /// Le va mandando a Claude lo dicho en cuanto hay algo que la barra no entiende: cuando se acabe de hablar, ya lo estará haciendo.
     fn guess(&mut self) {
         let Some(d) = &mut self.dir else { return };
+        if d.busy || d.v.toks().is_empty() { return }
         // Si al final ha cambiado algo de lo ya hecho, que lo repase él
-        if d.end && d.v.odd { d.mine = true }
-        let (n, quiet) = (d.v.loose(), d.at.elapsed().as_millis());
-        if !(d.mine || n >= 4 || n >= 3 && quiet >= 250) || directo::flat(&d.v.said()) == d.sent || !d.end && d.sent_at.is_some_and(|t| t.elapsed().as_millis() < 250) { return }
-        self.live_open();
-        let model = self.live_model();
-        let Some(d) = &mut self.dir else { return };
-        d.more();
-        let all = d.v.said();
-        d.sent = directo::flat(&all); d.sent_at = Some(Instant::now());
-        let mut s = String::new();
-        if !d.did.is_empty() { s += &format!("[La barra ya ha hecho] {}\n", d.did.join("; ")) }
-        s += &format!("[Dice] {all}");
-        #[cfg(debug_assertions)] eprintln!("directo, a claude a los {quiet} ms: {s}");
-        if let Some(c) = &mut self.st.ia { c.say.clear() }
-        ia::send(ia::Cmd::Dice(self.ia_n, model, s))
-    }
-    /// Enseña lo que ha contestado, si nadie ha dicho nada más.
-    fn answer(&mut self) {
-        let Some(d) = &mut self.dir else { return };
-        if !d.mine || !d.held.is_empty() || d.at.elapsed().as_millis() < 450 || directo::flat(&d.v.said()) != d.sent { return }
-        let Some(t) = d.eco.take() else { return };
-        #[cfg(debug_assertions)] eprintln!("claude contesta a los {} ms de la última palabra: {t}", d.at.elapsed().as_millis());
-        if let Some(c) = &mut self.st.ia { c.tell(t) }
-        self.dirty()
+        if d.end && d.v.odd { d.v.claude = true }
+        let (n, quiet) = (d.v.loose(), d.quiet().0);
+        let part = d.v.clausula();
+        let k = part.unwrap_or(d.v.toks().len());
+        let all = d.v.toks()[..k].join(" ");
+        let flat = if part.is_some() { directo::flat(&all) } else { d.v.now() };
+        if part.is_none() && !(d.v.claude || n >= 4 || n >= 3 && quiet >= 250) { return }
+        if flat != d.sent {
+            // La primera va enseguida; las repetidas esperan a que respire, para no mandarle una por palabra
+            if part.is_none() && !d.end && d.spec && (quiet < 180 || d.sent_at.is_some_and(|t| t.elapsed().as_millis() < 250)) { return }
+            let first = !d.spec;
+            self.live_open();
+            // Cada frase, su número: los pasos se cuentan desde aquí
+            if first { self.turn() }
+            crate::manos::said(&all);
+            let model = self.live_model();
+            let Some(d) = &mut self.dir else { return };
+            d.more(MORE);
+            d.sent = flat; d.sent_at = Some(Instant::now()); d.spec = true; d.closed = false;
+            let mut s = String::new();
+            // Puede que lo de antes ni hubiera empezado: hay que decírselo siempre, o lo haría ahora
+            if d.off { s += &format!("[Para] Lo que pidió antes{} ya no lo quiere: olvídalo\n", if d.left.is_empty() { String::new() } else { format!(" ({})", d.left.join("; ")) }) }
+            if !d.did.is_empty() { s += &format!("[La barra ya ha hecho] {}\n", d.did.join("; ")) }
+            s += &format!("{} {all}", if !d.left.is_empty() && !d.off { "[Corrige]" } else if first { "[Dice]" } else { "[Dice, en vez de lo anterior]" });
+            if !d.left.is_empty() && !d.off { s += &format!("\n[Se había quedado a medias] {}", d.left.join("; ")) }
+            #[cfg(debug_assertions)] eprintln!("directo, a claude a los {quiet} ms: {s}");
+            if let Some(c) = &mut self.st.ia { c.say.clear() }
+            ia::send(ia::Cmd::Dice(self.ia_n, model, s))
+        }
+        // Ya ha empezado con otra cosa, o hace rato que se ha callado: esta está completa, y lo que siga es otra
+        if part.is_some() || self.dir.as_ref().is_some_and(|d| !d.end && hushed(d)) { if let Some(d) = &mut self.dir { d.closed = true; d.left.clear(); d.off = false } self.settle(k) }
     }
     /// Hace lo que ha pedido Claude cuando ya se ha oído bastante.
     fn release(&mut self) {
@@ -2448,23 +2590,89 @@ impl App {
             let Some(d) = &mut self.dir else { return };
             let Some((name, args, _)) = d.held.front() else { return };
             // La barra lo ha entendido mientras tanto, o ya se ha dicho otra cosa
-            if directo::flat(&d.v.said()) != d.sent || !d.mine && d.v.loose() == 0 { return d.more() }
-            let (quiet, hush) = (d.at.elapsed().as_millis(), oreja::QUIET.load(Relaxed));
-            let ok = d.end || match ia::whole(name, args) { ia::Oido::Pausa => quiet >= 450, ia::Oido::Calma => quiet >= 700, ia::Oido::Callado => hush && quiet >= 600, ia::Oido::Todo => false };
+            if d.spec && (d.v.now() != d.sent || !d.v.claude && d.v.loose() == 0) { return d.more(MORE) }
+            let (quiet, hush) = d.quiet();
+            // Está diciendo algo más: puede ser un «no». Se espera a saberlo, pero no eternamente
+            if !d.spec && !d.end && quiet < 1500 && (1..4).contains(&d.v.toks().len()) && ia::whole(name, args) != ia::Oido::Pausa { return }
+            let ok = d.end || d.closed || match ia::whole(name, args) { ia::Oido::Pausa => !d.spec || quiet >= 450, ia::Oido::Calma => quiet >= 700, ia::Oido::Callado => hush && quiet >= 700 || quiet >= 1500, ia::Oido::Todo => hush && quiet >= 850 || quiet >= 1700 };
             if !ok || !d.todo.is_empty() { return }
             let Some((name, args, tx)) = d.held.pop_front() else { return };
-            // Desde aquí la frase es suya
-            d.mine = true; d.v.claude = true;
             #[cfg(debug_assertions)] eprintln!("claude hace a los {quiet} ms de la última palabra: {name} {args}");
+            if d.spec { d.left.clear(); d.off = false; let k = d.v.toks().len(); self.settle(k) } else { d.busy = true }
+            if crate::manos::touches(&name) || matches!(name.as_str(), "web" | "mirar" | "esperar") { if let Some(d) = &mut self.dir { d.hands = true } }
+            if let Some(c) = &mut self.st.ia { c.busy = true }
             self.call(name, args, tx)
         }
     }
+    /// Enseña lo que ha contestado, si nadie ha dicho nada más.
+    fn answer(&mut self) {
+        let Some(d) = &mut self.dir else { return };
+        if d.eco.is_none() || !d.held.is_empty() { return }
+        if d.spec {
+            if d.v.now() != d.sent { d.eco = None; return }
+            if d.quiet().0 < 450 && !d.end { return }
+        }
+        let Some(t) = d.eco.take() else { return };
+        #[cfg(debug_assertions)] eprintln!("claude contesta a los {} ms de la última palabra: {t}", d.quiet().0);
+        if d.spec { d.left.clear(); d.off = false; let k = d.v.toks().len(); self.settle(k) }
+        if let Some(d) = &mut self.dir { d.busy = false; d.closed = false; d.hands = false; d.idle = Instant::now() }
+        if let Some(c) = &mut self.st.ia { c.busy = false; c.at = Instant::now(); if t.chars().any(char::is_alphanumeric) { c.tell(t) } }
+        self.dirty()
+    }
+    /// Cierra el micro. Lo que esté haciendo Claude sigue.
+    fn hang(&mut self) {
+        #[cfg(debug_assertions)] eprintln!("charla: micro cerrado");
+        self.ear = false;
+        oreja::send(oreja::Cmd::Drop); voz::send(voz::Cmd::Fuera);
+        self.st.voz = None; self.hush(false);
+        if let Some(d) = &mut self.dir { d.end = true }
+        self.dirty()
+    }
+    /// Cuánto queda para cerrar el micro, y el final de la conversación.
+    fn wind(&mut self) {
+        let secs = if self.wired() { SIGO_LLAMADA } else { SIGO };
+        let doing = self.wait.is_some() || self.ia_tx.is_some() || !self.queue.is_empty() || self.st.ia.as_ref().is_some_and(|c| c.q.is_some());
+        let Some(d) = &mut self.dir else { return };
+        if !d.end {
+            let free = !d.busy && !d.spec && !doing && d.held.is_empty() && d.todo.is_empty() && d.v.loose() == 0;
+            let from = d.at.max(d.idle);
+            let shut = (free && d.quiet().0 > 600 && !d.full.is_empty()).then_some((from, secs));
+            let new = self.st.ia.as_mut().is_some_and(|c| std::mem::replace(&mut c.shut, shut).is_some() != shut.is_some());
+            if new { self.dirty() }
+            if shut.is_some() && from.elapsed().as_secs_f32() > secs { return self.hang() }
+            let Some(d) = &mut self.dir else { return };
+            // Se le oye hablar y no sale ninguna palabra: el dictado se ha quedado colgado
+            if voz::HABLADO.load(Relaxed) > 3500 && d.quiet().0 > 4500 && d.lost < 2 { d.lost += 1; voz::HABLADO.store(0, Relaxed); oreja::send(oreja::Cmd::Otra) }
+            // Una casilla larguísima va cada vez más lenta: se vacía cuando nadie habla
+            else if d.full.len() > 220 && d.v.toks().is_empty() && !d.spec && d.quiet().0 > 2500 && d.quiet().1 { d.full.clear(); d.base = 0; oreja::send(oreja::Cmd::Otra) }
+            return
+        }
+        if let Some(c) = &mut self.st.ia { c.shut = None }
+        if !d.todo.is_empty() { return }
+        if d.busy || d.spec {
+            if !d.told { d.told = true; ia::send(ia::Cmd::Fin(self.ia_n)); if let Some(c) = &mut self.st.ia { c.live = false } }
+            if d.held.is_empty() && d.sent_at.is_none_or(|t| t.elapsed().as_millis() >= 250) { self.dir = None }
+            return
+        }
+        if doing { return }
+        // No queda nada: lo que haya contestado se lee un momento más
+        ia::send(ia::Cmd::Calla); ia::begin(0);
+        self.dir = None;
+        if let Some(c) = self.st.ia.as_mut().filter(|c| c.live) { let ok = c.pasos.iter().all(|p| p.ok != Some(false)); c.live = false; c.end = Some((ok, Instant::now() + Duration::from_millis(2200))); hook::ESC.store(false, Relaxed) }
+        self.dirty()
+    }
     /// La isla de lo que se va haciendo, si no está ya.
     fn live_open(&mut self) {
-        if self.st.ia.as_ref().is_some_and(|c| c.live && c.end.is_none()) { return }
-        let s = self.st.voz.as_ref().map(|z| z.text.clone()).unwrap_or_default();
+        let s = up(&self.dir.as_ref().map(|d| d.v.said()).unwrap_or_default());
+        // Sigue la conversación: lo de la frase anterior deja sitio, si ya había acabado
+        let idle = self.dir.as_ref().is_some_and(|d| !d.busy && !d.spec) && self.wait.is_none() && self.ia_tx.is_none() && self.queue.is_empty();
+        if let Some(c) = self.st.ia.as_mut().filter(|c| c.live && c.end.is_none()) {
+            if idle && !c.say.is_empty() { c.pasos.clear(); c.say.clear(); c.out.clear(); c.more = 0; c.ask = s }
+            c.shut = None;
+            return
+        }
         self.ia_open(&s);
-        if let Some(c) = &mut self.st.ia { c.live = true }
+        if let Some(c) = &mut self.st.ia { c.live = true; c.chat = true; c.busy = false }
         ia::begin(self.ia_n)
     }
     fn touch(&mut self, t: directo::Toca) {
@@ -2473,7 +2681,7 @@ impl App {
         #[cfg(debug_assertions)] eprintln!("directo hace a los {} ms de la última palabra: {}", self.dir.as_ref().map_or(0, |d| d.at.elapsed().as_millis()), directo::show(&t));
         let nobody = || std::sync::mpsc::channel().0;
         match t {
-            Claude(_) => if let Some(d) = &mut self.dir { d.mine = true },
+            Claude(_) => {}
             Pon(q, z) => {
                 self.refresh_windows();
                 match self.app_of(&q).and_then(|a| a.wins.first()).map(|w| w.0) {
@@ -2526,16 +2734,12 @@ impl App {
         self.ear = false;
         #[cfg(debug_assertions)] eprintln!("claude oye: «{t}»");
         if let Some(d) = &mut self.dir {
-            if d.v.acted() || d.sent_at.is_some() || !d.todo.is_empty() {
-                // Ya se estaba en ello: lo último que se ha entendido completa lo que faltara
-                d.v.hear(&t); d.end = true;
-                self.st.voz = None;
-                self.hush(false);
-                let _ = tx.send(ia::done());
-                return self.direct()
-            }
-            // Dicho de un tirón: lo de siempre
-            self.dir = None
+            // Lo último que se ha entendido completa lo que faltara
+            d.hear(&t); d.end = true;
+            self.st.voz = None;
+            self.hush(false);
+            let _ = tx.send(ia::done());
+            return self.direct()
         }
         // Una orden de las de siempre la hace la barra al momento
         if self.voc.as_ref().is_some_and(|v| v.parse(&t).is_some()) { let _ = tx.send(ia::done()); return self.voz(voz::Ev::Done(t, 1.0)) }
@@ -2548,6 +2752,7 @@ impl App {
     }
     /// Cómo está el PC y, si pide algo sobre lo que tiene delante, también la ventana. Mirarla tarda: no se hace en el hilo de la barra.
     fn ia_with(&mut self, ask: &str, turn: u32, f: impl FnOnce(String) + Send + 'static) {
+        crate::manos::said(ask);
         let c = self.ia_ctx();
         if crate::manos::on() && crate::manos::about_here(ask) { std::thread::spawn(move || { let v = crate::manos::peek(turn); f(c + &v) }); } else { f(c) }
     }
@@ -2586,9 +2791,10 @@ impl App {
     /// Abre la isla con lo que se ha pedido.
     fn ia_open(&mut self, show: &str) {
         self.queue.clear(); self.ia_tx = None;
+        let old = self.ia_n;
         self.ia_n += 1;
-        let mut s: String = show.trim().into(); if let Some(c) = s.chars().next() { s = c.to_uppercase().collect::<String>() + &s[c.len_utf8()..] }
-        self.st.ia = Some(ia::Charla::new(self.ia_n, &s));
+        if self.dir.is_some() { crate::manos::carry(old, self.ia_n) }
+        self.st.ia = Some(ia::Charla::new(self.ia_n, &up(show)));
         hook::ESC.store(true, Relaxed);
         self.dirty()
     }
@@ -2603,31 +2809,41 @@ impl App {
         match e {
             ia::Ev::Said(t, tx) => return self.ia_said_ear(t, tx),
             // No ha podido: se intenta con el reconocedor de Windows y lo mismo que ya se ha oído
-            ia::Ev::Part(t) => { self.show_words(&t); if let Some(d) = self.dir.as_mut().filter(|d| !d.end) {
-                #[cfg(debug_assertions)] eprintln!("directo: «{t}»");
-                d.v.hear(&t); d.at = Instant::now();
-                if directo::flat(&t) != d.sent { d.more() }
-                // Lo más reciente es lo que interesa ver
-                let tail = |max: usize| { let n = t.chars().count(); if n <= max { return t.clone() } let s: String = t.chars().skip(n - max).collect(); format!("…{}", s.split_once(' ').map_or("", |s| s.1)) };
-                let s = tail(44);
-                if let Some(c) = self.st.ia.as_mut().filter(|c| c.live) { c.ask = t.clone(); c.at = Instant::now() }
-                if let Some(z) = self.st.voz.as_mut().filter(|z| z.end.is_none()) { z.text = s }
+            ia::Ev::Part(t) => {
+                let Some(d) = self.dir.as_mut().filter(|d| !d.end) else { self.show_words(&t); return self.dirty() };
+                voz::HABLADO.store(0, Relaxed);
+                d.lost = 0;
+                // Lo de antes lo hizo entero la barra y ha pasado un rato: esto es otra frase
+                if !d.busy && !d.spec && !d.v.toks().is_empty() && d.v.loose() == 0 && d.todo.is_empty() && d.at.elapsed().as_millis() > 2000 { let k = d.v.toks().len(); d.cut(k) }
+                let was = d.v.toks().len();
+                let new = d.hear(&t);
+                let p = d.v.said();
+                #[cfg(debug_assertions)] eprintln!("directo: «{p}»");
+                if new { d.at = Instant::now(); if d.spec && d.v.now() != d.sent { d.more(MORE) } }
+                // Empieza a decir otra cosa: que se vea en cuanto llega
+                if was == 0 && new && !d.busy && self.st.ia.as_ref().is_some_and(|c| c.live && c.end.is_none()) { self.live_open() }
+                self.show_words(&p);
+                if let Some(c) = self.st.ia.as_mut().filter(|c| c.live) { c.at = Instant::now(); c.shut = None }
+                if let Some(z) = self.st.voz.as_mut().filter(|z| z.end.is_none()) { z.text = p }
                 return self.direct()
-            } }
-            ia::Ev::Deaf if self.dir.as_ref().is_some_and(|d| !d.v.said().is_empty()) => { self.ear = false; self.st.voz = None; self.hush(false); if let Some(d) = &mut self.dir { d.end = true } }
+            }
+            // El dictado ha empezado de cero: lo que estuviera a medio decir se da por dicho
+            ia::Ev::Nueva => { if let Some(d) = &mut self.dir { d.full.clear(); d.base = 0; if d.v.loose() == 0 { d.v = Default::default() } else { d.full = d.v.toks().to_vec() } } }
+            ia::Ev::Deaf if self.dir.as_ref().is_some_and(|d| !d.full.is_empty() || d.busy) => { self.hang(); return self.direct() }
             ia::Ev::Deaf => if self.ear { self.ear = false; voz::send(voz::Cmd::Again) },
             ia::Ev::Call(n, name, args, tx) if mine(self, n) => {
                 if let Some(c) = &mut self.st.ia { c.at = Instant::now() }
                 #[cfg(debug_assertions)] eprintln!("claude pide a los {} ms: {name} {args}", self.st.ia.as_ref().map_or(0, |c| c.since.elapsed().as_millis()));
                 if let Some(d) = &mut self.dir {
-                    // Lo que llega nada más mandarle otra cosa contestaba a menos palabras
-                    if d.sent_at.is_none_or(|t| t.elapsed().as_millis() < 250) { let _ = tx.send((true, MORE.into())); return }
+                    // Lo que llega nada más mandarle otra cosa contestaba a menos palabras; y frenado, no se hace nada
+                    if d.brake { let _ = tx.send((true, FRENO.into())); return }
+                    if d.spec && d.sent_at.is_none_or(|t| t.elapsed().as_millis() < 250) { let _ = tx.send((true, MORE.into())); return }
                     d.held.push_back((name, args, tx));
                     return self.direct()
                 }
                 self.call(name, args, tx)
             }
-            ia::Ev::Eco(n, t) if mine(self, n) => { if let Some(d) = &mut self.dir { d.eco = Some(t) } return self.direct() }
+            ia::Ev::Eco(n, t) if mine(self, n) => { if let Some(d) = self.dir.as_mut().filter(|d| d.busy || d.spec) { d.eco = Some(t) } return self.direct() }
             ia::Ev::Hecho(n, k, ok) if mine(self, n) => if let Some(c) = &mut self.st.ia { c.at = Instant::now(); if let Some(p) = c.pasos.get_mut(k) { p.set(ok) } },
             ia::Ev::Paso(n, k, t) if mine(self, n) => if let Some(p) = self.st.ia.as_mut().and_then(|c| c.pasos.get_mut(k)) { p.text = ia::line(&t) },
             ia::Ev::Sale(n, t) if mine(self, n) => if let Some(c) = &mut self.st.ia { c.at = Instant::now(); c.show(&t) },
@@ -2655,6 +2871,9 @@ impl App {
         let voc = habla::Voc::new(&self.st, self.spot());
         match ia::read(&name, &args, &voc, self.st.cfg.modo.is_some()) {
             Err(e) => { let _ = tx.send((false, e)); }
+            // En turbo no se pregunta: si no era eso, lo dirá
+            Ok(ia::Haz::Preguntar(..)) if self.st.cfg.ia_turbo => { let _ = tx.send((true, "Modo turbo: no preguntes. Elige lo más probable y hazlo; si quería otra cosa, te lo dirá".into())); }
+            Ok(ia::Haz::Orden(o @ (Orden::Apagar(0..=29) | Orden::Reiniciar(0..=29)))) if self.st.cfg.ia_turbo && crate::manos::asked(&["apag", "reinici"]) => self.ia_do(ia::Haz::Orden(if matches!(o, Orden::Apagar(_)) { Orden::Apagar(30) } else { Orden::Reiniciar(30) }), tx),
             Ok(ia::Haz::Corre(e, t, false)) => match crate::manos::gate(&t, self.ia_n) {
                 Some((q, all)) => self.ia_q(q, if all { vec!["Sí".into(), ia::TODO.into(), "No".into()] } else { vec!["Sí".into(), "No".into()] }, tx, Some(ia::Haz::Corre(e, t, true))),
                 None => self.ia_do(ia::Haz::Corre(e, t, true), tx),
@@ -2855,6 +3074,7 @@ impl App {
     }
     /// Para lo que esté haciendo o, si ya ha acabado, quita su respuesta.
     fn ia_stop(&mut self) {
+        if self.dir.is_some() { self.hang() }
         self.dir = None;
         let Some(c) = &mut self.st.ia else { return };
         if c.end.is_some() { self.st.ia = None } else {
@@ -2872,6 +3092,7 @@ impl App {
         let t = Instant::now();
         if let Some((_, e)) = c.end { if t > e { self.st.ia = None; return true } return false }
         if c.q.as_ref().is_some_and(|q| q.at.elapsed().as_secs() > 45) { if let Some(q) = c.q.take() { let _ = q.tx.send((false, "No ha contestado: no lo hagas".into())); } c.at = t; return true }
+        if c.live && !c.busy { return false }
         if c.q.is_none() && self.wait.is_none() && c.at.elapsed().as_secs() > 60 { self.ia_stop(); if let Some(c) = &mut self.st.ia { c.tell("Claude tarda demasiado. Prueba otra vez") } return true }
         false
     }

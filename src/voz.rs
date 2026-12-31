@@ -2,6 +2,7 @@
 //! El micrófono solo se abre mientras se mantiene Win + J (o tras un toque, hasta que entiende algo).
 use crate::bus::{post, Msg};
 use crate::state::dir;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -13,7 +14,8 @@ use windows::Win32::System::Com::*;
 /// Escuchar: la gramática de las órdenes y, si luego puede entenderlo Claude, la de hablar libre.
 pub enum Cmd { Go(String, Option<String>), End, Stop,
     /// Solo escuchar (y enseñar el volumen): entiende otro. Si no puede, `Again` lo intenta aquí con lo mismo que se ha oído.
-    Solo(String, Option<String>), Again }
+    /// Con `true` es una conversación: no se acaba por callarse un momento.
+    Solo(String, Option<String>, bool), Again, /** Cerrar el micro ya, sin mirar lo que haya. */ Fuera }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ev { Level(f32), Heard(String), Done(String, f32), Nothing, Fail(String), /** Se ha callado a propósito. */ Off, /** Ha terminado de hablar. */ Quiet,
     /// No es ninguna orden: lo que parece que ha dicho (una o dos versiones) y lo más parecido a una orden, con su seguridad.
@@ -25,6 +27,10 @@ impl Default for Voz { fn default() -> Self { Voz { text: String::new(), words: 
 /// Por debajo de esto no se hace caso; para lo que abre, cierra, cuelga o apaga, hay que oírlo más claro.
 pub const SURE: f32 = 0.42;
 pub const SURER: f32 = 0.57;
+
+/// Cuánto lleva callada la persona (ms) y cuánto ha hablado desde que el dictado escribió algo.
+pub static CALLADO: AtomicU32 = AtomicU32::new(0);
+pub static HABLADO: AtomicU32 = AtomicU32::new(0);
 
 static TX: OnceLock<Mutex<Sender<Cmd>>> = OnceLock::new();
 pub fn send(c: Cmd) {
@@ -306,7 +312,7 @@ unsafe fn listen(m: &Motor, r: &Receiver<Cmd>, o: &Oido, from: Instant, all: boo
     }
 } }
 /// Escucha hasta que se suelta la tecla o, con manos libres, hasta que se deja de hablar.
-fn solo(r: &Receiver<Cmd>, o: &Oido, from: Instant) -> Ev {
+fn solo(r: &Receiver<Cmd>, o: &Oido, from: Instant, keep: bool) -> Ev {
     let (mut free, mut end) = (false, false);
     // Cuánto se ha hablado y desde cuándo hay silencio
     let (mut v, mut still): (Voces, Option<Instant>) = (Voces::default(), None);
@@ -314,7 +320,9 @@ fn solo(r: &Receiver<Cmd>, o: &Oido, from: Instant) -> Ev {
     loop {
         let (l, over, bad, top) = { let b = o.lock(); (b.level, b.over, b.bad.is_some(), b.top) };
         // Pruebas: el archivo dura lo que dura, como si se hablara
-        #[cfg(debug_assertions)] let over = over && (std::env::var("RUSTY_DICHO").is_err() || !crate::oreja::LIVE.load(std::sync::atomic::Ordering::Relaxed) || from.elapsed().as_millis() as usize > o.lock().q.len() / 32);
+        #[cfg(debug_assertions)] let over = over && (std::env::var("RUSTY_DICHO").is_err() || !crate::oreja::LIVE.load(std::sync::atomic::Ordering::Relaxed) || !keep && from.elapsed().as_millis() as usize > o.lock().q.len() / 32);
+        // Y hablando de mentira, suena mientras salen las palabras
+        #[cfg(debug_assertions)] let l = if keep && std::env::var("RUSTY_DICHO").is_ok() { if crate::oreja::just_said() { 0.2 + 0.1 * (from.elapsed().as_millis() / 90 % 3) as f32 } else { 0.0006 } } else { l };
         post(Msg::Voz(Ev::Level(o.shown())));
         if over {
             data(&v, if bad { "el micro no se abre" } else if top < MUTE { "el micro no da sonido" } else { "grabado" });
@@ -325,14 +333,18 @@ fn solo(r: &Receiver<Cmd>, o: &Oido, from: Instant) -> Ev {
         }
         let ms = from.elapsed().as_millis();
         // El golpe de la propia tecla no es voz
-        if ms < 250 {} else if v.step(l) { still = None } else { still.get_or_insert_with(Instant::now); }
-        if !end && ((free && ((v.some() && still.is_some_and(|t| t.elapsed().as_millis() > 1200)) || (!v.some() && ms > 8000) || ms > 40_000)) || ms > 90_000) { o.finish(); end = true }
+        if ms < 250 {} else if v.step(l) { still = None; HABLADO.fetch_add(25, Relaxed); } else { still.get_or_insert_with(Instant::now); }
+        CALLADO.store(still.map_or(0, |t| t.elapsed().as_millis() as u32), Relaxed);
+        // En una conversación larga no se guarda todo lo que se ha oído: solo lo último
+        if keep { let mut b = o.lock(); if b.q.len() > 1 << 21 { b.q.drain(..1 << 20); } }
+        if !end && ((keep && free && !v.some() && ms > 9000) || !keep && ((free && ((v.some() && still.is_some_and(|t| t.elapsed().as_millis() > 1200)) || (!v.some() && ms > 8000) || ms > 40_000)) || ms > 90_000)) { o.finish(); end = true }
         match r.recv_timeout(Duration::from_millis(25)) {
             Ok(Cmd::End) if from.elapsed().as_millis() < 380 => free = true,
             Ok(Cmd::End) if !free && !end => { o.finish(); end = true }
             // Con manos libres, otro toque es «ya está»
             Ok(Cmd::Stop) if v.some() || ms > TARDE => if !end { o.finish(); end = true },
             Ok(Cmd::Stop) => { data(&v, "dejado con otro toque"); o.cut(); return Ev::Off }
+            Ok(Cmd::Fuera) => { data(&v, "conversación acabada"); o.cut(); return Ev::Off }
             Ok(_) | Err(RecvTimeoutError::Timeout) => {}
             Err(_) => return Ev::Off,
         }
@@ -347,7 +359,7 @@ fn run(r: Receiver<Cmd>) { unsafe {
         let from = Instant::now();
         let (g, free, heard) = match c {
             Cmd::Go(g, f) => { kept = None; (g, f, None) }
-            Cmd::Solo(g, f) => { let (o, rate) = begin(); let e = solo(&r, &o, from); o.cut(); kept = (e == Ev::Quiet).then(|| { let b = o.lock(); (g, f, b.q.clone(), rate, b.top, b.name.clone()) }); post(Msg::Voz(e)); continue }
+            Cmd::Solo(g, f, keep) => { CALLADO.store(0, Relaxed); HABLADO.store(0, Relaxed); let (o, rate) = begin(); let e = solo(&r, &o, from, keep); o.cut(); kept = (e == Ev::Quiet).then(|| { let b = o.lock(); (g, f, b.q.clone(), rate, b.top, b.name.clone()) }); post(Msg::Voz(e)); continue }
             Cmd::Again => { let Some((g, f, q, rate, top, name)) = kept.take() else { post(Msg::Voz(Ev::Nothing)); continue }; let o = Arc::new(Oido::default()); { let mut b = o.lock(); b.q = q; b.over = true; b.top = top; b.name = name } (g, f, Some((o, rate))) }
             Cmd::Stop => { kept = None; continue }
             _ => continue,
@@ -407,7 +419,7 @@ mod tests {
             std::thread::spawn(move || { let mut k = 0u32; while me.lock().end.is_none() && !me.lock().cut { let l = if k % 22 < 15 { peak } else { 0.0008 }; me.push(&[(l * 32768.0) as i16; 160]); k += 1; std::thread::sleep(Duration::from_millis(10)) } me.close(RATE) });
             let (tx, r) = channel();
             std::thread::spawn(move || { let nap = |ms| std::thread::sleep(Duration::from_millis(ms)); nap(120); let _ = tx.send(Cmd::End); nap(stop - 120); let _ = tx.send(Cmd::Stop); nap(3000) });
-            solo(&r, &o, t)
+            solo(&r, &o, t, false)
         };
         assert_eq!(run(0.02, 1600), Ev::Quiet);
         assert_eq!(run(0.002, 1600), Ev::Quiet);

@@ -135,7 +135,7 @@ Con Claude activado, lo que la barra no entiende sola se lo pasa a él, y entonc
 3. Habla con `Win + J`, o escríbelo en `Win + Q` y elige «Pedírselo a Claude».
 4. La primera vez, Claude Code pregunta si te fías de su carpeta (`%USERPROFILE%\Rustydows\claude`). La barra te ofrece abrirlo: dile que sí y cierra esa ventana.
 
-Desde entonces quien te escucha es Claude Code, con su [dictado](https://code.claude.com/docs/en/voice-dictation), que entiende mucho mejor que la voz de Windows. Espera en una consola sin ventana (unos 180 MB de memoria y casi nada de procesador) y solo abre el micro mientras hablas. Tu voz se transcribe en los servidores de Anthropic; transcribir no gasta de tu plan. Hace falta entrar con una cuenta de claude.ai. Si no puede, por ejemplo sin internet, lo intenta la voz de Windows con lo mismo que has dicho.
+Desde entonces quien te escucha es Claude Code, con su [dictado](https://code.claude.com/docs/en/voice-dictation), que entiende mucho mejor que la voz de Windows. Espera en una consola sin ventana (unos 180 MB de memoria y casi nada de procesador) y solo abre el micro cuando pulsas `Win + J`. Tu voz se transcribe en los servidores de Anthropic; transcribir no gasta de tu plan. Hace falta entrar con una cuenta de claude.ai. Si no puede, por ejemplo sin internet, lo intenta la voz de Windows con lo mismo que has dicho.
 
 La isla enseña lo que ha entendido, cada paso y la respuesta según se escribe, y se enciende un marco en las ventanas que toca.
 
@@ -178,22 +178,28 @@ Una flecha de color va a cada sitio que toca y lo enmarca, y la isla apunta cada
 - **Lo que ve sale de tu PC:** el texto o una foto de la ventana que está usando va a Anthropic con tu cuenta, igual que lo que le pides. No mira las demás ventanas. Si lo que pides es sobre lo que tienes delante («pulsa», «escribe», «resume», «esta página», «aquí»…), esa ventana se manda ya con la petición, para ir más rápido.
 - **Vigílalo.** Reconoce los botones delicados por su nombre, así que uno con un nombre raro se le puede pasar. Y una página puede llevar texto pensado para engañarle. Úsalo delante del PC y no con el banco.
 - **Escribe solo donde toca:** en una ventana que haya abierto o mirado para esa petición. Los textos los pega de una vez y deja el portapapeles como estaba.
+- **Arrastra con el clic:** mover archivos o tarjetas, deslizadores, seleccionar un trozo de texto, dibujar o recortar. Para esto sí usa tu ratón un par de segundos; si lo mueves, suelta y se para. Soltar algo en la papelera cuenta como borrar.
 - **Encadena los pasos** y los va haciendo mientras piensa los siguientes. Si uno falla o le dices que no, cancela los que iban detrás y vuelve a mirar.
 - **Gasta más de tu plan** que una orden normal.
 
-### Actuar mientras hablas
+### Conversación: actúa mientras hablas
 
-En pruebas y apagado de serie. Se enciende en Aspecto > «Actuar mientras hablas», con Claude activado. Pulsa `Win + J` y habla seguido: cada cosa se hace en cuanto se entiende, sin esperar a que acabes.
+Con Claude activado viene encendida; se cambia en Aspecto > «Conversación: actúa mientras hablas». Pulsa `Win + J` una vez y habla con naturalidad: va haciendo las cosas según las dices y el micro sigue abierto para que le corrijas o le pidas más.
 
 - «Abre Spotify y ponlo a la izquierda… no, a la derecha, y baja el volumen al veinte».
-- «Abre Discord… no, mejor Spotify»: cierra lo que acababa de abrir y pone lo otro en su sitio.
+- «Busca vuelos a Roma… no, por ahí no, mejor en tren».
+- «Haz un ping a la impresora… y abre las notas… para».
 
-Lo claro (abrir, colocar, volumen, modos, plantillas) lo hace la barra sola. Lo demás lo hace Claude, que va por delante: recibe la frase según la dices y la barra retiene lo que pida hasta que haces una pausa. Si dices más, lo descarta y vuelve a pensarlo.
+**Corregirle.** Al oír «no», «mejor», «espera» y parecidos, se frena en el acto; al acabar tu frase sigue por donde le digas, sin empezar de cero. «Para» lo deja del todo. Lo que ya estaba hecho se queda. Si solo añades algo, no se frena: lo hace a continuación.
 
-- **Rápido** usa Haiku 5.5 y suele empezar en menos de un segundo. Es también el que más se puede equivocar en lo ambiguo.
-- **Con tu modelo** usa el que hayas elegido. Sonnet 5.6 ronda el segundo; los Opus, dos o más.
+**Terminar.** Di «gracias» o «ya está», pulsa `Esc` u otra vez `Win + J`, o no digas nada: a los 12 segundos de acabar (6 en una llamada) el micro se cierra solo. Una línea en la isla va marcando lo que queda. Si cierras el micro mientras trabaja, acaba lo que estaba haciendo; con `Win + J` vuelves a hablarle sin pararlo.
 
-Lo que apunta un texto espera a que te calles. Lo que no tiene vuelta atrás (apagar el PC, colgar, escribir en una app) espera a que el dictado cierre la frase.
+Mientras el micro está abierto se transcribe todo lo que oiga, también a quien tengas al lado. Claude ignora lo que no parece ir con él, pero ya le ha llegado.
+
+Lo claro (abrir, colocar, volumen, modos, plantillas) lo hace la barra sola. Lo demás lo hace Claude, que va por delante: recibe la frase según la dices y la barra retiene lo que pida hasta que haces una pausa. Lo que no tiene vuelta atrás (apagar el PC, colgar, escribir en una app) espera a que acabes la frase.
+
+- **Rápida** usa Haiku 5.5 y suele empezar en menos de un segundo. Es también la que más se puede equivocar en lo ambiguo.
+- **Con tu modelo** usa el que hayas elegido. Sonnet 5.6 ronda el segundo; los Opus, uno o dos más.
 
 Cada frase son varias peticiones a Claude, así que gasta más de tu plan. Deja además otro Claude Code preparado, que ocupa unos 150 MB de memoria.
 
@@ -201,17 +207,16 @@ Cada frase son varias peticiones a Claude, así que gasta más de tu plan. Deja 
 
 Para que vaya más rápido y casi no pregunte. Viene apagado; se enciende en Aspecto > «Modo turbo: que casi no pregunte», y sale un rayo junto al icono de Claude mientras trabaja. Vale con y sin el modo libre.
 
+La regla es sencilla: lo que pides con tus palabras ya tiene tu permiso.
+
 | Lo hace sin preguntar | Lo sigue preguntando |
 |---|---|
-| Enviar mensajes y formularios | Comprar, pagar, reservar o suscribirse |
-| Aceptar y confirmar, si no hay dinero ni nada que se pierda a la vista | Borrar, vaciar o restablecer |
-| Descargar | Instalar, desinstalar y abrir archivos que son programas |
-| Cerrar varias apps, colgar o suspender el PC | Publicar y dar permisos |
-| Programar el apagado para dentro de un minuto o más | Apagar o reiniciar ahora mismo |
-| Órdenes corrientes, en una terminal o por dentro | Órdenes que borran, instalan, usan internet o tocan el sistema o las claves |
-| | Tocar editores de código o el Registro |
+| Enviar mensajes y formularios, aceptar y confirmar | Comprar, pagar, reservar o suscribirse |
+| Descargar, cerrar apps, colgar o suspender el PC | Borrar o vaciar, si no se puede recuperar |
+| Órdenes corrientes, también las que usan internet o `sudo` | Órdenes que borran, tocan claves o el sistema, o esconden lo que hacen |
+| Instalar, publicar, matar programas o apagar el PC (con 30 segundos para cancelarlo), **si se lo has pedido** | Eso mismo, si se le ocurre a Claude |
 
-Si en la misma conversación ha leído una página, un chat, otra ventana o el contenido de un archivo con una orden, las órdenes corrientes vuelven a preguntarse una vez, por si ese texto llevaba una trampa. La barra juzga cada orden por sus palabras, y a un script no le mira las tripas: no es una garantía.
+Si en la misma conversación ha leído una página o un chat, vuelve a preguntar algunas cosas que no le hayas pedido tú, por si ese texto llevaba una trampa. La barra juzga cada orden por sus palabras, y a un script no le mira las tripas: no es una garantía.
 
 Lo que nunca toca, como las contraseñas, sigue sin tocarlo. Piensa que un mensaje enviado no se puede recoger: si no quieres que salga nada sin verlo, déjalo apagado.
 

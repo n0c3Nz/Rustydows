@@ -12,6 +12,9 @@ pub enum Animo { Oye, Piensa, Hace }
 impl Animo { pub fn col(self) -> Col { match self { Animo::Oye => Col::hex(0x4CC2FF), Animo::Piensa => Col::hex(0xB79CFF), Animo::Hace => Col::hex(0x3DDC97) } } }
 /// Lo que hace ahora mismo, y cómo de fuerte suena la voz.
 pub fn mood(st: &State) -> Option<(Animo, f32)> {
+    // En una conversación, si está con algo y nadie habla, se ve lo que hace
+    let c = st.ia.as_ref().filter(|c| c.end.is_none() && c.live && c.busy && c.q.is_none());
+    if let (Some(c), Some(z)) = (c, &st.voz) { if z.words.is_empty() { return Some((if c.pasos.last().is_some_and(|p| p.ok.is_none()) { Animo::Hace } else { Animo::Piensa }, 0.0)) } }
     if let Some(z) = st.voz.as_ref().filter(|z| z.end.is_none()) { return Some(if z.quiet { (Animo::Piensa, 0.0) } else { (Animo::Oye, z.lvl) }) }
     let c = st.ia.as_ref().filter(|c| c.end.is_none() && c.q.is_none())?;
     Some((if c.pasos.last().is_some_and(|p| p.ok.is_none()) { Animo::Hace } else { Animo::Piensa }, 0.0))
