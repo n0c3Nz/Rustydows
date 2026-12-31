@@ -58,7 +58,7 @@ impl Casa {
             let v: Vec<&str> = l.split('\t').collect();
             match v[..] {
                 [f, now, k, p] => if let (Ok(f), Ok(k), Ok(p)) = (f.parse(), k.parse::<usize>(), p.parse()) { if k < CLASES.len() { post(Msg::Ia(Ev::Laya(f, now.into(), k, p))) } },
-                _ => n.store(true, Relaxed),
+                _ => if l.starts_with("no: ") { n.store(true, Relaxed) },
             }
         });
         Some(Casa { c, w, no })
@@ -217,6 +217,8 @@ pub fn haz(k: usize, dicho: &str, voc: &crate::habla::Voc, abierta: impl Fn(&cra
             match &apps[..] { [] => Orden::Sube(by), [q] => Orden::VolApp(q.clone(), Some(by), 0), _ => return None }
         }
         "silencio" if apps.is_empty() => Orden::Silencio(true),
+        // «Corta el Discord» no va de música
+        "pausa" | "sigue" | "siguiente" | "anterior" if apps.iter().any(|q| !q.name.to_lowercase().contains("spotify")) => return None,
         "pausa" => Orden::Suena(0), "sigue" => Orden::Suena(1), "siguiente" => Orden::Suena(2), "anterior" => Orden::Suena(3),
         "izquierda" => pon(zona([0.0, 0.0, 0.5, 1.0]))?,
         "derecha" => pon(zona([0.5, 0.0, 0.5, 1.0]))?,
@@ -247,6 +249,8 @@ mod tests {
         assert_eq!(h("izquierda", "colócame el Spotify y el Discord al lado izquierdo"), None);
         assert!(matches!(h("baja", "ponme el Spotify más flojito"), Some(Orden::VolApp(q, Some(-10), 0)) if q.name == "Spotify"));
         assert_eq!(h("pausa", "deja de sonar"), Some(Orden::Suena(0)));
+        assert_eq!(h("pausa", "corta el Discord ya"), None);
+        assert_eq!(h("pausa", "corta el Spotify"), Some(Orden::Suena(0)));
     }
     /// Lo que ocupa en cada fase, para mirarlo desde fuera: espera entre una y otra.
     #[test] #[ignore] fn lo_que_ocupa() {
