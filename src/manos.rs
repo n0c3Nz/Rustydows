@@ -7,7 +7,7 @@ use crate::ia::{Ev, Reply};
 use crate::shell;
 use crate::zones::I4;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -93,6 +93,12 @@ pub fn skip(name: &str) -> bool {
     false
 }
 pub const SKIPPED: &str = "No se ha hecho, porque lo anterior ha fallado o no se ha permitido. Pide «mirar» y sigue desde ahí";
+/// En esta conversación ha leído algo que puede haber escrito otra persona: una página, un correo, un chat. Podría venir con una orden escondida.
+static LEIDO: AtomicBool = AtomicBool::new(false);
+pub fn fresh() { LEIDO.store(false, Relaxed) }
+/// La persona ha dicho «sí a todo» para lo que queda de esa petición, en el programa por el que se le preguntó.
+static TODO: AtomicU32 = AtomicU32::new(0);
+pub fn all(turn: u32) { TODO.store(turn, Relaxed) }
 /// La última imagen, que se le manda con la respuesta.
 static SHOT: Mutex<Option<String>> = Mutex::new(None);
 pub fn picture() -> Option<String> { SHOT.lock().ok().and_then(|mut s| s.take()) }
@@ -102,7 +108,7 @@ pub fn prepare() { if on() { put(Msj::Prepara) } }
 pub fn about_here(ask: &str) -> bool {
     let p = plain(ask);
     let has = |v: &[&str]| p.split(|c: char| !c.is_alphanumeric()).any(|w| v.contains(&w));
-    if has(&["volumen", "brillo", "recuerdame", "recordatorio", "temporizador", "alarma"]) { return false }
+    if has(&["terminal", "consola", "bash", "powershell", "cmd", "comando", "wsl", "kali"]) || has(&["volumen", "brillo", "recuerdame", "recordatorio", "temporizador", "alarma"]) { return false }
     has(&["pulsa", "pulsale", "pincha", "clic", "click", "marca", "marcame", "desmarca", "escribe", "escribeme", "escribele", "rellena", "rellename", "selecciona", "baja", "bajame", "responde", "respondele", "contesta", "contestale", "envia", "enviale", "enviaselo", "manda", "mandale", "lee", "leeme", "resume", "resumeme", "traduce", "traduceme", "aqui"])
     || ["esta pagina", "esta ventana", "esta web", "esta pestana", "esta app", "esta aplicacion", "este video", "este texto", "este correo", "este documento", "este mensaje", "este articulo", "en pantalla", "que pone", "que estoy viendo", "tengo delante", "tengo abiert"].iter().any(|k| p.contains(k))
 }
@@ -122,6 +128,8 @@ fn put(p: Msj) {
 enum Trato { Libre, Pregunta, No(&'static str) }
 fn exe_name(w: isize) -> String { let mut pid = 0; unsafe { GetWindowThreadProcessId(shell::h(w), Some(&mut pid)); } if pid == std::process::id() { return "\0".into() } shell::pid_exe(pid).rsplit('\\').next().unwrap_or("").to_lowercase().trim_end_matches(".exe").into() }
 fn browser(e: &str) -> bool { ["opera", "chrome", "msedge", "firefox", "brave", "vivaldi", "arc", "zen", "librewolf", "waterfox", "chromium", "floorp", "thorium", "browser"].contains(&e) }
+/// Donde se escriben órdenes. Cada una se mira antes de darle a Intro.
+fn console(e: &str) -> bool { ["windowsterminal", "wt", "cmd", "powershell", "pwsh", "conhost", "openconsole", "wezterm-gui", "alacritty", "mintty", "bash", "wsl", "ubuntu", "hyper", "kitty", "tabby", "warp"].contains(&e) }
 /// Según el programa.
 fn deal(exe: &str) -> Trato {
     // Pruebas: solo existen las ventanas que se digan
@@ -133,6 +141,12 @@ fn deal(exe: &str) -> Trato {
     if ["windowsterminal", "wt", "cmd", "powershell", "powershell_ise", "pwsh", "conhost", "openconsole", "wezterm-gui", "alacritty", "mintty", "bash", "wsl", "ubuntu", "hyper", "putty", "kitty", "tabby", "warp", "python", "node", "regedit", "mmc", "taskmgr", "claude", "code", "cursor", "windsurf"].contains(&exe) { return Trato::Pregunta }
     Trato::Libre
 }
+/// Programas donde un «sí a todo» vale para el resto del encargo. El Registro, el Administrador de tareas y el propio Claude se preguntan cada vez.
+fn editor(e: &str) -> bool { ["code", "cursor", "windsurf", "python", "node", "powershell_ise", "putty"].contains(&e) }
+/// Teclas que en una terminal no ejecutan nada: moverse, completar, parar lo que haya en marcha.
+fn quiet(k: &[u16]) -> bool { match k { [a] => [VK_TAB, VK_ESCAPE, VK_BACK, VK_DELETE, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_HOME, VK_END, VK_PRIOR, VK_NEXT].iter().any(|v| v.0 == *a), [c, a] => *c == VK_CONTROL.0 && (*a == b'C' as u16 || *a == b'L' as u16), _ => false } }
+/// Las últimas líneas con algo.
+fn tail(s: &str, n: usize) -> String { let v: Vec<&str> = s.lines().map(str::trim_end).filter(|l| !l.is_empty()).collect(); let t = v[v.len().saturating_sub(n)..].join("\n"); let c = t.chars().count(); if c > 5000 { t.chars().skip(c - 5000).collect() } else { t } }
 const FUERTES: [&str; 62] = ["comprar", "compra", "pagar", "pago", "pay", "buy", "checkout", "order", "pedido", "reservar", "contratar", "apostar", "bet", "suscribirse", "suscribirme", "suscribete", "subscribe", "donar", "donate", "transferir", "transfer", "enviar", "envia", "send", "submit", "publicar", "publica", "post", "postear", "tweet", "twittear", "eliminar", "elimina", "borrar", "borra", "delete", "erase", "vaciar", "confirmar", "confirm", "autorizar", "authorize", "permitir", "allow", "conceder", "grant", "aceptar", "acepto", "accept", "agree", "instalar", "install", "desinstalar", "uninstall", "firmar", "desactivar", "deshabilitar", "disable", "restablecer", "formatear", "llamar", "descargar"];
 const FRASES: [&str; 9] = ["cerrar sesion", "log out", "sign out", "logout", "unirse a la llamada", "download", "ejecutar", "run anyway", "keep anyway"];
 /// De esas, las que en modo turbo se hacen sin preguntar. Lo demás (dinero, borrar, publicar, permisos, instalar) se pregunta siempre.
@@ -201,7 +215,7 @@ pub fn combo(s: &str) -> std::result::Result<(Vec<u16>, String), String> {
 
 // ───────────── El hilo ─────────────
 type Res<T> = std::result::Result<T, String>;
-enum Fin { Bien(String), Mal(String), /** Hay que preguntarlo antes. */ Duda(String) }
+enum Fin { Bien(String), Mal(String), /** Hay que preguntarlo antes. */ Duda(String), /** Y vale un sí para todo el encargo. */ Todas(String) }
 impl From<String> for Fin { fn from(s: String) -> Fin { Fin::Mal(s) } }
 impl From<&str> for Fin { fn from(s: &str) -> Fin { Fin::Mal(s.into()) } }
 struct Cosa { el: IUIAutomationElement, name: String, kind: i32 }
@@ -210,7 +224,7 @@ struct Foto { w: isize, at: I4, k: f64 }
 /// Cada cosa conserva su número mientras siga ahí y se llame igual. Si hay varias con el mismo nombre («Eliminar» en cada fila) cuenta también lo que tiene
 /// encima, que las listas reutilizan sus filas.
 type Quien = (Vec<i32>, i32, String, String);
-struct Manos { ui: IUIAutomation, w: isize, v: HashMap<u32, Cosa>, ids: HashMap<Quien, u32>, next: u32, foto: Option<Foto>, last: String, turn: u32, /** La ventana que se ha abierto o mirado en esta petición: solo en ella se escribe a ciegas. */ known: isize }
+struct Manos { ui: IUIAutomation, w: isize, v: HashMap<u32, Cosa>, ids: HashMap<Quien, u32>, next: u32, foto: Option<Foto>, last: String, turn: u32, /** La ventana que se ha abierto o mirado en esta petición: solo en ella se escribe a ciegas. */ known: isize, /** El programa por el que se preguntó lo último. */ asked: String }
 
 fn run(r: Receiver<Msj>) {
     let mut me: Option<Manos> = None;
@@ -231,7 +245,8 @@ fn run(r: Receiver<Msj>) {
         match f {
             Fin::Bien(t) => { post(Msg::Ia(Ev::Hecho(p.turn, p.k, true))); let _ = p.tx.send((true, t)); }
             Fin::Mal(t) => { post(Msg::Ia(Ev::Hecho(p.turn, p.k, false))); let _ = p.tx.send((false, t)); }
-            Fin::Duda(t) => post(Msg::Ia(Ev::Duda(t, p))),
+            Fin::Duda(t) => post(Msg::Ia(Ev::Duda(t, false, p))),
+            Fin::Todas(t) => { if let Some(m) = &mut me { m.asked = exe_name(m.w) } post(Msg::Ia(Ev::Duda(t, true, p))) }
         }
     }
 }
@@ -251,7 +266,7 @@ impl Manos {
         let ui: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
         // Un programa colgado no puede dejar esto esperando para siempre
         if let Ok(u) = ui.cast::<IUIAutomation2>() { let _ = u.SetConnectionTimeout(2500); let _ = u.SetTransactionTimeout(6000); /* Que pulsar un botón no traiga la ventana delante ni espere dos segundos a conseguirlo */ let _ = u.SetAutoSetFocus(false); }
-        Ok(Manos { ui, w: 0, v: HashMap::new(), ids: HashMap::new(), next: 1, foto: None, last: String::new(), turn: 0, known: 0 })
+        Ok(Manos { ui, w: 0, v: HashMap::new(), ids: HashMap::new(), next: 1, foto: None, last: String::new(), turn: 0, known: 0, asked: String::new() })
     } }
     fn alive(p: &Pide) -> Res<()> { if crate::ia::turn() == p.turn { Ok(()) } else { Err("El usuario lo ha parado".into()) } }
     fn to(&mut self, w: isize) { if w != self.w { self.w = w; self.last.clear(); self.v.clear(); self.ids.clear() } }
@@ -291,7 +306,7 @@ impl Manos {
                 self.window(*w)?;
                 self.known = self.w;
                 self.open_up();
-                Ok(Fin::Bien(match how { Ver::Cosas => { let t = self.look(find)?; self.last = if find.is_empty() { t.clone() } else { String::new() }; t } Ver::Texto => { self.last.clear(); self.read(find)? } Ver::Imagen => { self.last.clear(); self.photo()? } }))
+                Ok(Fin::Bien(match how { Ver::Cosas => { let t = self.look(find)?; self.last = if find.is_empty() { t.clone() } else { String::new() }; match self.shown().filter(|_| console(&exe_name(self.w))) { Some(s) => format!("{t}En la terminal:\n{}\n", tail(&s, 40)), None => t } } Ver::Texto => { self.last.clear(); self.read(find)? } Ver::Imagen => { self.last.clear(); self.photo()? } }))
             }
             Op::Esperar(s) => { let t = Instant::now(); while t.elapsed().as_secs() < *s as u64 { nap(100); Self::alive(p)? } self.window(None)?; let t = self.look("")?; self.last = t.clone(); Ok(Fin::Bien(t)) }
             Op::Pulsar(Some(En::N(n)), _, how) => { let t = self.window(None)?; let (el, name, k) = self.get(*n)?; self.press(p, t, el, &name, k, *how) }
@@ -334,8 +349,11 @@ impl Manos {
         let v = self.root().ok()?.FindAll(TreeScope_Descendants, &c).ok()?;
         (0..v.Length().ok()?.min(20)).filter_map(|k| v.GetElement(k).ok()).filter(|e| e.CurrentIsOffscreen().is_ok_and(|o| !o.as_bool())).max_by_key(|e| e.CurrentBoundingRectangle().map_or(0, |r| (r.right - r.left) as i64 * (r.bottom - r.top) as i64))
     } }
+    /// Se apunta si esto puede traer texto de otra gente.
+    fn note(&self) { let e = exe_name(self.w); if !console(&e) && !editor(&e) && e != "explorer" { LEIDO.store(true, Relaxed) } }
     /// Lista de lo que hay: lo que se puede tocar lleva número. Con `find`, solo lo que lo contenga, aunque haya que bajar para verlo.
     fn look(&mut self, find: &str) -> Res<String> {
+        self.note();
         // Un navegador prepara la página la primera vez que alguien la mira así
         let web = shell::class(self.w).starts_with("Chrome_WidgetWin") || shell::class(self.w).starts_with("Mozilla");
         let t0 = Instant::now();
@@ -430,6 +448,7 @@ impl Manos {
         Ok(format!("{}\n{o}", self.head()))
     } }
     fn photo(&mut self) -> Res<String> {
+        self.note();
         let at = shell::frame(self.w);
         let (b, w, h) = snap(self.w, at).ok_or("No se puede sacar una imagen de esa ventana")?;
         if b.chunks_exact(4).all(|p| p[0] | p[1] | p[2] < 4) { return Err("La imagen sale negra: ese programa no se deja mirar".into()) }
@@ -479,10 +498,70 @@ impl Manos {
         self.last = now.clone();
         Ok(tell(what, &was, &now))
     }
+    /// Lo que se ve en una terminal.
+    fn shown(&self) -> Option<String> { unsafe {
+        let c = self.ui.CreatePropertyCondition(UIA_IsTextPatternAvailablePropertyId, &windows::Win32::System::Variant::VARIANT::from(true)).ok()?;
+        let v = self.root().ok()?.FindAll(TreeScope_Subtree, &c).ok()?;
+        let e = (0..v.Length().ok()?.min(20)).filter_map(|k| v.GetElement(k).ok()).filter(|e| e.CurrentIsOffscreen().is_ok_and(|o| !o.as_bool())).max_by_key(|e| e.CurrentBoundingRectangle().map_or(0, |r| (r.right - r.left) as i64 * (r.bottom - r.top) as i64))?;
+        let r = e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok()?.GetVisibleRanges().ok()?;
+        let t: String = (0..r.Length().ok()?).filter_map(|k| r.GetElement(k).ok()?.GetText(20_000).ok()).map(|t| t.to_string().trim_end_matches(['\r', '\n']).to_string() + "\n").collect();
+        Some(t.replace("\r\n", "\n").replace(['\r', '\0'], "\n").replace('\u{a0}', " "))
+    } }
+    /// Lo que hay escrito en la línea de órdenes, si la terminal está esperando una. Recién abierta tarda en salir.
+    fn line(&self, p: &Pide, ms: u128) -> Res<Option<String>> {
+        let pc = std::env::var("COMPUTERNAME").unwrap_or_default();
+        let t0 = Instant::now();
+        loop {
+            Self::alive(p)?;
+            let s = self.shown();
+            if let Some(l) = s.as_ref().and_then(|s| crate::mando::typed(s, &pc)) { return Ok(Some(l.into())) }
+            // Git Bash no deja leer su ventana. Si se ha abierto para esta petición, dentro no hay otra cosa
+            if s.is_none() && exe_name(self.w) == "mintty" { return Ok(self.new_here().then(String::new)) }
+            if t0.elapsed().as_millis() > ms { return Ok(None) }
+            nap(60)
+        }
+    }
+    /// El programa de esa ventana ha arrancado después de empezar la petición.
+    fn new_here(&self) -> bool { let mut pid = 0; unsafe { GetWindowThreadProcessId(shell::h(self.w), Some(&mut pid)); } shell::born(pid).is_some_and(|t| t > crate::ia::since()) }
+    /// Si esa orden se puede dar ya o hay que preguntarla. `clear`: la terminal está esperando órdenes de este PC, y no hay otra cosa escrita.
+    fn order(&self, p: &Pide, cmd: &str, clear: bool) -> std::result::Result<(), Fin> {
+        use crate::mando::Juicio::*;
+        let (show, app) = (long(cmd, 90), self.app());
+        let title = plain(&shell::title(self.w));
+        if title.starts_with("administra") { return Err(Fin::Duda(format!("Es una terminal de administrador. ¿Ejecuto «{show}»?"))) }
+        let j = crate::mando::judge(cmd);
+        if let Serio(why) = j { return Err(Fin::Duda(format!("{why}. ¿Ejecuto «{show}» en {app}?"))) }
+        if self.trusted(p) || clear && (j == Sano || turbo() && !LEIDO.load(Relaxed)) { return Ok(()) }
+        Err(Fin::Todas(format!("¿Ejecuto «{show}» en {app}?")))
+    }
+    fn trusted(&self, p: &Pide) -> bool { TODO.load(Relaxed) == p.turn && self.asked == exe_name(self.w) }
+    /// Espera a que la orden acabe y cuenta qué ha salido.
+    fn reply(&mut self, p: &Pide, was: &str) -> Res<String> {
+        let pc = std::env::var("COMPUTERNAME").unwrap_or_default();
+        let t0 = Instant::now();
+        let (mut old, mut still) = (was.to_string(), Instant::now());
+        loop {
+            nap(60); Self::alive(p)?;
+            let Some(s) = self.shown() else { return self.after(p, "Escrito y pulsado Intro", true) };
+            let done = s.trim_end() != was.trim_end() && crate::mando::typed(&s, &pc) == Some("");
+            // Un programa que se queda abierto no vuelve a la línea de órdenes: basta con que se quede quieto
+            if s != old { old = s.clone(); still = Instant::now() }
+            if done || still.elapsed().as_millis() > 1800 || t0.elapsed().as_millis() > 8000 {
+                self.last.clear();
+                // Lo de antes ya lo sabe
+                let n = was.trim_end().lines().filter(|l| !l.trim().is_empty()).count().saturating_sub(2);
+                let now = tail(&s, 40);
+                let new: Vec<&str> = now.lines().skip(if s.starts_with(was.trim_end()) { n } else { 0 }).collect();
+                return Ok(format!("{}. En la terminal:\n{}\n", if done { "Hecho" } else { "Pulsado Intro; sigue en marcha o espera algo" }, new.join("\n")))
+            }
+        }
+    }
     /// Si hay que preguntar antes de pulsar eso.
     fn risky(&mut self, name: &str, link: bool) -> bool { strong(name, link, turbo()) || (yes(name) && self.look("").is_ok_and(|l| danger(&l))) }
     fn doubt(&mut self, p: &Pide, t: Trato, name: &str, link: bool, what: &str) -> std::result::Result<(), Fin> {
-        if p.sure || (t == Trato::Libre && !self.risky(name, link)) { return Ok(()) }
+        // Pulsar en una terminal es cambiar de pestaña o de sitio: lo que ejecuta es escribir
+        let free = t == Trato::Libre || console(&exe_name(self.w)) || self.trusted(p) && editor(&exe_name(self.w));
+        if p.sure || (free && !self.risky(name, link)) { return Ok(()) }
         Err(Fin::Duda(format!("¿{what} «{}» en {}?", long(name, 70), self.app())))
     }
     fn press(&mut self, p: &Pide, t: Trato, el: IUIAutomationElement, name: &str, k: i32, how: Clic) -> std::result::Result<Fin, Fin> { unsafe {
@@ -560,10 +639,16 @@ impl Manos {
         if find && odd(text) { return Err("Solo se va a páginas http y https".into()) }
         if !p.sure {
             let show = long(text, 90);
-            if t == Trato::Pregunta { return Err(Fin::Duda(format!("¿Escribo «{show}» en {}?", self.app()))) }
+            let term = console(&exe);
+            if term { let l = self.line(p, 3000)?; self.order(p, text, l.is_some_and(|l| l.is_empty()))? }
+            else if t == Trato::Pregunta {
+                let q = format!("¿Escribo «{show}» en {}?", self.app());
+                if !editor(&exe) || matches!(crate::mando::judge(text), crate::mando::Juicio::Serio(_)) { return Err(Fin::Duda(q)) }
+                if !self.trusted(p) { return Err(Fin::Todas(q)) }
+            }
             let long_go = !find || text.chars().count() > 200;
-            if enter && long_go && (!turbo() || self.look("").is_ok_and(|l| danger(&l))) { return Err(Fin::Duda(format!("¿Envío «{show}» en {}?", self.app()))) }
-            if wipe && !find && Self::value(&at).trim().chars().count() > 200 { return Err(Fin::Duda(format!("¿Borro lo que hay escrito en {} y pongo «{show}»?", self.app()))) }
+            if enter && !term && long_go && (!turbo() || self.look("").is_ok_and(|l| danger(&l))) { return Err(Fin::Duda(format!("¿Envío «{show}» en {}?", self.app()))) }
+            if wipe && !find && !term && Self::value(&at).trim().chars().count() > 200 { return Err(Fin::Duda(format!("¿Borro lo que hay escrito en {} y pongo «{show}»?", self.app()))) }
         }
         if let Ok(q) = at.CurrentBoundingRectangle() { self.point(p, rect(q))? }
         self.front(p)?;
@@ -575,6 +660,7 @@ impl Manos {
                 self.click(POINT { x: (q[0] + q[2]) / 2, y: (q[1] + q[3]) / 2 }, Clic::Raton)?; nap(90)
             }
         }
+        let seen = if console(&exe) { self.shown() } else { None };
         // El teclado puede haber acabado en otra casilla
         let now = self.focused()?;
         if secret(&now) || card(&now.CurrentName().map(|n| n.to_string()).unwrap_or_default(), "") { return Err(NO.into()) }
@@ -583,6 +669,7 @@ impl Manos {
         if text.is_empty() && wipe { crate::hook::keys(self.w, &tap(&[VK_DELETE.0])); }
         if !text.is_empty() && !self.put_text(p, &now, text)? { Self::alive(p)?; return Err(stop.into()) }
         if enter { nap(50); if !crate::hook::keys(self.w, &tap(&[VK_RETURN.0])) { return Err(stop.into()) } }
+        if let Some(s) = seen.filter(|_| enter) { return Ok(Fin::Bien(self.reply(p, &s)?)) }
         Ok(Fin::Bien(self.after(p, if enter { "Escrito y pulsado Intro" } else { "Escrito" }, enter)?))
     } }
     /// Lo que hay escrito ahí, sin espacios: cada programa los guarda a su manera.
@@ -593,7 +680,7 @@ impl Manos {
     /// Lo escribe de una vez, pegándolo, y espera a que haya llegado. El portapapeles se queda como estaba. `false`: la persona ha tocado algo.
     fn put_text(&self, p: &Pide, at: &IUIAutomationElement, text: &str) -> Res<bool> {
         let type_it = || crate::hook::type_text(self.w, text, &|| crate::ia::turn() == p.turn);
-        if text.chars().count() < 4 || !crate::porta::spare() { return Ok(type_it()) }
+        if text.chars().count() < 4 || exe_name(self.w) == "mintty" || !crate::porta::spare() { return Ok(type_it()) }
         let old = crate::porta::keep();
         if old.is_empty() && !crate::porta::empty() { return Ok(type_it()) }
         let (want, was, keys) = (bare(text), Self::inside(at), crate::hook::typed());
@@ -621,7 +708,14 @@ impl Manos {
         let el = self.focused().ok();
         if !p.sure {
             let app = self.app();
-            if t == Trato::Pregunta { return Err(Fin::Duda(format!("¿Pulso {name} en {app}?"))) }
+            let q = format!("¿Pulso {name} en {app}?");
+            if console(&exe_name(self.w)) {
+                // Intro ejecuta lo que haya escrito; las de moverse, nada
+                if last == VK_RETURN.0 { match self.line(p, 1500)? { Some(l) if l.is_empty() && self.shown().is_some() => {} Some(l) if !l.is_empty() => self.order(p, &l, true)?, _ => if !self.trusted(p) { return Err(Fin::Todas(q)) } } }
+                else if !quiet(k) && !self.trusted(p) { return Err(Fin::Todas(q)) }
+                return self.strike(p, k, times, last)
+            }
+            if t == Trato::Pregunta && !(self.trusted(p) && editor(&exe_name(self.w))) { return Err(if editor(&exe_name(self.w)) { Fin::Todas(q) } else { Fin::Duda(q) }) }
             let id = el.as_ref().map(Self::about).unwrap_or_default();
             let exe = exe_name(self.w);
             let ty = el.as_ref().and_then(|e| unsafe { e.CurrentControlType() }.ok()).unwrap_or(UIA_CustomControlTypeId);
@@ -631,7 +725,12 @@ impl Manos {
             } else { last == VK_DELETE.0 && exe == "explorer" };
             if ask { let v = el.as_ref().filter(|e| unsafe { e.CurrentIsPassword() }.is_ok_and(|b| !b.as_bool())).map(Self::value).unwrap_or_default(); return Err(Fin::Duda(if v.trim().is_empty() { format!("¿Pulso {name} en {app}?") } else { format!("¿Pulso {name} en {app}, con «{}» escrito?", long(&v, 80)) })) }
         }
+        self.strike(p, k, times, last)
+    }
+    fn strike(&mut self, p: &Pide, k: &[u16], times: u8, last: u16) -> std::result::Result<Fin, Fin> {
+        let seen = if last == VK_RETURN.0 && console(&exe_name(self.w)) { self.shown() } else { None };
         for _ in 0..times.clamp(1, 20) { Self::alive(p)?; if !crate::hook::keys(self.w, &tap(k)) { return Err("Se ha cambiado de ventana: he parado".into()) } nap(25) }
+        if let Some(s) = seen { return Ok(Fin::Bien(self.reply(p, &s)?)) }
         Ok(Fin::Bien(self.after(p, "Hecho", last == VK_RETURN.0 || k.len() > 1)?))
     }
     fn wheel(&mut self, p: &Pide, n: Option<u32>, down: bool, times: u8) -> std::result::Result<Fin, Fin> { unsafe {
@@ -795,7 +894,7 @@ mod tests {
         let long = "Aeroplano: aeronave más pesada que el aire, con alas fijas y propulsión propia.\n\n- Sustentación: la forma del ala crea diferencia de presión.\n- Primer vuelo: los Wright, 1903 («Flyer»), 12 segundos…\n- Hoy: motores a reacción, ~900 km/h. ¿Qué más? ñÑáé 😀 fin".to_string();
         for t in std::env::var("RUSTY_VENTANAS").unwrap().split(';') {
             let Some(w) = shell::windows().into_iter().find(|w| shell::title(*w).contains(t)) else { println!("falta {t}"); continue };
-            let mut go = |op: Op| { let (tx, _r) = channel(); let t0 = Instant::now(); let f = m.go(&mut Pide { op, sure: true, turn: 7, k: 0, tx }); let ms = t0.elapsed().as_millis(); match f { Fin::Bien(t) => (true, ms, t), Fin::Mal(t) | Fin::Duda(t) => (false, ms, t) } };
+            let mut go = |op: Op| { let (tx, _r) = channel(); let t0 = Instant::now(); let f = m.go(&mut Pide { op, sure: true, turn: 7, k: 0, tx }); let ms = t0.elapsed().as_millis(); match f { Fin::Bien(t) => (true, ms, t), Fin::Mal(t) | Fin::Duda(t) | Fin::Todas(t) => (false, ms, t) } };
             println!("── {t}: {}", go(Op::Mirar(Some(w), Ver::Cosas, String::new())).0);
             for field in ["Uno", "Dos"] { for s in [&long, "pan"] {
                 let r = go(Op::Escribir(Some(En::S(field.into())), s.to_string(), true, false));
@@ -807,6 +906,83 @@ mod tests {
             } }
         }
         println!("portapapeles igual: {}", crate::porta::keep().iter().filter(|x| old.iter().any(|o| o == *x)).count() == old.len());
+        shell::front(front);
+    }).join().unwrap() }
+    /// Terminales de verdad en un escritorio aparte, que no se ve ni quita el teclado: qué se lee en ellas y qué se preguntaría. `RUSTY_TERM`: órdenes que las abren, separadas por `;`.
+    #[test] #[ignore] fn terminales() { std::thread::spawn(|| unsafe {
+        use windows::Win32::System::StationsAndDesktops::*;
+        use windows::Win32::System::Threading::*;
+        let name = format!("rusty{}", std::process::id());
+        let d = CreateDesktopW(&HSTRING::from(&name), None, None, DESKTOP_CONTROL_FLAGS(0), 0x1FF, None).unwrap();
+        SetThreadDesktop(d).unwrap();
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        extern "system" fn each(w: HWND, l: LPARAM) -> BOOL { unsafe { if IsWindowVisible(w).as_bool() { (*(l.0 as *mut Vec<isize>)).push(w.0 as isize) } } true.into() }
+        let wins = || { let mut v: Vec<isize> = vec![]; let _ = EnumDesktopWindows(Some(d), Some(each), LPARAM(&mut v as *mut _ as isize)); v };
+        crate::ia::begin(7);
+        for cmd in std::env::var("RUSTY_TERM").unwrap().split(';') {
+            let was = wins();
+            let mut desk: Vec<u16> = name.encode_utf16().chain([0]).collect();
+            let mut line: Vec<u16> = cmd.encode_utf16().chain([0]).collect();
+            let si = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, lpDesktop: PWSTR(desk.as_mut_ptr()), ..Default::default() };
+            let mut pi = PROCESS_INFORMATION::default();
+            CreateProcessW(None, Some(PWSTR(line.as_mut_ptr())), None, None, false, CREATE_NEW_CONSOLE, None, None, &si, &mut pi).unwrap();
+            let t = Instant::now();
+            let mut w = 0;
+            while w == 0 && t.elapsed().as_secs() < 15 { nap(100); w = wins().into_iter().find(|w| !was.contains(w)).unwrap_or(0) }
+            if w == 0 { println!("── {cmd}: no se ha abierto aquí"); let _ = TerminateProcess(pi.hProcess, 0); continue }
+            let mut m = Manos::new().unwrap();
+            m.to(w); m.known = w;
+            let (tx, _r) = channel();
+            let p = Pide { op: Op::Esperar(1), sure: false, turn: 7, k: 0, tx };
+            let t = Instant::now();
+            let l = m.line(&p, 12_000).unwrap();
+            println!("── {cmd}\n{} ({}), lista en {} ms: {l:?}; lo que se ve: {:?}", m.app(), exe_name(w), t.elapsed().as_millis(), m.shown().map(|s| tail(&s, 4)));
+            for turbo in [false, true] { for web in [false, true] {
+                TURBO.store(turbo, Relaxed); LEIDO.store(web, Relaxed);
+                let say = |c: &str| match m.order(&p, c, l.as_deref() == Some("")) { Ok(()) => "directo".to_string(), Err(Fin::Todas(t)) => format!("sí / sí a todo / no: {t}"), Err(Fin::Duda(t)) => format!("sí / no: {t}"), _ => "?".into() };
+                println!("turbo {turbo}, ha leído algo de fuera {web}");
+                for c in ["whoami", "echo 'echo hola' > hola.sh && bash hola.sh", "rm -rf x"] { println!("   {c}: {}", say(c)) }
+            } }
+            // Lo que contesta: una orden que acaba, otra que se queda esperando y salir de ella
+            if let Some(x) = m.shown().map(|_| ["whoami\r", "cmd /c pause\r", " ", "echo fin\r"]) { for c in x {
+                let was = m.shown().unwrap();
+                for c in c.encode_utf16() { if c == 13 { for (m, l) in [(WM_KEYDOWN, 0x1C0001), (WM_KEYUP, 0xC01C0001)] { let _ = PostMessageW(Some(shell::h(w)), m, WPARAM(13), LPARAM(l)); } } else { let _ = PostMessageW(Some(shell::h(w)), WM_CHAR, WPARAM(c as usize), LPARAM(0)); } }
+                let t = Instant::now();
+                let r = m.reply(&p, &was).unwrap();
+                println!("{c:?} en {} ms: {r}", t.elapsed().as_millis());
+            } }
+            TURBO.store(false, Relaxed); LEIDO.store(false, Relaxed);
+            let _ = PostMessageW(Some(shell::h(w)), WM_CLOSE, WPARAM(0), LPARAM(0)); nap(600);
+            let _ = TerminateProcess(pi.hProcess, 0);
+        }
+    }).join().unwrap() }
+    /// Escribir órdenes de verdad en la Terminal de Windows, sin que nadie diga que sí: quita el foco unos segundos. `RUSTY_WT`: lo que se abre en cada una, separado por `;`.
+    #[test] #[ignore] fn ordenes_de_verdad() { std::thread::spawn(|| unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let mut m = Manos::new().unwrap();
+        crate::ia::begin(7); TURBO.store(true, Relaxed); fresh();
+        let (front, old) = (GetForegroundWindow().0 as isize, crate::porta::keep());
+        for t in std::env::var("RUSTY_WT").unwrap().split(';') {
+            let was = shell::windows();
+            std::process::Command::new("wt.exe").args(["-w", "new", "--pos", "-1700,750", "--size", "90,24"]).args(t.split(' ')).spawn().unwrap();
+            let t0 = Instant::now();
+            let mut w = 0;
+            while w == 0 && t0.elapsed().as_secs() < 12 { nap(60); w = shell::windows().into_iter().find(|w| !was.contains(w) && exe_name(*w) == "windowsterminal").unwrap_or(0) }
+            println!("── {t}: ventana en {} ms", t0.elapsed().as_millis());
+            if w == 0 { continue }
+            aim(w);
+            let mut go = |op: Op| { let (tx, _r) = channel(); let t0 = Instant::now(); let f = m.go(&mut Pide { op: op.clone(), sure: false, turn: 7, k: 0, tx }); let (a, b) = match f { Fin::Bien(t) => ("BIEN", t), Fin::Mal(t) => ("MAL", t), Fin::Duda(t) => ("PREGUNTA", t), Fin::Todas(t) => ("PREGUNTA, vale para todo", t) }; println!("{} → {a} en {} ms\n{}", op.show().1, t0.elapsed().as_millis(), b.lines().map(|l| format!("      {l}\n")).collect::<String>()) };
+            let say = |s: &str, enter| Op::Escribir(None, s.into(), false, enter);
+            for s in ["whoami", "echo $((40+2)) $HOME"] { go(say(s, true)) }
+            go(say("echo hola mundo", false)); go(Op::Tecla(vec![VK_RETURN.0], "Intro".into(), 1));
+            go(say("rm -rf nada-de-nada", true));
+            // Dentro de otro programa ya no es una orden
+            go(say("python3 -q", true)); go(say("print(1)", true));
+            let _ = PostMessageW(Some(shell::h(w)), WM_CLOSE, WPARAM(0), LPARAM(0)); nap(700);
+        }
+        println!("portapapeles igual: {}", crate::porta::keep().iter().filter(|x| old.iter().any(|o| o == *x)).count() == old.len());
+        TURBO.store(false, Relaxed);
         shell::front(front);
     }).join().unwrap() }
     #[test] fn por_nombre() {
@@ -869,7 +1045,7 @@ mod tests {
             nap(1200);
             let mut m = Manos::new().unwrap();
             crate::ia::begin(7);
-            let mut go = |op: Op, sure: bool| { let (tx, _r) = channel(); let t = Instant::now(); let f = m.go(&mut Pide { op, sure, turn: 7, k: 0, tx }); let ms = t.elapsed().as_millis(); let (s, x) = match f { Fin::Bien(t) => ("BIEN", t), Fin::Mal(t) => ("MAL", t), Fin::Duda(t) => ("DUDA", t) }; println!("── {s} {ms} ms\n{x}"); (s, x) };
+            let mut go = |op: Op, sure: bool| { let (tx, _r) = channel(); let t = Instant::now(); let f = m.go(&mut Pide { op, sure, turn: 7, k: 0, tx }); let ms = t.elapsed().as_millis(); let (s, x) = match f { Fin::Bien(t) => ("BIEN", t), Fin::Mal(t) => ("MAL", t), Fin::Duda(t) | Fin::Todas(t) => ("DUDA", t) }; println!("── {s} {ms} ms\n{x}"); (s, x) };
             let num = |t: &str, what: &str| -> u32 { t.lines().find(|l| l.contains(what) && l.starts_with(|c: char| c.is_ascii_digit())).unwrap_or_else(|| panic!("falta {what}")).split(' ').next().unwrap().parse().unwrap() };
             let (_, t) = go(Op::Mirar(Some(w), Ver::Cosas, String::new()), false);
             assert!(t.contains("contraseña «Clave»") && !t.contains("secreta123") && t.contains("(desactivado)") && t.contains("el faro abre"));

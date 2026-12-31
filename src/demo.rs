@@ -181,6 +181,8 @@ pub fn shots(dir: &str) -> windows::core::Result<()> {
             for (n, ask, pasos, q, opts) in [
                 ("i_libre", "Busca en YouTube cómo hacer pan y pon el primer vídeo", vec![st("web", "youtube.com", Some(true)), st("o_ojo", "Mirando la ventana", Some(true)), st("o_tecla", "Escribir «cómo hacer pan»", Some(true)), st("o_dedo", "Pulsar «Pan casero fácil, paso a paso»", None)], "", vec![]),
                 ("i_libre_duda", "Compra la camiseta de la tienda", vec![st("o_ojo", "Mirando la ventana", Some(true))], "¿Pulso «Comprar ahora» en Opera?", vec!["Sí", "No"]),
+                ("i_terminal", "Haz un hola mundo en bash", vec![st("o_open", "Abrir Terminal", Some(true))], "¿Ejecuto «echo 'echo hola' > hola.sh && bash hola.sh» en Terminal?", vec!["Sí", crate::ia::TODO, "No"]),
+                ("i_terminal_seria", "Limpia la carpeta de pruebas", vec![st("o_open", "Abrir Terminal", Some(true))], "Puede borrar cosas. ¿Ejecuto «rm -rf pruebas» en Terminal?", vec!["Sí", "No"]),
                 ("i_libre_spoti", "Pon mi lista de correr", vec![st("o_nota", "Correr, tu lista", Some(true))], "", vec![]),
                 ("i_libre_si", "Modo libre", vec![], crate::app::LIBRE_AVISO, vec!["Encenderlo", "Ahora no"]),
                 ("i_turbo_si", "Modo turbo", vec![], crate::app::TURBO_AVISO, vec!["Encenderlo", "Ahora no"]),

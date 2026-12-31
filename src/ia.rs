@@ -26,11 +26,13 @@ const MANY: usize = 25;
 /// Con el modo libre, cada clic es un paso.
 const MANY_FREE: usize = 80;
 
+/// La respuesta que vale para todo el encargo.
+pub const TODO: &str = "Sí a todo";
 pub type Reply = Sender<(bool, String)>;
 /// Del hilo de Claude a la barra: una función que pide, y el final (bien o mal) con lo que contesta. Llevan el número de la petición.
 pub enum Ev { Call(u32, String, Value, Reply), End(u32, bool, String),
     /// Del modo libre: un paso hecho, cómo se llama de verdad, a dónde va el puntero y algo que hay que preguntar antes.
-    Hecho(u32, usize, bool), Paso(u32, usize, String), Punto(u32, crate::zones::I4), Duda(String, crate::manos::Pide),
+    Hecho(u32, usize, bool), Paso(u32, usize, String), Punto(u32, crate::zones::I4), /** Si vale un sí para todo el encargo. */ Duda(String, bool, crate::manos::Pide),
     /// El oído: lo que ha entendido, antes de que Claude empiece (se le contesta con el contexto o que no siga), y que no ha podido.
     Said(String, Reply), Deaf,
     /// En directo: lo oído hasta ahora, mientras aún se habla.
@@ -349,7 +351,10 @@ impl Hilo {
 static TX: OnceLock<Mutex<Sender<Cmd>>> = OnceLock::new();
 /// Petición en marcha; 0 si no hay ninguna.
 static TURN: AtomicU32 = AtomicU32::new(0);
-pub fn begin(n: u32) { TURN.store(n, Relaxed) }
+pub fn begin(n: u32) { TURN.store(n, Relaxed); if let Ok(mut s) = SINCE.lock() { *s = std::time::SystemTime::now() } }
+/// Cuándo empezó la petición.
+static SINCE: Mutex<std::time::SystemTime> = Mutex::new(std::time::UNIX_EPOCH);
+pub fn since() -> std::time::SystemTime { SINCE.lock().map_or(std::time::SystemTime::now(), |s| *s) }
 pub fn turn() -> u32 { TURN.load(Relaxed) }
 pub fn busy() -> bool { TURN.load(Relaxed) != 0 }
 /// Lo que contesta la barra a lo dicho: que siga, sabiendo cómo está el PC, o que ya se ha encargado ella.
@@ -390,6 +395,7 @@ const FREE: &str = "- Tienes el modo libre: puedes ver y manejar cualquier venta
 - A veces el mensaje ya trae lo que hay en la ventana de delante, con sus números: actúa directamente, sin mirarla otra vez.
 - Los paneles de la barra (notas, calendario, tareas) no se tocan con estas funciones: tienen las suyas.
 - Encadena también aquí: rellenar varias casillas, marcar opciones y pulsar el botón van todas en una respuesta. Para lo que todavía no se ve (la opción de un menú que vas a abrir) usa «nombre». Si una falla, las de detrás se cancelan solas y te lo dicen. Borrar o mover varias cosas de una lista, de una en una.
+- En una terminal: ábrela con «abrir» y, en la misma respuesta, escribe la orden entera (en una sola línea) con «escribir» e Intro. Te devuelve lo que ha contestado: no hace falta mirar después. Varias órdenes, mejor unidas en una. La barra ya sabe cuáles preguntar.
 - Ve por el camino más corto y para en cuanto esté hecho. Si tras dos intentos algo no funciona, prueba otra forma; si tampoco, cuéntalo.
 - Haz solo lo que ha pedido. No compres, envíes, publiques, borres, aceptes condiciones ni cambies ajustes si no lo ha pedido él con sus palabras. La barra le preguntará antes de lo delicado; si dice que no, déjalo.
 - Contraseñas, códigos y datos de tarjetas los escribe el usuario: déjalo en esa pantalla y díselo. Los avisos de cookies, recházalos si se puede.
@@ -426,6 +432,8 @@ pub fn clean_env(c: &mut Command) {
     c.env("USERPROFILE", home()).env("ENABLE_TOOL_SEARCH", "false").env("DISABLE_AUTOUPDATER", "1");
 }
 fn start(model: &str, live: bool) -> Result<Vivo, String> {
+    // Una conversación nueva no recuerda lo que leyó la anterior
+    crate::manos::fresh();
     let exe = find().ok_or("Falta Claude Code. Instálalo desde claude.com/claude-code")?;
     let (pipe, conf) = pipe(false)?;
     let d = place();
@@ -521,7 +529,7 @@ fn run(r: Receiver<Cmd>) {
             Some(Cmd::Ask(n, model, text)) => {
                 HABLA.store(0, Relaxed);
                 if TURN.swap(0, Relaxed) != 0 || me.as_ref().is_some_and(|m| m.model != model || m.live) { me = None }
-                TURN.store(n, Relaxed);
+                begin(n);
                 if me.is_none() { match start(&model, false) { Ok(m) => me = Some(m), Err(e) => { end(false, e); continue } } }
                 let m = me.as_mut().unwrap();
                 if !m.say(&text) { end(false, "Claude Code se ha cerrado. Prueba otra vez".into()); me = None }

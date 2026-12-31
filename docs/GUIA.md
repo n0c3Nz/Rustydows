@@ -169,7 +169,8 @@ Deja que Claude vea y maneje el navegador y las demás apps: «busca en YouTube 
 
 Una flecha de color va a cada sitio que toca y lo enmarca, y la isla apunta cada paso. Siempre que puede pulsa sin mover tu ratón. Si escribes o tocas el teclado, espera o se para. `Esc` lo detiene todo.
 
-- **Pregunta antes de** pulsar botones como comprar, enviar, publicar, borrar, aceptar, permitir, instalar o descargar, de enviar un texto con Intro si no es una búsqueda, y de tocar terminales, editores de código o el Registro.
+- **Pregunta antes de** pulsar botones como comprar, enviar, publicar, borrar, aceptar, permitir, instalar o descargar, de enviar un texto con Intro si no es una búsqueda, y de tocar editores de código o el Registro.
+- **En una terminal** depende de la orden. Las que solo miran (`whoami`, `dir`, `git status`…) no se preguntan. Las corrientes, como crear un script y ejecutarlo, se preguntan una vez: «Sí a todo» vale hasta que acabe el encargo. Las que borran, instalan, usan internet, tocan el sistema, los permisos o las claves se preguntan siempre, y te dice por qué. También pregunta si la terminal es de administrador, está conectada a otro equipo o tiene otro programa abierto.
 - **No toca nunca** contraseñas, gestores de contraseñas, los permisos de administrador ni la Seguridad de Windows.
 - **Lo que ve sale de tu PC:** el texto o una foto de la ventana que está usando va a Anthropic con tu cuenta, igual que lo que le pides. No mira las demás ventanas. Si lo que pides es sobre lo que tienes delante («pulsa», «escribe», «resume», «esta página», «aquí»…), esa ventana se manda ya con la petición, para ir más rápido.
 - **Vigílalo.** Reconoce los botones delicados por su nombre, así que uno con un nombre raro se le puede pasar. Y una página puede llevar texto pensado para engañarle. Úsalo delante del PC y no con el banco.
@@ -201,10 +202,13 @@ Para que vaya más rápido y casi no pregunte. Viene apagado; se enciende en Asp
 |---|---|
 | Enviar mensajes y formularios | Comprar, pagar, reservar o suscribirse |
 | Aceptar y confirmar, si no hay dinero ni nada que se pierda a la vista | Borrar, vaciar o restablecer |
-| Descargar | Instalar, desinstalar y ejecutar programas |
+| Descargar | Instalar, desinstalar y abrir archivos que son programas |
 | Cerrar varias apps, colgar o suspender el PC | Publicar y dar permisos |
 | Programar el apagado para dentro de un minuto o más | Apagar o reiniciar ahora mismo |
-| | Escribir en terminales, editores de código o el Registro |
+| Órdenes corrientes en una terminal | Órdenes que borran, instalan, usan internet o tocan el sistema o las claves |
+| | Tocar editores de código o el Registro |
+
+Si en la misma conversación ha leído una página, un chat u otra ventana, las órdenes corrientes vuelven a preguntarse una vez, por si ese texto llevaba una trampa. La barra juzga cada orden por sus palabras, y a un script no le mira las tripas: no es una garantía.
 
 Lo que nunca toca, como las contraseñas, sigue sin tocarlo. Piensa que un mensaje enviado no se puede recoger: si no quieres que salga nada sin verlo, déjalo apagado.
 

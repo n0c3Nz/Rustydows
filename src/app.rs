@@ -93,7 +93,7 @@ struct Melting { old: Look, t0: Option<Instant>, style: u8, by: Vec<Option<(Melt
 struct Press { b: usize, x: f32, y: f32, hit: Option<(R, A)>, isl: Option<(Isl, f32)>, moved: bool }
 
 /// Lo que se explica antes de encender el modo libre.
-pub const TURBO_AVISO: &str = "Claude irá más deprisa y casi no preguntará: enviará mensajes, aceptará avisos, descargará y cerrará apps sin confirmarlo. Seguirá preguntando antes de pagar, borrar, publicar, instalar, dar permisos, ejecutar programas o apagar el PC. Escape lo para todo. ¿Lo enciendo?";
+pub const TURBO_AVISO: &str = "Claude irá más deprisa y casi no preguntará: enviará mensajes, aceptará avisos, descargará y cerrará apps sin confirmarlo. Seguirá preguntando antes de pagar, borrar, publicar, instalar, dar permisos o apagar el PC. En una terminal dará órdenes corrientes sin preguntar, pero no las que borran, instalan, usan internet o tocan el sistema. Escape lo para todo. ¿Lo enciendo?";
 pub const LIBRE_AVISO: &str = "Claude podrá ver la ventana que use y manejarla con el ratón y el teclado, con tus sesiones abiertas. Lo que vea va a Anthropic con tu cuenta. Antes de enviar, comprar, borrar o dar permisos te preguntará, y Escape lo para todo. Vigílalo: una página puede intentar engañarle. ¿Lo enciendo?";
 
 const HUSHED: &str = "callado.json";
@@ -2625,7 +2625,7 @@ impl App {
             ia::Ev::Paso(n, k, t) if mine(self, n) => if let Some(p) = self.st.ia.as_mut().and_then(|c| c.pasos.get_mut(k)) { p.text = ia::line(&t) },
             ia::Ev::Punto(n, q) if mine(self, n) => self.finger(q),
             // Hay que preguntarlo: el paso se apuntará cuando se haga
-            ia::Ev::Duda(t, p) if mine(self, p.turn) => { if let Some(c) = &mut self.st.ia { c.pasos.truncate(p.k) } self.ia_q(t, vec!["Sí".into(), "No".into()], p.tx, Some(ia::Haz::Mano(p.op, true))) }
+            ia::Ev::Duda(t, all, p) if mine(self, p.turn) => { if let Some(c) = &mut self.st.ia { c.pasos.truncate(p.k) } self.ia_q(t, if all { vec!["Sí".into(), ia::TODO.into(), "No".into()] } else { vec!["Sí".into(), "No".into()] }, p.tx, Some(ia::Haz::Mano(p.op, true))) }
             ia::Ev::End(n, ok, t) if mine(self, n) => {
                 if let Some(d) = &mut self.dedo { d.leave() }
                 let ms = (2600 + t.chars().count() as u64 * 60).clamp(3600, 14000);
@@ -2672,6 +2672,9 @@ impl App {
             if let Some(c) = &mut self.st.ia { c.say = if k == 0 { "Encendido. Verás un rayo junto al icono de Claude" } else { "Vale, sigue apagado" }.into(); c.end = Some((true, Instant::now() + Duration::from_secs(if k == 0 { 6 } else { 3 }))) }
             return self.dirty()
         }
+        let all = q.then.is_some() && q.opts.get(k).is_some_and(|o| o == ia::TODO);
+        if all { crate::manos::all(self.ia_n) }
+        let k = if all { 0 } else { k };
         // Lo que venía encadenado detrás contaba con esto
         if q.then.is_some() && k != 0 { crate::manos::fail() }
         match (q.then, q.opts.get(k)) {
@@ -2688,7 +2691,7 @@ impl App {
         let v: Vec<String> = said.iter().map(|s| crate::frases::plain(s)).collect();
         let has = |w: &str| v.iter().any(|s| s.split(|c: char| !c.is_alphanumeric()).any(|x| x == w));
         // Para lo delicado hace falta un sí sin ningún no
-        if q.then.is_some() { let yes = !has("no") && ["si", "vale", "dale", "claro", "hazlo", "adelante"].iter().any(|w| has(w)); return self.ia_opt(!yes as usize) }
+        if q.then.is_some() { let yes = !has("no") && ["si", "vale", "dale", "claro", "hazlo", "adelante"].iter().any(|w| has(w)); let all = q.opts.iter().position(|o| o == ia::TODO).filter(|_| has("todo")); return self.ia_opt(if !yes { q.opts.len() - 1 } else { all.unwrap_or(0) }) }
         let hit = q.opts.iter().position(|o| { let o = crate::frases::plain(o); v.iter().any(|s| s.contains(&o)) });
         match hit { Some(k) => self.ia_opt(k), None => { if let Some(c) = &mut self.st.ia { c.at = Instant::now(); if let Some(q) = c.q.take() { let n = c.step("o_mic", &said[0]); c.pasos[n].ok = Some(true); let _ = q.tx.send((true, format!("Ha contestado de viva voz: {}", said.join(" / ")))); } } } }
     }

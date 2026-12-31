@@ -52,6 +52,17 @@ unsafe fn take(p: PWSTR) -> String { unsafe { let s = p.to_string().unwrap_or_de
 #[derive(Clone, Debug, Default)]
 pub struct WinId { pub exe: String, pub aumid: String, pub name: String }
 
+/// Cuándo arrancó un programa.
+pub fn born(pid: u32) -> Option<std::time::SystemTime> { unsafe {
+    let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+    let mut t = [windows::Win32::Foundation::FILETIME::default(); 4];
+    let [a, b, c, d] = &mut t;
+    let ok = GetProcessTimes(p, a, b, c, d).is_ok();
+    let _ = CloseHandle(p);
+    // De 1601 a 1970, en décimas de microsegundo
+    let n = ((t[0].dwHighDateTime as u64) << 32 | t[0].dwLowDateTime as u64).checked_sub(116_444_736_000_000_000)?;
+    ok.then(|| std::time::UNIX_EPOCH + std::time::Duration::from_nanos(n * 100))
+} }
 pub fn pid_exe(pid: u32) -> String { unsafe {
     let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };
     let (mut b, mut n) = ([0u16; 1024], 1024u32);
