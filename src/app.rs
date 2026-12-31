@@ -78,6 +78,8 @@ struct Directo {
     view: Option<(Instant, std::sync::mpsc::Receiver<String>)>, seen: String,
     /// Lo último que ha hecho la barra en la ventana de delante: petición, paso y qué se dijo, por si no sale.
     gest: Option<(u32, usize, String)>,
+    /// Los ayudantes que se adelantan: el número de la frase, el último trozo que se les ha pasado, lo que proponen y lo que ya se ha hecho en esta frase, cómo se cuenta y si ha sido por ellos. Y de lo anterior, lo último que se dijo y se hizo.
+    frase: u32, draft: String, drafts: u32, ideas: Vec<crate::carril::Idea>, gone: Vec<(ia::Haz, String, bool)>, before: Vec<String>, hizo: Vec<String>,
 }
 const MORE: &str = "No se ha hecho: el usuario ha dicho más. Lo tienes en el mensaje siguiente";
 const FRENO: &str = "No se ha hecho: el usuario te ha frenado para corregirte. Lee su mensaje siguiente";
@@ -85,7 +87,7 @@ const FRENO: &str = "No se ha hecho: el usuario te ha frenado para corregirte. L
 const SIGO: f32 = 12.0;
 const SIGO_LLAMADA: f32 = 6.0;
 impl Directo {
-    fn new(voc: habla::Voc, busy: bool) -> Directo { Directo { v: Default::default(), full: vec![], base: 0, at: Instant::now(), idle: Instant::now(), voc, end: false, todo: Default::default(), was: vec![], busy, spec: false, closed: busy, brake: false, left: vec![], off: false, sent: String::new(), sent_at: None, told: false, did: vec![], held: Default::default(), eco: None, hands: busy, lost: 0, view: None, seen: String::new(), gest: None } }
+    fn new(voc: habla::Voc, busy: bool) -> Directo { Directo { v: Default::default(), full: vec![], base: 0, at: Instant::now(), idle: Instant::now(), voc, end: false, todo: Default::default(), was: vec![], busy, spec: false, closed: busy, brake: false, left: vec![], off: false, sent: String::new(), sent_at: None, told: false, did: vec![], held: Default::default(), eco: None, hands: busy, lost: 0, view: None, seen: String::new(), gest: None, frase: crate::carril::frase(), draft: String::new(), drafts: 0, ideas: vec![], gone: vec![], before: vec![], hizo: vec![] } }
     /// Mira la ventana de delante mientras se habla: si hace falta, Claude ya la tiene y se ahorra una vuelta entera.
     fn look(&mut self, turn: u32) {
         if !crate::manos::on() || self.busy { return }
@@ -106,6 +108,10 @@ impl Directo {
     }
     /// Lo primero de la frase ya está decidido: lo que siga es otra.
     fn cut(&mut self, k: usize) {
+        let t = self.v.toks()[..k.min(self.v.toks().len())].join(" ");
+        if !t.is_empty() { self.before.push(t); if self.before.len() > 3 { self.before.remove(0); } }
+        self.frase = crate::carril::frase();
+        self.draft.clear(); self.drafts = 0; self.ideas.clear(); self.gone.clear();
         self.base = (self.base + k).min(self.full.len());
         self.v = self.v.next_one(&self.full[self.base..]);
         self.sent.clear(); self.spec = false; self.brake = false
@@ -1411,6 +1417,7 @@ impl App {
             }
             A::OlForget => { if crate::ollama::set_key(None) { self.st.ol_key = false; self.st.ol_n += 1; self.st.ol_test = Default::default(); self.ia_again() } }
             A::OlSite => { self.close_panel(false); shell::open("https://ollama.com/settings/keys") }
+            A::IaAyuda => { self.st.cfg.ia_ayuda ^= true; cfg(self); if !self.st.cfg.ia_ayuda { crate::carril::send(crate::carril::Cmd::Cierra) } }
             A::IaVivo(k) => if k != self.st.cfg.ia_vivo { self.st.cfg.ia_vivo = k; cfg(self); self.live_sync() },
             A::IaStop => self.ia_stop(),
             A::IaOpt(k) => self.ia_opt(k as usize),
@@ -2399,6 +2406,8 @@ impl App {
                 crate::manos::chat(self.ia_n + 1);
                 let t = self.ia_ctx() + "\n\n[Preparado] Va a hablar. Contesta «Listo».";
                 ia::send(ia::Cmd::Prepara(self.live_model(), t));
+                // Siempre con el más rápido: solo adelantan lo sencillo, y lo repasa el elegido
+                if self.st.cfg.ia_ayuda { crate::carril::send(crate::carril::Cmd::Abre(if self.st.ollama() { self.st.modelo() } else { ia::MODELS[0].0.into() })) }
             }
             let mut voc = habla::Voc::new(&self.st, here);
             voc.manos = crate::manos::on(); voc.charla = true;
@@ -2490,6 +2499,7 @@ impl App {
         self.ia_again()
     }
     fn ia_again(&mut self) {
+        crate::carril::send(crate::carril::Cmd::Cierra);
         ia::send(ia::Cmd::Stop);
         if !self.keep || (cfg!(debug_assertions) && std::env::var("RUSTY_CARPETA").is_ok()) { oreja::send(oreja::Cmd::Keep(None)) }
         self.ear_sync();
@@ -2523,7 +2533,9 @@ impl App {
             let Some(t) = k.and_then(|k| d.todo.remove(k)) else { break };
             self.touch(t)
         }
+        self.ahead();
         self.guess();
+        self.ideas();
         self.release();
         self.answer();
         self.wind()
@@ -2635,7 +2647,9 @@ impl App {
     fn settle(&mut self, k: usize) {
         let Some(d) = &mut self.dir else { return };
         let t = d.v.toks()[..k.min(d.v.toks().len())].join(" ");
-        d.cut(k); d.busy = true; d.did.clear();
+        // Claude aún puede pedir lo que ya se ha hecho de esta frase
+        let gone = std::mem::take(&mut d.gone);
+        d.cut(k); d.gone = gone; d.busy = true; d.did.clear();
         if let Some(c) = &mut self.st.ia { c.ask = up(&t); c.busy = true; c.by_claude() }
         self.unsay()
     }
@@ -2685,9 +2699,74 @@ impl App {
         // Ya ha empezado con otra cosa, o hace rato que se ha callado: esta está completa, y lo que siga es otra
         if part.is_some() || self.dir.as_ref().is_some_and(|d| !d.end && hushed(d)) { if let Some(d) = &mut self.dir { d.closed = true; d.left.clear(); d.off = false } self.settle(k) }
     }
+    /// Les pasa a los ayudantes lo dicho hasta ahora, palabra a palabra, si es algo que la barra no entiende.
+    fn ahead(&mut self) {
+        if !self.st.cfg.ia_ayuda { return }
+        let Some(d) = &self.dir else { return };
+        if d.busy || d.brake || d.end || !d.left.is_empty() || !crate::carril::merece(d.v.toks()) || directo::corrige(d.v.toks()) || d.v.loose() < 2 && !d.v.claude { return }
+        let now = d.v.now();
+        let said = d.v.said();
+        // En una parrafada sin nada que adelantar dejan de gastar
+        if now == d.draft || d.drafts > 14 && d.ideas.iter().all(|i| i.haz.is_empty()) { return }
+        // Lo de la ventana de delante hay que mirarlo antes, y lo que sabe la barra ya lo hace ella
+        if crate::manos::on() && crate::manos::about_here(&said) || d.voc.parse(&d.v.rest()).is_some_and(|v| directo::sola(&v)) { return }
+        let ctx = if d.drafts > 0 { String::new() } else {
+            let (before, hizo) = (d.before.join("»; «"), d.hizo.join("; "));
+            let mut t = self.ia_ctx();
+            if !before.is_empty() { t += &format!("\n[Antes] Ha dicho: «{before}». Hecho ya, no lo repitas: {hizo}") }
+            t
+        };
+        let Some(d) = &mut self.dir else { return };
+        d.draft = now.clone(); d.drafts += 1;
+        // De lo ya hecho solo se cuenta lo de la barra: si se les dijera lo suyo, lo harían otra vez encima
+        let did: Vec<&str> = d.did.iter().filter(|t| !d.gone.iter().any(|g| g.2 && g.1 == **t)).map(|t| t.as_str()).collect();
+        let texto = if did.is_empty() { String::new() } else { format!("[La barra ya ha hecho] {}\n", did.join("; ")) } + &format!("[Borrador] {said}");
+        d.ideas.push(crate::carril::Idea { n: d.drafts, dicho: now, haz: vec![], fin: false });
+        crate::carril::send(crate::carril::Cmd::Trozo { frase: d.frase, n: d.drafts, ctx, texto })
+    }
+    /// Hace lo que proponen los ayudantes en cuanto hay motivos para fiarse.
+    fn ideas(&mut self) {
+        if self.wait.is_some() || self.ia_tx.is_some() || !self.queue.is_empty() || self.st.ia.as_ref().is_some_and(|c| c.q.is_some()) { return }
+        let Some(d) = &self.dir else { return };
+        if d.busy || d.brake || !d.todo.is_empty() || d.ideas.iter().all(|i| i.haz.is_empty()) { return }
+        let main = d.held.front().filter(|_| d.spec && d.v.now() == d.sent).map(|h| (h.0.clone(), h.1.clone())).and_then(|(n, a)| self.what(&n, &a));
+        let Some(d) = &self.dir else { return };
+        let gone: Vec<&ia::Haz> = d.gone.iter().map(|g| &g.0).collect();
+        let Some(h) = crate::carril::elige(&d.ideas, &d.v.now(), d.quiet().0, &gone, main.as_ref()) else { return };
+        if ia::sure(&h, self.st.cfg.ia_turbo).is_some() { return }
+        #[cfg(debug_assertions)] eprintln!("claude carril hace a los {} ms de la última palabra: {h:?}", d.quiet().0);
+        self.live_open();
+        self.by_claude();
+        let t = self.tell_haz(&h);
+        if let Some(d) = &mut self.dir { d.did.push(t.clone()); d.gone.push((h.clone(), t, true)) }
+        self.ia_do(h, channel().0)
+    }
+    /// Lo que pide una función, sin hacerlo.
+    fn what(&mut self, name: &str, args: &serde_json::Value) -> Option<ia::Haz> { let voc = habla::Voc::new(&self.st, self.spot()); ia::read(name, args, &voc, self.st.cfg.modo.is_some()).ok() }
+    fn tell_haz(&self, h: &ia::Haz) -> String { match h {
+        ia::Haz::Orden(o) => { let (_, n, s) = o.show(&self.st); if s.is_empty() { n } else { format!("{n} ({s})") } }
+        ia::Haz::Spoti(Some(p)) => format!("Poner «{}» en Spotify", p.name),
+        _ => "Colocar esa ventana".into(),
+    } }
+    /// Si lo que pide Claude ya se ha hecho por adelantado, se le dice y no se repite.
+    fn twice(&mut self) -> bool {
+        let Some(d) = &self.dir else { return false };
+        if d.gone.is_empty() || d.spec && d.v.now() != d.sent { return false }
+        let Some((n, a)) = d.held.front().map(|h| (h.0.clone(), h.1.clone())) else { return false };
+        // Con la frase ya cerrada, lo dicho es lo último que se le mandó
+        let (busy, text) = (d.busy || d.spec, if d.spec { d.v.now() } else { d.before.last().map(|t| directo::flat(t)).unwrap_or_default() });
+        let Some(h) = self.what(&n, &a) else { return false };
+        let Some(d) = &mut self.dir else { return false };
+        let Some(did) = d.gone.iter().find(|g| g.2 && busy && crate::carril::hecho(&g.0, &h, &text)).map(|g| g.1.clone()) else { return false };
+        let Some((_, _, tx)) = d.held.pop_front() else { return false };
+        #[cfg(debug_assertions)] eprintln!("claude pide lo ya hecho: {h:?}");
+        let _ = tx.send((true, format!("Hecho, y está bien así: {did}. Al contestar, di solo esto")));
+        true
+    }
     /// Hace lo que ha pedido Claude cuando ya se ha oído bastante.
     fn release(&mut self) {
         loop {
+            if self.twice() { continue }
             if self.wait.is_some() || self.ia_tx.is_some() || !self.queue.is_empty() || self.st.ia.as_ref().is_some_and(|c| c.q.is_some()) { return }
             let Some(d) = &mut self.dir else { return };
             let Some((name, args, _)) = d.held.front() else { return };
@@ -2719,7 +2798,7 @@ impl App {
         let Some(t) = d.eco.take() else { return };
         #[cfg(debug_assertions)] eprintln!("claude contesta a los {} ms de la última palabra: {t}", d.quiet().0);
         if d.spec { d.left.clear(); d.off = false; let k = d.v.toks().len(); self.settle(k) }
-        if let Some(d) = &mut self.dir { d.busy = false; d.closed = false; d.hands = false; d.idle = Instant::now() }
+        if let Some(d) = &mut self.dir { d.busy = false; d.closed = false; d.hands = false; d.gone.clear(); d.idle = Instant::now() }
         if let Some(c) = &mut self.st.ia { c.busy = false; c.at = Instant::now(); if t.chars().any(char::is_alphanumeric) { c.tell(t.clone()) } }
         self.doubt(&t);
         self.dirty()
@@ -2797,7 +2876,7 @@ impl App {
         // Sigue la conversación: lo de la frase anterior deja sitio, si ya había acabado
         let idle = self.dir.as_ref().is_some_and(|d| !d.busy && !d.spec) && self.wait.is_none() && self.ia_tx.is_none() && self.queue.is_empty();
         if let Some(c) = self.st.ia.as_mut().filter(|c| c.live && c.end.is_none()) {
-            if idle && !c.say.is_empty() { c.pasos.clear(); c.say.clear(); c.out.clear(); c.more = 0; c.ask = s }
+            if idle && !c.say.is_empty() { if let Some(d) = &mut self.dir { d.hizo = c.pasos.iter().rev().take(5).rev().map(|p| p.text.clone()).collect() } c.pasos.clear(); c.say.clear(); c.out.clear(); c.more = 0; c.ask = s }
             c.shut = None;
             return
         }
@@ -2817,7 +2896,7 @@ impl App {
             Pon(q, z) => {
                 self.refresh_windows();
                 match self.app_of(&q).and_then(|a| a.wins.first()).map(|w| w.0) {
-                    Some(w) => { self.did(format!("{} colocado", q.name)); self.ia_do(ia::Haz::Ventana(w, 3, None, z), nobody()) }
+                    Some(w) => { self.did(format!("{} colocado", q.name)); self.gone(ia::Haz::Orden(Orden::Abrir(vec![q.clone()], habla::Como { zone: Some(z), ..Default::default() }))); self.ia_do(ia::Haz::Ventana(w, 3, None, z), nobody()) }
                     None => if let Some(c) = &mut self.st.ia { let k = c.step(&q.icon, &format!("{} no tiene ventana abierta", q.name)); c.pasos[k].set(false) }
                 }
             }
@@ -2827,6 +2906,7 @@ impl App {
                 for o in v {
                     let (_, n, s) = o.show(&self.st);
                     self.did(if s.is_empty() { n } else { format!("{n} ({s})") });
+                    self.gone(ia::Haz::Orden(o.clone()));
                     if let Orden::Abrir(q, _) = &o { let was = q.iter().map(|q| (q.clone(), self.app_of(q).map(|a| a.wins.iter().map(|w| w.0).collect()).unwrap_or_default())).collect(); if let Some(d) = &mut self.dir { d.was = was } }
                     if let Orden::Mano(g) = o { self.gesto(g); continue }
                     let h = match o { Orden::Busca(q, e) => match ia::read("web", &serde_json::json!({ "buscar": q, "en": e }), &habla::Voc::new(&self.st, 0), false) { Ok(h) => h, Err(_) => continue }, o => ia::Haz::Orden(o) };
@@ -2863,6 +2943,8 @@ impl App {
         crate::manos::aim(w);
         crate::manos::send(crate::manos::Pide { op, sure: false, turn: self.ia_n, k, tx: std::sync::mpsc::channel().0 })
     }
+    /// Lo ha hecho la barra: que los ayudantes, que igual lo leyeron antes, no lo repitan.
+    fn gone(&mut self, h: ia::Haz) { if let Some(d) = &mut self.dir { d.gone.push((h, String::new(), false)) } }
     fn did(&mut self, t: String) { if let Some(d) = &mut self.dir { d.did.push(t) } }
     /// Una orden suelta mientras se abre otra cosa.
     fn aside(&mut self, o: Orden) {
@@ -3006,6 +3088,18 @@ impl App {
                     return self.direct()
                 }
                 self.call(name, args, tx)
+            }
+            ia::Ev::Idea(f, n, what) => {
+                let h = what.as_ref().map(|(n, a)| self.what(n, a));
+                #[cfg(debug_assertions)] if let Some(h) = &h { eprintln!("claude carril {f}.{n}: {}", h.as_ref().map_or("?".into(), |h| format!("{h:?}").chars().take(150).collect::<String>())) }
+                let Some(d) = self.dir.as_mut().filter(|d| d.frase == f) else { return };
+                if let Some(i) = d.ideas.iter_mut().find(|i| i.n == n) { match h {
+                    Some(Some(h)) => i.haz.push(h),
+                    // Pide algo que no se entiende: hasta ahí llega lo que se puede adelantar
+                    Some(None) => i.haz.push(ia::Haz::Sigue),
+                    None => i.fin = true,
+                } }
+                return self.direct()
             }
             ia::Ev::Eco(n, t) if mine(self, n) => { if let Some(d) = self.dir.as_mut().filter(|d| d.busy || d.spec) { d.eco = Some(t) } return self.direct() }
             ia::Ev::Hecho(n, k, ok) if mine(self, n) => {

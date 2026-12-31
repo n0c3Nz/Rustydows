@@ -38,7 +38,7 @@ Rustydows ocupa el sitio de la barra de Windows mientras está abierta. Cada isl
 - **Encargos**: Claude investiga en segundo plano con su propio navegador y te lo deja en una nota. Varios a la vez, cada uno con su burbuja.
 - **Con otros modelos**, si los prefieres: pon tu clave de [Ollama](https://ollama.com) y el nombre del modelo, y la barra te dice cuánto tarda en contestar.
 - **Modo libre**, si también lo enciendes: Claude maneja el navegador y tus apps a la vista, y pregunta antes de enviar, comprar o borrar. Con el **modo turbo** solo pregunta lo importante, con el **modo YOLO** no pregunta nada, y puedes elegir el modelo.
-- **Conversación:** va haciendo las cosas mientras hablas y el micro sigue abierto, así que le corriges sobre la marcha: «no, por ahí no, mejor a la derecha».
+- **Conversación:** va haciendo las cosas mientras hablas y el micro sigue abierto, así que le corriges sobre la marcha: «no, por ahí no, mejor a la derecha». Muchas órdenes las hace antes de que acabes la frase.
 - **Spotify por su nombre**: `pon mi lista de correr`, `pon algo de Estopa`. Sin conectar nada.
 - **Llamadas de Discord** en su isla: silenciarte, volumen y, si la conectas, quién habla, los canales de voz del servidor, el chat de la llamada y colgar.
 - **Calendario** que entiende frases: `en dos semanas canto en el karaoke a las 2`.

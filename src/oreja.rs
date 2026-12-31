@@ -71,7 +71,7 @@ impl Drop for Oreja { fn drop(&mut self) { STATE.store(0, Relaxed); let _ = std:
 impl Oreja {
     fn new(model: &str) -> Result<Oreja, String> {
         let exe = ia::find().ok_or("sin Claude Code")?;
-        let (pipe, conf) = ia::pipe(true)?;
+        let (pipe, conf) = ia::pipe(ia::Papel::Oido)?;
         let d = folder();
         let hook = |tool: &str, input: Value| json!([{ "hooks": [{ "type": "mcp_tool", "server": "barra", "tool": tool, "input": input, "timeout": 20 }] }]);
         let set = json!({ "language": "spanish", "voice": { "enabled": true, "mode": "tap" }, "promptSuggestionEnabled": false, "spinnerTipsEnabled": false, "prefersReducedMotion": true,

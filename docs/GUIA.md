@@ -219,6 +219,13 @@ Con Claude activado viene encendida; se cambia en Ajustes > Claude y voz > «Con
 - «Busca vuelos a Roma… no, por ahí no, mejor en tren».
 - «Haz un ping a la impresora… y abre las notas… para».
 
+**Se adelanta.** Mientras hablas, tres Claude rápidos (Haiku) leen la frase a trozos y proponen qué harías. No tocan nada: la barra lo hace cuando dos proponen lo mismo, o cuando ya has dicho la orden y vas por el motivo. Con «baja un poquito el volumen, que me duele la cabeza» lo baja antes de que acabes. El Claude de la conversación lo repasa después.
+
+- Solo se adelanta lo que se arregla con decirlo: abrir y colocar apps, volumen, música, modos, plantillas, fondos y temporizadores. Cerrar, buscar, escribir, apuntar o apagar esperan al final, como siempre.
+- Si lo que decide va al final («…en la mitad izquierda»), no hay nada que adelantar y tarda alrededor de un segundo.
+- Gasta más de tu plan y ocupa unos 480 MB mientras hablas; se cierran solos al minuto y medio de acabar. Se apaga en Ajustes > Claude y voz > «Adelantarse mientras hablas».
+- Con Ollama, los tres usan tu modelo de Ollama.
+
 **Corregirle.** Al oír «no», «mejor», «espera» y parecidos, se frena en el acto; al acabar tu frase sigue por donde le digas, sin empezar de cero. «Para» lo deja del todo. Lo que ya estaba hecho se queda. Si solo añades algo, no se frena: lo hace a continuación.
 
 **Terminar.** Di «gracias» o «ya está», pulsa `Esc` u otra vez `Win + J`, o no digas nada: a los 12 segundos de acabar (6 en una llamada) el micro se cierra solo. Una línea en la isla va marcando lo que queda. Si cierras el micro mientras trabaja, acaba lo que estaba haciendo; con `Win + J` vuelves a hablarle sin pararlo.

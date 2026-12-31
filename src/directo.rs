@@ -223,7 +223,11 @@ impl Vivo {
         let n = w.iter().take_while(|w| no(w) || fill(w) && *w != "a").count();
         let fix = w[..n].iter().any(|w| no(w));
         let rest = self.toks[from + n..cut].join(" ");
-        if let Some((q, l, act)) = side(&w[n..], voc) { if let Some(q) = q.filter(|_| act || fix).or_else(|| self.who.clone().filter(|_| w[n..].len() < 9)) { return put(q, l) } }
+        if let Some((q, l, act)) = side(&w[n..], voc) { 
+            // «… y el cuaderno a la derecha»: sin verbo, sigue con lo de colocar, pero con la que ha nombrado
+            let more = matches!(self.last, Some((_, Hecho::Lado(..))));
+            if let Some(q) = match q { Some(q) => (act || fix || more).then_some(q), None => self.who.clone().filter(|_| w[n..].len() < 9) } { return put(q, l) }
+        }
         if let Some(v) = voc.parse(&rest).filter(|v| cut == self.toks.len() || !v.iter().any(|o| matches!(o, Orden::Busca(..)))) { return Some(orders(v, fix, from)) }
         let Some((at, was)) = &self.last else { return None };
         let was = match was { Hecho::Ordenes(v) => v, Hecho::Lado(_, l) => return voc.quien(&rest).filter(|_| fix).map(|q| (Some(Toca::Cambia(q.clone(), *l)), Some((from, Hecho::Lado(q, *l))))) };
@@ -273,6 +277,7 @@ mod tests {
         assert_eq!(flow("abre Discord no mejor Spotify"), ["abre Discord", "corrige: abre Spotify"]);
         assert_eq!(flow("abre Discord y ponlo a la derecha, no, mejor Spotify y luego ponlo en grande"), ["abre Discord", "Discord der", "cambia a Spotify der", "Spotify todo"]);
         assert_eq!(flow("abre Discord y baja el volumen al veinte"), ["abre Discord", "Volumen(20)"]);
+        assert_eq!(flow("pon Discord a la izquierda y el Spotify a la derecha"), ["abre Discord", "Discord izq", "Spotify der"]);
     }
     #[test] fn con_pausas() {
         assert_eq!(run(&["abre Spotify|", "abre Spotify en la otra pantalla|"]), ["abre Spotify", "abre Spotify en otra"]);

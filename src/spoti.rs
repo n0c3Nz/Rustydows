@@ -40,6 +40,8 @@ impl Pide {
             else if let Some(r) = cut(s, &["disco", "album"]) { (Que::Disco, r) }
             else if let Some(r) = cut(s, &["algo de", "musica de", "canciones de", "temas de", "temazos de"]) { (Que::Artista, r) }
             else if here { (Que::Algo, s) } else { return None };
+        // «… para animarme un poco» cuenta el motivo, no es parte del nombre
+        let n = n.match_indices(" para ").find(|(k, _)| n[k + 6..].split(' ').next().is_some_and(|w| ["arme", "erme", "irme", "arnos", "ernos", "irnos"].iter().any(|e| w.len() > 5 && w.ends_with(e)))).map_or(n, |(k, _)| &n[..k]);
         // «la lista de tareas» es otra cosa, y «algo de música» lo que sea
         if n.is_empty() || matches!(n, "musica" | "tareas" | "la compra" | "spotify" | "fondo") || (que == Que::Artista && cut(n, &["fondo", "la", "los"]).is_some_and(|r| r.is_empty() || matches!(r, "tele" | "radio"))) { return None }
         p.que = que; p.name = n.into();
@@ -224,7 +226,7 @@ mod tests {
     use super::*;
     fn p(s: &str) -> Option<(Que, String)> { let s = plain(s); Pide::parse(&s.split(' ').collect::<Vec<_>>()).map(|p| (p.que, p.name)) }
     #[test] fn frases() {
-        for (s, q, n) in [("pon la canción bohemian rhapsody de queen", Que::Cancion, "bohemian rhapsody de queen"), ("ponme algo de estopa", Que::Artista, "estopa"), ("pon música de rosalía", Que::Artista, "rosalia"), ("pon mi lista de correr", Que::Lista, "correr"), ("reproduce la playlist chill", Que::Lista, "chill"), ("pon la lista de reproducción verano 2026", Que::Lista, "verano 2026"),
+        for (s, q, n) in [("pon la canción bohemian rhapsody de queen", Que::Cancion, "bohemian rhapsody de queen"), ("ponme algo de estopa", Que::Artista, "estopa"), ("pon música de rosalía", Que::Artista, "rosalia"), ("ponme algo de estopa para animarme un poco", Que::Artista, "estopa"), ("pon la canción para siempre", Que::Cancion, "para siempre"), ("pon la canción flores para maria", Que::Cancion, "flores para maria"), ("pon mi lista de correr", Que::Lista, "correr"), ("reproduce la playlist chill", Que::Lista, "chill"), ("pon la lista de reproducción verano 2026", Que::Lista, "verano 2026"),
             ("pon mis favoritas", Que::Favoritas, ""), ("pon las canciones que me gustan en spotify", Que::Favoritas, ""), ("pon el disco thriller", Que::Disco, "thriller"), ("pon thunderstruck en spotify", Que::Algo, "thunderstruck"), ("pon la lista chill en aleatorio en spotify", Que::Lista, "chill"), ("pon la canción tú y yo", Que::Cancion, "tu y yo")] { assert_eq!(p(s), Some((q, n.into())), "{s}") }
         for s in ["pon la plantilla mitades", "pon spotify", "pon algo tranquilo", "abre la lista chill", "pon la lista", "pon algo de música", "pon la lista chill y abre discord", "pon la lista de tareas", "pon spotify en la pantalla 2", "la lista chill"] { assert_eq!(p(s), None, "{s}") }
         assert_eq!(Pide::parse(&["pon", "la", "lista", "chill", "en", "aleatorio"]).unwrap().mix, Some(true));

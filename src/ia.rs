@@ -43,7 +43,9 @@ pub enum Ev { Call(u32, String, Value, Reply), End(u32, bool, String),
     /// En directo: lo oído hasta ahora, mientras aún se habla. Y que el dictado ha empezado otra vez de cero.
     Part(String), Nueva,
     /// Y lo que contesta Claude, antes de que el dictado dé la frase por cerrada.
-    Eco(u32, String) }
+    Eco(u32, String),
+    /// Lo que propone un ayudante para un trozo (de qué frase y cuál): una función, o que ya ha acabado.
+    Idea(u32, u32, Option<(String, Value)>) }
 
 // ───────────── Lo que se ve ─────────────
 #[derive(Clone, Debug)]
@@ -246,7 +248,7 @@ pub fn tools() -> Value {
         tool("ventanas", "Lista de ventanas abiertas: id, app, título, pantalla y si está minimizada. Pídela solo si necesitas distinguir ventanas o saber qué hay abierto.", json!({}), &[]),
         tool("ventana", "Hace algo con una ventana concreta de la lista.", json!({ "id": { "type": "integer" }, "hacer": one(&["traer", "minimizar", "cerrar", "colocar"]), "zona": one(&["entera", "izquierda", "derecha", "arriba", "abajo", "centro"]), "pantalla": scr }), &["id", "hacer"]),
         tool("modo", "Modos o rutinas del usuario: apps colocadas, plantilla, fondo, perfil del GoXLR y lista de Spotify, de golpe. «poner» (con nombre vacío quita el que hay). «recordar»: guarda con ese nombre lo que el usuario tiene ahora a la vista («recuerda esto como directo»); si ya existe, lo actualiza. «cuando»: que se ponga solo a una hora, al abrir una app o al entrar en una llamada.", json!({ "nombre": s("Nombre del modo, o vacío"), "hacer": one(&["poner", "recordar", "cuando"]), "hora": s("Para «cuando»: 17:30"), "dias": s("Para «cuando»: «lunes a viernes», «sábado»… Sin él, todos"), "app": s("Para «cuando»: la app que lo dispara"), "llamada": { "type": "boolean", "description": "Para «cuando»: al entrar en una llamada" }, "nunca": { "type": "boolean", "description": "Para «cuando»: olvidar lo que tuviera puesto" } }), &["nombre"]),
-        tool("volumen", "Volumen general o de una app.", json!({ "app": s("Sin ella, el general"), "nivel": { "type": "integer", "minimum": 0, "maximum": 100 }, "silencio": { "type": "boolean" } }), &[]),
+        tool("volumen", "Volumen general o de una app.", json!({ "app": s("Sin ella, el general"), "nivel": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Solo si ha dicho a cuánto" }, "cambio": { "type": "integer", "minimum": -100, "maximum": 100, "description": "Subir o bajar desde donde esté, sin calcular el nivel: «un poco más bajo» es -10; «bastante más alto», 25" }, "silencio": { "type": "boolean" } }), &[]),
         tool("musica", "Controla lo que está sonando.", json!({ "hacer": one(&["pausa", "seguir", "siguiente", "anterior"]) }), &["hacer"]),
         tool("spotify", "Música de su Spotify: pone (o añade a la cola) una canción, artista, disco, lista o sus favoritas. Las listas se buscan primero entre las suyas. «listas» devuelve cómo se llaman y qué altavoces hay: úsala si pide elegir entre las suyas o una no aparece. Para pausar o pasar de canción usa «musica».", json!({ "hacer": one(&["poner", "cola", "listas"]), "que": one(&["cancion", "artista", "disco", "lista", "favoritas"]), "nombre": s("Cómo se llama, bien escrito. Para un ambiente, qué buscar: «lofi para estudiar»"), "artista": s("De quién es, si lo dice"), "aleatorio": { "type": "boolean" }, "altavoz": s("Solo si pide que suene en otro sitio") }), &["hacer"]),
         tool("temporizador", "Cuenta atrás. 0 la quita.", json!({ "segundos": { "type": "integer", "minimum": 0, "maximum": 86400 } }), &["segundos"]),
@@ -323,10 +325,11 @@ pub fn read(name: &str, a: &Value, v: &Voc, put: bool) -> Result<Haz, String> {
         "modo" => match s("nombre") { None if put => SinModo, None => return Err("No hay ningún modo puesto".into()), Some(n) => Modo(v.modo(n).ok_or(format!("No hay ningún modo «{n}»"))?) },
         "volumen" => {
             let n = a["nivel"].as_i64().map(|n| n.clamp(0, 100) as u8);
+            let by = a["cambio"].as_i64().filter(|b| *b != 0 && n.is_none()).map(|b| b.clamp(-100, 100) as i8);
             let mut o = vec![];
             match s("app") {
-                Some(p) => { let q = who(p)?; if let Some(n) = n { o.push(VolApp(q.clone(), None, n)) } if let Some(b) = a["silencio"].as_bool() { o.push(Calla(q, b)) } }
-                None => { if let Some(n) = n { o.push(Volumen(n)) } if let Some(b) = a["silencio"].as_bool() { o.push(Silencio(b)) } }
+                Some(p) => { let q = who(p)?; if let Some(n) = n { o.push(VolApp(q.clone(), None, n)) } if by.is_some() { o.push(VolApp(q.clone(), by, 0)) } if let Some(b) = a["silencio"].as_bool() { o.push(Calla(q, b)) } }
+                None => { if let Some(n) = n { o.push(Volumen(n)) } if let Some(b) = by { o.push(Sube(b)) } if let Some(b) = a["silencio"].as_bool() { o.push(Silencio(b)) } }
             }
             match o.len() { 0 => return Err("Falta el nivel o el silencio".into()), 1 => o.remove(0), _ => Varias(o) }
         }
@@ -552,7 +555,7 @@ const VIVO: &str = "
   [Para] lo ha cancelado: no hagas nada de aquello, ni aunque no llegaras a empezarlo. Solo lo que venga detrás.
 - Lo que falte por saber lo dan las frases de antes: «la otra», «ahí», «eso» se refieren a lo último que habéis hecho.
 - Llama a la función a la primera, sin pensar ni escribir nada antes. Las apps y pantallas ya las tienes en [Ahora]: para abrir o colocar una app usa «abrir» con su zona y su pantalla, sin pedir «ventanas».
-- No repitas lo que ya esté hecho, sea por ti o por la barra.
+- No repitas lo que ya esté hecho, sea por ti o por la barra. Si con eso está todo, contesta solo «Listo».
 - Si pide algo abierto («quita lo que sobra», «pon algo tranquilo»), quédate con lo primero que encaje y hazlo ya; no repases las opciones.
 - No preguntes: elige lo más probable. Si no era eso, te lo dirá al momento.
 - Al acabar cada cosa, contesta en menos de diez palabras. Si lo que llega no va contigo (habla con otra persona, la tele, palabras sin sentido), no hagas nada y contesta solo «-».
@@ -570,8 +573,11 @@ impl Vivo {
 }
 impl Drop for Vivo { fn drop(&mut self) { let _ = self.child.kill(); let _ = self.child.wait(); let _ = std::fs::OpenOptions::new().read(true).write(true).open(&self.pipe); } }
 pub fn place() -> PathBuf { let d = dir().join("claude"); let _ = std::fs::create_dir_all(&d); d }
-/// Prepara el canal y su configuración para Claude Code. `ear`: el del oído, que además avisa de lo dicho y de cuándo acaba.
-pub fn pipe(ear: bool) -> Result<(String, String), String> {
+/// Para qué se abre Claude Code: para hacer cosas, para el oído (que además avisa de lo dicho y de cuándo acaba) o solo para proponer.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Papel { Manos, Oido, Borrador }
+/// Prepara el canal y su configuración para Claude Code.
+pub fn pipe(ear: Papel) -> Result<(String, String), String> {
     let pipe = format!(r"\\.\pipe\rustydows-{}", windows::core::GUID::new().map(|g| format!("{g:?}")).map_err(|e| e.to_string())?);
     serve(&pipe, ear)?;
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -596,22 +602,31 @@ pub fn clean_env(c: &mut Command) {
     for (k, _) in std::env::vars_os() { let n = k.to_string_lossy().to_uppercase(); if n.starts_with("CLAUDE") && n != "CLAUDE_CONFIG_DIR" { c.env_remove(k); } }
     c.env("USERPROFILE", home()).env("ENABLE_TOOL_SEARCH", "false").env("DISABLE_AUTOUPDATER", "1");
 }
+/// Las instrucciones de la conversación.
+pub fn vivo() -> String { how() + VIVO }
+/// Claude Code sin sus herramientas, solo con las de la barra. `conf` y `sys`, sus archivos en la carpeta de Claude.
+pub fn command(model: &str, live: bool, conf: &str, sys: &str) -> Result<Command, String> {
+    use std::os::windows::process::CommandExt;
+    let exe = find().ok_or("Falta Claude Code. Instálalo desde claude.com/claude-code")?;
+    let ol = model.strip_prefix(crate::ollama::PRE);
+    let mut c = Command::new(exe);
+    c.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", ol.unwrap_or(model), "--effort", "low", "--tools", "", "--strict-mcp-config", "--mcp-config", conf, "--setting-sources", "", "--allowedTools", "mcp__barra", "--permission-mode", "dontAsk", "--system-prompt-file", sys, "--no-session-persistence", "--disable-slash-commands"]);
+    clean_env(&mut c);
+    if let Some(m) = ol { crate::ollama::env(&mut c, m)? } else if live && model.starts_with("claude-haiku-5") { c.env("CLAUDE_CODE_EXTRA_BODY", SEGUIDO); }
+    c.current_dir(place()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x0800_0000);
+    Ok(c)
+}
 fn start(model: &str, live: bool) -> Result<Vivo, String> {
     // Una conversación nueva no recuerda lo que leyó la anterior
     crate::manos::fresh();
-    let exe = find().ok_or("Falta Claude Code. Instálalo desde claude.com/claude-code")?;
-    let (pipe, conf) = pipe(false)?;
+    let mut c = command(model, live, "funciones.json", "ayudante-directo.txt")?;
+    let (pipe, conf) = pipe(Papel::Manos)?;
     let d = place();
-    std::fs::write(d.join("funciones.json"), conf).and_then(|_| std::fs::write(d.join("ayudante-directo.txt"), how() + if live { VIVO } else { "" })).map_err(|e| e.to_string())?;
-    use std::os::windows::process::CommandExt;
+    std::fs::write(d.join("funciones.json"), conf).and_then(|_| std::fs::write(d.join("ayudante-directo.txt"), if live { vivo() } else { how() })).map_err(|e| e.to_string())?;
     let ol = model.strip_prefix(crate::ollama::PRE);
-    let mut c = Command::new(exe);
-    c.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", ol.unwrap_or(model), "--effort", "low", "--tools", "", "--strict-mcp-config", "--mcp-config", "funciones.json", "--setting-sources", "", "--allowedTools", "mcp__barra", "--permission-mode", "dontAsk", "--system-prompt-file", "ayudante-directo.txt", "--no-session-persistence", "--disable-slash-commands"]);
-    clean_env(&mut c);
-    if let Some(m) = ol { crate::ollama::env(&mut c, m)? } else if live && model.starts_with("claude-haiku-5") { c.env("CLAUDE_CODE_EXTRA_BODY", SEGUIDO); }
     let hilo = Arc::new(Hilo::default());
     let (h, ol) = (hilo.clone(), ol.is_some());
-    let mut child = c.current_dir(&d).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x0800_0000).spawn().map_err(|e| format!("Claude Code no arranca: {e}"))?;
+    let mut child = c.spawn().map_err(|e| format!("Claude Code no arranca: {e}"))?;
     tie(&child);
     let (stdin, out) = (child.stdin.take().ok_or("")?, child.stdout.take().ok_or("")?);
     let _ = std::thread::Builder::new().name("claude oye".into()).spawn(move || {
@@ -732,12 +747,14 @@ pub fn relay(pipe: &str) {
         if out.write_all(a.as_bytes()).and_then(|_| out.flush()).is_err() { return }
     }
 }
-fn serve(name: &str, ear: bool) -> Result<(), String> {
+fn serve(name: &str, ear: Papel) -> Result<(), String> {
     let (mut n, mut turn) = (0, 0);
+    // El que solo propone no toca nada, ni la cuenta de pasos del que hace
+    if ear == Papel::Borrador { return listen(name, |l| draft(l).map_or(String::new(), |v| v.to_string())) }
     listen(name, move |l| {
         let t = TURN.load(Relaxed);
         if t != turn { turn = t; n = 0; crate::manos::clean() }
-        answer(l, &mut n, ear).map_or(String::new(), |v| v.to_string())
+        answer(l, &mut n, ear == Papel::Oido).map_or(String::new(), |v| v.to_string())
     })
 }
 /// Una tubería que solo puede usar este mismo programa: a cada línea, una respuesta.
@@ -762,6 +779,12 @@ pub fn listen(name: &str, mut f: impl FnMut(&str) -> String + Send + 'static) ->
             if w.write_all(f(&l).as_bytes()).and_then(|_| w.write_all(b"\n")).is_err() { return }
         }
     }).map(|_| ()).map_err(|e| e.to_string())
+}
+/// Las mismas funciones, pero ninguna hace nada.
+fn draft(l: &str) -> Option<Value> {
+    let q: Value = serde_json::from_str(l).ok()?;
+    if q["method"] != "tools/call" { return answer(l, &mut 0, false) }
+    Some(json!({ "jsonrpc": "2.0", "id": q["id"], "result": { "content": [{ "type": "text", "text": "Apuntado como borrador: no se ha hecho nada" }], "isError": false } }))
 }
 fn answer(l: &str, n: &mut usize, ear: bool) -> Option<Value> {
     let q: Value = serde_json::from_str(l).ok()?;
@@ -820,6 +843,9 @@ mod tests {
         assert!(matches!(o("modo", json!({ "nombre": "Jugar", "hacer": "cuando", "app": "Discord", "llamada": true })), Cuando(0, None, 0, q, Some(true), false) if q[0].name == "Discord"));
         assert_eq!(o("volumen", json!({ "nivel": 30 })), Volumen(30));
         assert_eq!(o("volumen", json!({ "nivel": 30, "silencio": false })), Varias(vec![Volumen(30), Silencio(false)]));
+        assert_eq!(o("volumen", json!({ "cambio": -10 })), Sube(-10));
+        assert!(matches!(o("volumen", json!({ "app": "Spotify", "cambio": 25 })), VolApp(q, Some(25), 0) if q.name == "Spotify"));
+        assert!(r("volumen", json!({ "cambio": 0 })).is_err());
         assert_eq!(o("temporizador", json!({ "segundos": 0 })), ParaTempo);
         assert_eq!(o("aspecto", json!({ "fondo": "windows" })), Fondo(0));
         assert_eq!(r("web", json!({ "buscar": "café", "en": "youtube" })), Ok(Haz::Web("https://www.youtube.com/results?search_query=caf%C3%A9".into(), "Buscar «café»".into())));

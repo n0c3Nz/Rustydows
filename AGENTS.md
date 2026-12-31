@@ -109,6 +109,7 @@ La carpeta de ajustes es de la persona: no la borres sin preguntar.
 | `src/ollama.rs` | Ollama como fuente de modelos: Claude Code apuntando a ollama.com, la clave cifrada, la prueba que mide lo que tarda y la búsqueda web de los encargos. En desarrollo, `RUSTY_OLLAMA` cambia la dirección |
 | `src/ajustes.rs` | El menú de Ajustes y sus secciones; Aspecto está en `src/panels.rs` |
 | `src/oreja.rs`, `src/consola.rs` | El dictado de Claude Code: una sesión interactiva en una consola sin ventana (ConPTY); lo dicho y el final llegan por hooks `mcp_tool` |
+| `src/carril.rs` | Los que se adelantan en conversación: tres Claude Code que solo proponen (sus funciones no hacen nada) y cuándo fiarse de ellos (`elige`). Lo que se decide se prueba con frases, sin Claude |
 | `src/directo.rs` | La conversación: actuar mientras se habla y dejarse corregir. Parte lo oído en órdenes, decide cuáles ya están claras y qué va a Claude. Sin ventanas ni hilos: se prueba con frases |
 | `src/gesto.rs` | Lo que se dice sobre la ventana de delante y la barra hace sin Claude: vídeo, página, pestañas y buscar. Solo frases y teclas; las manda `src/manos.rs` |
 | `src/llamada.rs`, `src/discord.rs` | La isla de la llamada y la conexión con Discord |
