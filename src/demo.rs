@@ -204,6 +204,11 @@ let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap
                 c.out = out.into_iter().map(String::from).collect(); c.more = more; c.out_at = ago(9000); c.say = say.into(); c.told = ago(told); c.end = done.then(|| (true, Instant::now() + Duration::from_secs(9)));
                 s.ia = Some(c); snap(n, &s, None, no, None)?;
             }
+            // Una pregunta larguísima: el texto entero, o con rueda, y los botones siempre a la vista
+            const SUDOKU: &str = "Rellenar este sudoku exige resolver un tablero de 9x9 con muchas casillas vacías y después escribir cada número con clics. Lo voy a hacer en el orden habitual, pero antes de tocar nada preferiría no equivocarme con la solución. Puedo usar el botón «Solución» del propio juego, que lo resuelve directamente.\n¿Quieres que pulse «Solución» para que el juego complete el tablero?";
+            let enorme = [SUDOKU; 4].join("\n");
+            #[allow(non_snake_case)] let ENORME = &enorme;
+            { let mut s = state(); s.art_col = base.art_col; let mut c = Charla::new(1, "Completa el sudoku que hay en pantalla"); c.say = enorme.clone(); c.told = ago(9000); c.roll.set((150.0, 150.0, 900.0)); c.end = Some((true, Instant::now() + Duration::from_secs(9))); s.ia = Some(c); snap("i_largo_bajado", &s, None, no, None)?; }
             // Modo libre: a medias, preguntando antes de comprar y al encenderlo
             for (n, ask, pasos, q, opts) in [
                 ("i_libre", "Busca en YouTube cómo hacer pan y pon el primer vídeo", vec![st("web", "youtube.com", Some(true)), st("o_ojo", "Mirando la ventana", Some(true)), st("o_tecla", "Escribir «cómo hacer pan»", Some(true)), st("o_dedo", "Pulsar «Pan casero fácil, paso a paso»", None)], "", vec![]),
@@ -212,10 +217,14 @@ let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap
                 ("i_terminal_seria", "Limpia la carpeta de pruebas", vec![st("o_open", "Abrir Terminal", Some(true))], "Puede borrar cosas. ¿Ejecuto «rm -rf pruebas» en Terminal?", vec!["Sí", "No"]),
                 ("i_libre_spoti", "Pon mi lista de correr", vec![st("o_nota", "Correr, tu lista", Some(true))], "", vec![]),
                 ("i_libre_si", "Modo libre", vec![], crate::app::LIBRE_AVISO, vec!["Encenderlo", "Ahora no"]),
+                ("i_sudoku", "Completa el sudoku que hay en pantalla", vec![st("o_ojo", "Mirando la ventana", Some(true))], SUDOKU, vec!["Sí", "No"]),
+                ("i_sudoku_enorme", "Completa el sudoku que hay en pantalla", vec![st("o_ojo", "Mirando la ventana", Some(true))], ENORME.as_str(), vec!["Sí", "No"]),
+                ("i_yolo_si", "Modo YOLO", vec![], crate::app::YOLO_AVISO, vec!["Encenderlo", "Ahora no"]),
+                ("i_yolo", "Rellena el formulario con mis datos de siempre y envíalo", vec![st("o_dedo", "Pulsar «Enviar»", None)], "", vec![]),
                 ("i_turbo_si", "Modo turbo", vec![], crate::app::TURBO_AVISO, vec!["Encenderlo", "Ahora no"]),
                 ("i_turbo", "Rellena el formulario con mis datos de siempre y envíalo", vec![st("o_tecla", "Escribir «Ana»", Some(true)), st("o_dedo", "Pulsar «Acepto las normas»", Some(true)), st("o_dedo", "Pulsar «Enviar»", None)], "", vec![]),
             ] {
-                let mut s = state(); s.art_col = base.art_col; s.cfg.ia_turbo = n == "i_turbo";
+                let mut s = state(); s.art_col = base.art_col; s.cfg.ia_turbo = n == "i_turbo"; s.cfg.ia_yolo = n == "i_yolo";
                 let mut c = Charla::new(1, ask); c.pasos = pasos;
                 if !q.is_empty() { c.q = Some(Pregunta { text: q.into(), opts: opts.iter().map(|o| o.to_string()).collect(), tx: std::sync::mpsc::channel().0, at: Instant::now(), then: None }) }
                 s.ia = Some(c); snap(n, &s, None, no, None)?;

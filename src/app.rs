@@ -142,6 +142,7 @@ struct Press { b: usize, x: f32, y: f32, hit: Option<(R, A)>, isl: Option<(Isl, 
 
 /// Lo que se explica antes de encender el modo libre.
 pub const TURBO_AVISO: &str = "Claude irá más deprisa y hará lo que le pidas sin confirmarlo: enviar, publicar, instalar, ejecutar órdenes, cerrar apps o apagar el PC. Solo preguntará antes de pagar, de borrar sin vuelta atrás, de tocar claves o ajustes delicados, o si no se lo has pedido tú. Di «no» o pulsa Escape para frenarlo. ¿Lo enciendo?";
+pub const YOLO_AVISO: &str = "Claude no te pedirá permiso para nada: tampoco para comprar, borrar sin vuelta atrás, instalar o cambiar el sistema. Si te oye mal, se equivoca o una página le engaña, lo hará igual y puede no tener arreglo. Di «no» o pulsa Escape para frenarlo. ¿Lo enciendo?";
 pub const LIBRE_AVISO: &str = "Claude podrá ver la ventana que use, manejarla con el ratón y el teclado y ejecutar órdenes, con tus sesiones abiertas. Lo que vea va a Anthropic con tu cuenta. Antes de enviar, comprar, borrar o dar permisos preguntará, y Escape lo para todo. Vigílalo: una página puede intentar engañarle. ¿Lo enciendo?";
 
 const HUSHED: &str = "callado.json";
@@ -151,7 +152,7 @@ pub struct App {
     ids: HashMap<isize, shell::WinId>, press: Option<Press>, prev_fg: isize, last_frame: Instant, seen: HashSet<u32>, first_notifs: bool,
     dirty_cfg: bool, dirty_note: bool, prev_session: Vec<Placed>, ticks: u32, keep: bool, toast_id: u32, lvl_on: bool, quiet: bool, pub frames: u64,
     /// Órdenes que esperan a que acabe la anterior, desde cuándo se espera, y lo que se le puede decir a la barra ahora.
-    queue: std::collections::VecDeque<Orden>, wait: Option<Instant>, voc: Option<habla::Voc>, call_fast: bool, /** La barra está escribiendo en Discord: hasta entonces el panel no se cierra al perder el teclado. */ typing: Option<Instant>, hung: bool, /** Discord está callado solo mientras se le habla a la barra. */ hushed: bool,
+    queue: std::collections::VecDeque<Orden>, wait: Option<Instant>, /** Las veces seguidas que se le ha dicho a Claude que decida él. */ solo: u8, voc: Option<habla::Voc>, call_fast: bool, /** La barra está escribiendo en Discord: hasta entonces el panel no se cierra al perder el teclado. */ typing: Option<Instant>, hung: bool, /** Discord está callado solo mientras se le habla a la barra. */ hushed: bool,
     /// Claude: número de la petición, a quién contestar cuando estén las ventanas (y su paso) y los marcos encendidos.
     /** Lo que se está diciendo en directo. */ dir: Option<Directo>,
     ia_n: u32, /** Escucha Claude, no el reconocedor de Windows. */ ear: bool, trust_asked: bool, /** Está en marcha el reloj de la pantalla completa. */ guard: bool, ia_tx: Option<(ia::Reply, usize)>, halos: Vec<crate::overlay::Halo>, dedo: Option<crate::overlay::Dedo>,
@@ -200,7 +201,8 @@ impl App {
         hook::PANELS.store(st.cfg.win_panels, Relaxed);
         hook::VOICE.store(st.cfg.voice, Relaxed);
         crate::manos::LIBRE.store(st.cfg.ia && st.cfg.ia_libre, Relaxed);
-        crate::manos::TURBO.store(st.cfg.ia_turbo, Relaxed);
+        crate::manos::TURBO.store(st.cfg.pide() > 0, Relaxed);
+        crate::manos::YOLO.store(st.cfg.ia_yolo, Relaxed);
         hook::ALTTAB.store(st.cfg.alt < 3, Relaxed);
         let rx = init(main);
         let (mt, mr) = channel(); com_thread("musica", false, move || media::run(mr));
@@ -212,7 +214,7 @@ impl App {
         if let Some(a) = &audio { (st.vol, st.mute) = a.get(); st.out_name = a.name.clone() }
         // La sesión anterior solo cuenta si el PC se reinició entre medias
         let prev = load::<(u64, Vec<Placed>)>("sesion.json").filter(|s| s.0.abs_diff(boot_min()) > 3).map(|s| s.1).unwrap_or_default();
-        let mut app = App { main, inst, g, st, a: Assets::default(), bars: vec![], rx, audio, media: mt, sys: s1, notif: n1, icon: i1, asked: HashSet::new(), ids: HashMap::new(), press: None, prev_fg: 0, last_frame: Instant::now(), seen: HashSet::new(), first_notifs: true, dirty_cfg: dirty, dirty_note: false, prev_session: prev, ticks: 0, keep, toast_id: 0, lvl_on: false, quiet: false, frames: 0, queue: Default::default(), wait: None, voc: None, call_fast: false, typing: None, hushed: false, hung: false, dir: None, ia_n: 0, ear: false, trust_asked: false, guard: false, ia_tx: None, halos: vec![], dedo: None, shots: Shots::default(), fxs: vec![], spare: None, trail: None, mute: HashMap::new(), pace: 1, mid: None, gx_on: false, music: false, beat_at: Instant::now(), heard: None, burs: vec![], loud: None, banned: false, foto: None, by: None, enc_n: 0, go_note: None, alt: None, alt_on: false, alt_quick: None, first: false, recent: vec![], grown: HashMap::new(), melt: None, wall: None, gallery: None, shaders: vec![], compiling: false, mv: None, ov: None, was: None, before: vec![], tray_menu: false };
+        let mut app = App { main, inst, g, st, a: Assets::default(), bars: vec![], rx, audio, media: mt, sys: s1, notif: n1, icon: i1, asked: HashSet::new(), ids: HashMap::new(), press: None, prev_fg: 0, last_frame: Instant::now(), seen: HashSet::new(), first_notifs: true, dirty_cfg: dirty, dirty_note: false, prev_session: prev, ticks: 0, keep, toast_id: 0, lvl_on: false, quiet: false, frames: 0, queue: Default::default(), solo: 0, wait: None, voc: None, call_fast: false, typing: None, hushed: false, hung: false, dir: None, ia_n: 0, ear: false, trust_asked: false, guard: false, ia_tx: None, halos: vec![], dedo: None, shots: Shots::default(), fxs: vec![], spare: None, trail: None, mute: HashMap::new(), pace: 1, mid: None, gx_on: false, music: false, beat_at: Instant::now(), heard: None, burs: vec![], loud: None, banned: false, foto: None, by: None, enc_n: 0, go_note: None, alt: None, alt_on: false, alt_quick: None, first: false, recent: vec![], grown: HashMap::new(), melt: None, wall: None, gallery: None, shaders: vec![], compiling: false, mv: None, ov: None, was: None, before: vec![], tray_menu: false };
         // Solo en compilaciones de desarrollo: un icono de bandeja de prueba, "hwnd,uid,mensaje"
         #[cfg(debug_assertions)]
         if let Ok(v) = std::env::var("RUSTY_BANDEJA") { let n: Vec<isize> = v.split(',').filter_map(|x| x.parse().ok()).collect(); if let [h, u, c] = n[..] { app.st.tray.push(TrayIcon { hwnd: h, uid: u as u32, cb: c as u32, tip: "Prueba".into(), icon: "campana".into(), ..Default::default() }) } }
@@ -1079,6 +1081,14 @@ impl App {
             s.0 = (s.0 - delta * 88.0).clamp(0.0, s.2);
             return;
         }
+        // Sobre lo que contesta Claude: se baja el texto, y se queda mientras se lee
+        if let Some(c) = &mut self.st.ia { if w.bar.isl.iter().any(|i| i.id == Isl::Hub && i.shown && x >= i.x.v && x < i.x.v + i.w.v && i.h.v > BAR + 20.0) {
+            let (goal, at, most) = c.roll.get();
+            c.roll.set(((goal - delta * 51.0).clamp(0.0, most), at, most));
+            if let Some((_, e)) = &mut c.end { *e = (*e).max(Instant::now() + Duration::from_secs(8)) }
+            if let Some(q) = &mut c.q { q.at = Instant::now() }
+            return self.dirty()
+        } }
         if w.bar.peek.v > 0.0 && w.bar.peek.q.has(x, y) { return }
         // Sobre una app: solo su volumen. En cualquier otra parte: el general.
         if let Some((_, A::App(k))) = w.bar.at(x, y) {
@@ -1343,12 +1353,13 @@ impl App {
             A::IaFree => if self.st.cfg.ia_libre { self.free(false) } else if self.st.ia.as_ref().is_none_or(|c| c.end.is_some()) {
                 self.close_panel(false);
                 self.ia_open("Modo libre");
-                self.ia_q(if self.st.cfg.ia_turbo { LIBRE_AVISO.replace("enviar, comprar", "comprar") } else { LIBRE_AVISO.into() }, vec!["Encenderlo".into(), "Ahora no".into()], channel().0, Some(ia::Haz::Libre))
+                self.ia_q(match self.st.cfg.pide() { 0 => LIBRE_AVISO.into(), 1 => LIBRE_AVISO.replace("enviar, comprar", "comprar"), _ => LIBRE_AVISO.replace("Antes de enviar, comprar, borrar o dar permisos preguntará, y Escape lo para todo", "Con el modo YOLO no preguntará nada; Escape lo para todo") }, vec!["Encenderlo".into(), "Ahora no".into()], channel().0, Some(ia::Haz::Libre))
             }
-            A::IaTurbo => if self.st.cfg.ia_turbo { self.turbo(false) } else if self.st.ia.as_ref().is_none_or(|c| c.end.is_some()) {
+            // Bajar es al momento; para quitar preguntas se avisa antes
+            A::IaPide(k) => if k == self.st.cfg.pide() {} else if k < self.st.cfg.pide() { self.pide(k) } else if self.st.ia.as_ref().is_none_or(|c| c.end.is_some()) {
                 self.close_panel(false);
-                self.ia_open("Modo turbo");
-                self.ia_q(TURBO_AVISO.into(), vec!["Encenderlo".into(), "Ahora no".into()], channel().0, Some(ia::Haz::Turbo))
+                self.ia_open(if k == 1 { "Modo turbo" } else { "Modo YOLO" });
+                self.ia_q(if k == 1 { TURBO_AVISO } else { YOLO_AVISO }.into(), vec!["Encenderlo".into(), "Ahora no".into()], channel().0, Some(if k == 1 { ia::Haz::Turbo } else { ia::Haz::Yolo }))
             }
             A::IaModel(k) => if let Some(m) = ia::MODELS.get(k as usize).filter(|m| m.0 != self.st.cfg.ia_modelo) {
                 if self.st.ia.as_ref().is_some_and(|c| c.end.is_none()) { self.ia_stop() }
@@ -2426,9 +2437,11 @@ impl App {
         crate::manos::LIBRE.store(self.st.cfg.ia && on, Relaxed);
         self.ia_again()
     }
-    fn turbo(&mut self, on: bool) {
-        self.st.cfg.ia_turbo = on; self.dirty_cfg = true;
-        crate::manos::TURBO.store(on, Relaxed);
+    /// Cuánto pregunta: 0 lo delicado, 1 solo lo grave, 2 nada.
+    fn pide(&mut self, k: u8) {
+        self.st.cfg.ia_turbo = k > 0; self.st.cfg.ia_yolo = k > 1; self.dirty_cfg = true;
+        crate::manos::TURBO.store(k > 0, Relaxed);
+        crate::manos::YOLO.store(k > 1, Relaxed);
         self.ia_again()
     }
     fn ia_again(&mut self) {
@@ -2522,6 +2535,7 @@ impl App {
         // Subir el volumen o pausar no estorba a lo que esté haciendo
         if let Some(v) = d.voc.parse(&t).filter(|v| !d.brake && v.iter().all(alone)) { d.cut(k); self.unsay(); return self.touch(directo::Toca::Haz(v, false)) }
         crate::manos::said(&t);
+        self.solo = 0;
         let did = std::mem::take(&mut d.did);
         let mut s = if did.is_empty() { String::new() } else { format!("[La barra ya ha hecho] {}\n", did.join("; ")) };
         let fix = d.brake;
@@ -2607,7 +2621,7 @@ impl App {
             } } }
             self.live_open();
             // Cada frase, su número: los pasos se cuentan desde aquí
-            if first { self.turn() }
+            if first { self.turn(); self.solo = 0 }
             crate::manos::said(&all);
             let model = self.live_model();
             let Some(d) = &mut self.dir else { return };
@@ -2661,7 +2675,33 @@ impl App {
         #[cfg(debug_assertions)] eprintln!("claude contesta a los {} ms de la última palabra: {t}", d.quiet().0);
         if d.spec { d.left.clear(); d.off = false; let k = d.v.toks().len(); self.settle(k) }
         if let Some(d) = &mut self.dir { d.busy = false; d.closed = false; d.hands = false; d.idle = Instant::now() }
-        if let Some(c) = &mut self.st.ia { c.busy = false; c.at = Instant::now(); if t.chars().any(char::is_alphanumeric) { c.tell(t) } }
+        if let Some(c) = &mut self.st.ia { c.busy = false; c.at = Instant::now(); if t.chars().any(char::is_alphanumeric) { c.tell(t.clone()) } }
+        self.doubt(&t);
+        self.dirty()
+    }
+    /// Si ha acabado pidiendo permiso por escrito, sale con sus botones; en modo YOLO se le dice que decida él. Dice si era eso.
+    fn doubt(&mut self, t: &str) -> bool {
+        if !ia::duda(t) { return false }
+        if self.st.cfg.ia_yolo { if self.solo >= 2 { return false } let n = self.solo + 1; self.go_on(ia::DECIDE); self.solo = n }
+        else { self.ia_q(t.into(), vec!["Sí".into(), "No".into()], channel().0, Some(ia::Haz::Sigue)) }
+        true
+    }
+    /// Claude sigue con lo que preguntaba.
+    fn go_on(&mut self, t: &str) {
+        let Some(c) = &mut self.st.ia else { return };
+        let (ask, q, chat) = (c.ask.clone(), std::mem::take(&mut c.say), c.chat);
+        // Sin conversación abierta es otra petición, y tiene que saber de qué iba
+        if !chat { return self.ia_ask(&ask, &[format!("{t}. (Antes te pedí «{ask}» y me has contestado «{q}»)")]) }
+        c.busy = true; c.end = None; c.at = Instant::now(); c.shut = None;
+        self.turn();
+        hook::ESC.store(true, Relaxed);
+        let model = self.live_model();
+        ia::send(ia::Cmd::Dice(self.ia_n, model, if t.starts_with('[') { t.into() } else { format!("[Dice] {t}") }));
+        match &mut self.dir {
+            Some(d) => { d.busy = true; d.closed = true; d.told = false; d.sent_at = Some(Instant::now()) }
+            // Con el micro ya cerrado, lo que conteste es el final
+            None => ia::send(ia::Cmd::Fin(self.ia_n))
+        }
         self.dirty()
     }
     /// Cierra el micro. Lo que esté haciendo Claude sigue.
@@ -2862,7 +2902,7 @@ impl App {
     }
     /// Abre la isla con lo que se ha pedido.
     fn ia_open(&mut self, show: &str) {
-        self.queue.clear(); self.ia_tx = None;
+        self.queue.clear(); self.ia_tx = None; self.solo = 0;
         let old = self.ia_n;
         self.ia_n += 1;
         if self.dir.is_some() { crate::manos::carry(old, self.ia_n) }
@@ -2928,9 +2968,10 @@ impl App {
             // Hay que preguntarlo: el paso se apuntará cuando se haga
             ia::Ev::Duda(t, all, p) if mine(self, p.turn) => { if let Some(c) = &mut self.st.ia { c.pasos.truncate(p.k) } self.ia_q(t, if all { vec!["Sí".into(), ia::TODO.into(), "No".into()] } else { vec!["Sí".into(), "No".into()] }, p.tx, Some(ia::Haz::Mano(p.op, true))) }
             ia::Ev::End(n, ok, t) if mine(self, n) => {
+                if ok && ia::duda(&t) { if let Some(c) = &mut self.st.ia { c.tell(t.clone()); c.live = false } if self.doubt(&t) { if let Some(d) = &mut self.dedo { d.leave() } return self.dirty() } }
                 if let Some(d) = &mut self.dedo { d.leave() }
                 // Tiempo para leerlo, y también lo que haya sacado una orden
-                let ms = (3200 + t.chars().count() as u64 * 60).clamp(4200, 14000) + self.st.ia.as_ref().map_or(0, |c| c.out.len() as u64 * 900);
+                let ms = (3200 + t.chars().count() as u64 * 60).clamp(4200, 30000) + self.st.ia.as_ref().map_or(0, |c| c.out.len() as u64 * 900);
                 #[cfg(debug_assertions)] eprintln!("claude acaba {ok} en {} ms: {t}", self.st.ia.as_ref().map_or(0, |c| c.since.elapsed().as_millis()));
                 if let Some(c) = &mut self.st.ia { c.tell(t); c.q = None; c.end = Some((ok, Instant::now() + Duration::from_millis(ms))) }
                 self.ia_tx = None;
@@ -2950,7 +2991,7 @@ impl App {
             Err(e) => { let _ = tx.send((false, e)); }
             // En turbo no se pregunta: si no era eso, lo dirá
             Ok(ia::Haz::Preguntar(..)) if self.st.cfg.ia_turbo => { let _ = tx.send((true, "Modo turbo: no preguntes. Elige lo más probable y hazlo; si quería otra cosa, te lo dirá".into())); }
-            Ok(ia::Haz::Orden(o @ (Orden::Apagar(0..=29) | Orden::Reiniciar(0..=29)))) if self.st.cfg.ia_turbo && crate::manos::asked(&["apag", "reinici"]) => self.ia_do(ia::Haz::Orden(if matches!(o, Orden::Apagar(_)) { Orden::Apagar(30) } else { Orden::Reiniciar(30) }), tx),
+            Ok(ia::Haz::Orden(o @ (Orden::Apagar(0..=29) | Orden::Reiniciar(0..=29)))) if self.st.cfg.ia_yolo || self.st.cfg.ia_turbo && crate::manos::asked(&["apag", "reinici"]) => self.ia_do(ia::Haz::Orden(if matches!(o, Orden::Apagar(_)) { Orden::Apagar(30) } else { Orden::Reiniciar(30) }), tx),
             Ok(ia::Haz::Corre(e, t, false)) => match crate::manos::gate(&t, self.ia_n) {
                 Some((q, all)) => self.ia_q(q, if all { vec!["Sí".into(), ia::TODO.into(), "No".into()] } else { vec!["Sí".into(), "No".into()] }, tx, Some(ia::Haz::Corre(e, t, true))),
                 None => self.ia_do(ia::Haz::Corre(e, t, true), tx),
@@ -2960,7 +3001,7 @@ impl App {
     }
     /// Si no se ve ninguna isla, suena.
     fn unseen(&self) { if self.bars.iter().all(|b| !b.bar.up()) { unsafe { let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK); } } }
-    fn ia_q(&mut self, text: String, opts: Vec<String>, tx: ia::Reply, then: Option<ia::Haz>) { if let Some(c) = &mut self.st.ia { c.q = Some(ia::Pregunta { text, opts, tx, at: Instant::now(), then }) } self.unseen(); self.dirty() }
+    fn ia_q(&mut self, text: String, opts: Vec<String>, tx: ia::Reply, then: Option<ia::Haz>) { if let Some(c) = &mut self.st.ia { c.roll.set(Default::default()); c.q = Some(ia::Pregunta { text, opts, tx, at: Instant::now(), then }) } self.unseen(); self.dirty() }
     fn ia_opt(&mut self, k: usize) {
         let Some(q) = self.st.ia.as_mut().and_then(|c| { c.at = Instant::now(); c.q.take() }) else { return };
         if q.then == Some(ia::Haz::Confiar) {
@@ -2975,10 +3016,18 @@ impl App {
             if let Some(c) = &mut self.st.ia { c.tell(if k == 0 { "Encendido. Prueba con «busca en YouTube cómo hacer pan y pon el primer vídeo»" } else { "Vale, sigue apagado" }); c.end = Some((true, Instant::now() + Duration::from_secs(if k == 0 { 9 } else { 3 }))) }
             return self.dirty()
         }
-        if q.then == Some(ia::Haz::Turbo) {
+        if q.then == Some(ia::Haz::Sigue) {
+            if k == 0 { return self.go_on("Sí, hazlo") }
             hook::ESC.store(false, Relaxed);
-            if k == 0 { self.turbo(true) }
-            if let Some(c) = &mut self.st.ia { c.tell(if k == 0 { "Encendido. Verás un rayo junto al icono de Claude" } else { "Vale, sigue apagado" }); c.end = Some((true, Instant::now() + Duration::from_secs(if k == 0 { 6 } else { 3 }))) }
+            if let Some(d) = &mut self.dir { d.idle = Instant::now() }
+            if let Some(c) = &mut self.st.ia { c.tell("Vale, lo dejo"); if self.dir.is_none() { c.end = Some((true, Instant::now() + Duration::from_secs(3))) } }
+            return self.dirty()
+        }
+        if let Some(h @ (ia::Haz::Turbo | ia::Haz::Yolo)) = &q.then {
+            let yolo = *h == ia::Haz::Yolo;
+            hook::ESC.store(false, Relaxed);
+            if k == 0 { self.pide(1 + yolo as u8) }
+            if let Some(c) = &mut self.st.ia { c.tell(if k == 0 && yolo { "Encendido. Verás «YOLO» junto al icono de Claude" } else if k == 0 { "Encendido. Verás un rayo junto al icono de Claude" } else { "Vale, sigue apagado" }); c.end = Some((true, Instant::now() + Duration::from_secs(if k == 0 { 6 } else { 3 }))) }
             return self.dirty()
         }
         let all = q.then.is_some() && q.opts.get(k).is_some_and(|o| o == ia::TODO);
@@ -2999,6 +3048,8 @@ impl App {
         let Some(q) = self.st.ia.as_ref().and_then(|c| c.q.as_ref()) else { return };
         let v: Vec<String> = said.iter().map(|s| crate::frases::plain(s)).collect();
         let has = |w: &str| v.iter().any(|s| s.split(|c: char| !c.is_alphanumeric()).any(|x| x == w));
+        // «Sí, pero hazlo a mano»: se le cuenta entero
+        if q.then == Some(ia::Haz::Sigue) && !has("no") && ["si", "vale", "dale", "claro", "hazlo", "adelante"].iter().any(|w| has(w)) { if let Some(c) = &mut self.st.ia { c.q = None } crate::manos::said(&said[0]); return self.go_on(&said[0]) }
         // Para lo delicado hace falta un sí sin ningún no
         if q.then.is_some() { let yes = !has("no") && ["si", "vale", "dale", "claro", "hazlo", "adelante"].iter().any(|w| has(w)); let all = q.opts.iter().position(|o| o == ia::TODO).filter(|_| has("todo")); return self.ia_opt(if !yes { q.opts.len() - 1 } else { all.unwrap_or(0) }) }
         let hit = q.opts.iter().position(|o| { let o = crate::frases::plain(o); v.iter().any(|s| s.contains(&o)) });
@@ -3006,6 +3057,8 @@ impl App {
     }
     fn ia_do(&mut self, h: ia::Haz, tx: ia::Reply) {
         use ia::Haz;
+        // Sin preguntas, apagar deja al menos medio minuto para arrepentirse
+        let h = match h { Haz::Orden(Orden::Apagar(0..=29)) if self.st.cfg.ia_yolo => Haz::Orden(Orden::Apagar(30)), Haz::Orden(Orden::Reiniciar(0..=29)) if self.st.cfg.ia_yolo => Haz::Orden(Orden::Reiniciar(30)), h => h };
         // Pruebas en seco: lo que tocaría el PC de verdad solo se apunta
         #[cfg(debug_assertions)]
         if std::env::var("RUSTY_SECO").is_ok() && !{
@@ -3016,6 +3069,8 @@ impl App {
                 Haz::Orden(Orden::Abrir(q, _) | Orden::Cerrar(q)) => q.iter().all(|q| fake(&q.name)),
                 Haz::Orden(Orden::Tarea(..)) => true,
                 Haz::Corre(_, t, _) => crate::mando::judge(t) == crate::mando::Juicio::Sano,
+                // Mirar y pulsar sin ratón: solo llega a las ventanas de la prueba
+                Haz::Mano(crate::manos::Op::Mirar(..) | crate::manos::Op::Pulsar(Some(_), _, crate::manos::Clic::Normal), _) => std::env::var("RUSTY_MANOS").is_ok(),
                 _ => false,
             }
         } {
@@ -3027,7 +3082,7 @@ impl App {
         let step = |s: &mut Self, icon: &str, text: &str| s.st.ia.as_mut().map_or(0, |c| c.step(icon, text));
         let (k, ok, t) = match h {
             Haz::Preguntar(q, o) => return self.ia_q(q, o, tx, None),
-            Haz::Confiar | Haz::Libre | Haz::Turbo => return,
+            Haz::Confiar | Haz::Libre | Haz::Turbo | Haz::Yolo | Haz::Sigue => return,
             Haz::Corre(e, t, _) => {
                 let k = step(self, "o_orden", &t);
                 if let Some(c) = &mut self.st.ia { c.out.clear() }
@@ -3069,7 +3124,7 @@ impl App {
                         _ => { let _ = tx.send((false, format!("No hay ninguna nota «{name}». {}", list(&self.st.notes)))); return }
                     };
                     // Si con el cambio se pierde bastante de lo que había, se pregunta
-                    if let (ia::Nota::Cambiar, Some(i), false) = (what, i, sure) { if lost(&self.st.notes[i].text, &text) > 3 { let q = format!("¿Cambio la nota «{}»? Se quita parte de lo que tenía", self.st.notes[i].title().chars().take(50).collect::<String>()); return self.ia_q(q, vec!["Sí".into(), "No".into()], tx, Some(Haz::Notas(what, name, text, see, true))) } }
+                    if let (ia::Nota::Cambiar, Some(i), false) = (what, i, sure) { if !self.st.cfg.ia_yolo && lost(&self.st.notes[i].text, &text) > 3 { let q = format!("¿Cambio la nota «{}»? Se quita parte de lo que tenía", self.st.notes[i].title().chars().take(50).collect::<String>()); return self.ia_q(q, vec!["Sí".into(), "No".into()], tx, Some(Haz::Notas(what, name, text, see, true))) } }
                     if self.dirty_note { self.save_note() }
                     let b = self.cursor_bar();
                     let i = i.unwrap_or_else(|| { let f = self.st.focus; self.act(b, A::NoteNew, false); if !see { self.st.focus = f } 0 });

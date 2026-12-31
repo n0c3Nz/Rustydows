@@ -215,7 +215,7 @@ Cada frase son varias peticiones a Claude, así que gasta más de tu plan. Deja 
 
 ### Modo turbo
 
-Para que vaya más rápido y casi no pregunte. Viene apagado; se enciende en Aspecto > «Modo turbo: que casi no pregunte», y sale un rayo junto al icono de Claude mientras trabaja. Vale con y sin el modo libre.
+Para que vaya más rápido y casi no pregunte. Viene apagado; se enciende en Aspecto > «Permisos» > «Turbo», y sale un rayo junto al icono de Claude mientras trabaja. Vale con y sin el modo libre.
 
 La regla es sencilla: lo que pides con tus palabras ya tiene tu permiso.
 
@@ -229,6 +229,17 @@ La regla es sencilla: lo que pides con tus palabras ya tiene tu permiso.
 Si en la misma conversación ha leído una página o un chat, vuelve a preguntar algunas cosas que no le hayas pedido tú, por si ese texto llevaba una trampa. La barra juzga cada orden por sus palabras, y a un script no le mira las tripas: no es una garantía.
 
 Lo que nunca toca, como las contraseñas, sigue sin tocarlo. Piensa que un mensaje enviado no se puede recoger: si no quieres que salga nada sin verlo, déjalo apagado.
+
+### Modo YOLO
+
+El tercer escalón de Aspecto > «Permisos»: no pregunta nada. Ni comprar, ni borrar sin vuelta atrás, ni órdenes que cambian el sistema. Al encenderlo te lo avisa una vez, y mientras trabaja se ve «YOLO» junto al icono de Claude.
+
+- Si Claude acaba preguntando «¿quieres que…?», la barra le contesta que decida él y siga.
+- Tiene instrucciones de no comprar, borrar ni enviar nada que no hayas pedido, pero es una instrucción, no un candado: si te oye mal o una página le engaña, nadie lo frena antes.
+- Decir «no» o pulsar Escape lo para al momento. Apagar o reiniciar el PC deja siempre 30 segundos para cancelarlo.
+- Las contraseñas, los gestores de contraseñas y las ventanas de seguridad de Windows sigue sin tocarlas.
+
+En Normal y Turbo, si Claude acaba con una pregunta de sí o no, salen los botones; también puedes contestarle de viva voz. Los textos largos se bajan con la rueda del ratón y los botones quedan siempre a la vista.
 
 ### Llamadas de Discord
 

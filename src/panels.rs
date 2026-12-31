@@ -1075,7 +1075,7 @@ fn look(u: &mut Ui, w: f32, h: f32) {
     seg(u, "Burbuja de avisos en los juegos", &[e(0), e(1), e(2), e(3), e(4)], y);
     y += 78.0;
     let mut opts = vec![("Avisos en la barra", c.popups, A::Popups), ("La tecla Windows abre el lanzador", c.win_key, A::WinKey), ("Win + N, A, S, Q, H, B y W abren Rustydows", c.win_panels, A::WinPanels), ("Hablarle con Win + J", c.voice, A::Voice), ("Lo que no entienda, pedírselo a Claude", c.ia, A::Ia), ("Guardar lo que copias en Win + Q", c.clips, A::Clips), ("Una barra en cada pantalla", c.all_monitors, A::Monitors), ("Abrir al iniciar Windows", st.autostart, A::Autostart)];
-    if c.ia { opts.insert(5, ("Modo libre: que Claude maneje el PC por ti", c.ia_libre, A::IaFree)); opts.insert(6, ("Modo turbo: que casi no pregunte", c.ia_turbo, A::IaTurbo)) }
+    if c.ia { opts.insert(5, ("Modo libre: que Claude maneje el PC por ti", c.ia_libre, A::IaFree)) }
     for (s, on, a) in opts {
         // Con qué modelo, justo debajo de activar a Claude
         if a == A::IaFree {
@@ -1083,6 +1083,9 @@ fn look(u: &mut Ui, w: f32, h: f32) {
             let t = format!("Modelo de Claude · {}", m.map_or(c.ia_modelo.as_str(), |k| crate::ia::MODELS[k].2));
             let o: Vec<(&str, A, bool)> = crate::ia::MODELS.iter().enumerate().map(|(k, x)| (x.1, A::IaModel(k as u8), m == Some(k))).collect();
             seg(u, &t, &o, y);
+            y += 78.0;
+            let l = c.pide();
+            seg(u, ["Permisos · pregunta lo delicado", "Permisos · pregunta solo lo grave", "Permisos · no pregunta nada"][l as usize], &[("Normal", A::IaPide(0), l == 0), ("Turbo", A::IaPide(1), l == 1), ("YOLO", A::IaPide(2), l == 2)], y);
             y += 78.0;
             if c.voice {
                 seg(u, "Conversación: actúa mientras hablas", &[("No", A::IaVivo(0), c.ia_vivo == 0), ("Rápida", A::IaVivo(1), c.ia_vivo == 1), ("Con tu modelo", A::IaVivo(2), c.ia_vivo > 1)], y);

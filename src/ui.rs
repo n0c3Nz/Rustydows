@@ -128,7 +128,7 @@ pub enum A {
     /// Llamada: micro, oír, ir a Discord, colgar, volumen de todo y de cada persona, y conectar con Discord.
     CallMic, CallDeaf, CallSee, CallHang, CallAll, CallVol(u8), CallHush(u8), CallLink, CallUnlink, CallSite, /** Entrar en un canal, pedir permiso para el chat y enviar lo escrito. */ CallGo(u8), CallChat, CallSay, Voice,
     /// Claude: activarlo, pararlo (o quitar lo que ha contestado) y contestar a su pregunta.
-    Ia, IaFree, IaTurbo, IaModel(u8), IaVivo(u8), IaStop, IaOpt(u8),
+    Ia, IaFree, /** Cuánto pregunta: 0 lo delicado, 1 turbo, 2 nada. */ IaPide(u8), IaModel(u8), IaVivo(u8), IaStop, IaOpt(u8),
     /// Volumen de quien pone la música, y esquina de la burbuja.
     MusVol, Bub(u8), /** Encargos: abrir su nota, y pararlo o quitarlo. */ EncGo(u8), EncX(u8),
 }

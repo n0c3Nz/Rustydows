@@ -183,6 +183,8 @@ pub struct Cfg {
     pub ia_libre: bool,
     /// Modo turbo: Claude solo pregunta antes de lo que no tiene arreglo.
     pub ia_turbo: bool,
+    /// Modo YOLO: no pregunta nada. Incluye el turbo.
+    pub ia_yolo: bool,
     /// En directo: actuar mientras aún se habla. 0 no, 1 con el modelo más rápido, 2 con el elegido.
     pub ia_vivo: u8,
     /// Puesto de la isla de la llamada, que no va en `order`: una versión anterior no sabría leerla.
@@ -211,9 +213,13 @@ pub struct Cfg {
     /// Efecto con la música, su intensidad y si toma el color de la carátula.
     pub beat: u8, pub beat_amt: f32, pub beat_art: bool,
 }
+impl Cfg {
+    /// Cuánto pregunta Claude: 0 lo delicado, 1 solo lo grave, 2 nada.
+    pub fn pide(&self) -> u8 { if self.ia_yolo { 2 } else { self.ia_turbo as u8 } }
+}
 impl Default for Cfg {
     fn default() -> Self {
-        Cfg { accent: 0, opacity: 0.985, anim: 0, top: false, design: 0, looks: HashMap::new(), alt: 0, order: vec![Isl::Apps, Isl::Hub, Isl::Timer, Isl::Status, Isl::Clock], all_monitors: true, popups: true, bub: 0, win_key: true, win_panels: true, timer_min: 25, voice: true, ia: false, ia_libre: false, ia_turbo: false, ia_vivo: 2, ia_modelo: crate::ia::MODEL.into(), call_pos: 2, layouts: crate::zones::defaults(), zone_of: HashMap::new(), zone_gap: 8, zones_always: false, zone_all: false, only_ours: true, tone: 0, hue: 0.62, glass: false, edge: 0, fx: [0; 4], melt: 1, frame: Ink::default(), fxink: Ink::default(), air: 0, air_amt: 0.5, airink: Ink::default(), wall: Wall::default(), pins: None, todos: vec![], events: vec![], spaces: vec![], modos: crate::modos::defaults(), modo: None, modo_last: 0, updates: true, upd_at: 0, ver: String::new(), modo_put: Default::default(), modo_before: Default::default(), clips: true, beat: 0, beat_amt: 0.5, beat_art: true }
+        Cfg { accent: 0, opacity: 0.985, anim: 0, top: false, design: 0, looks: HashMap::new(), alt: 0, order: vec![Isl::Apps, Isl::Hub, Isl::Timer, Isl::Status, Isl::Clock], all_monitors: true, popups: true, bub: 0, win_key: true, win_panels: true, timer_min: 25, voice: true, ia: false, ia_libre: false, ia_turbo: false, ia_yolo: false, ia_vivo: 2, ia_modelo: crate::ia::MODEL.into(), call_pos: 2, layouts: crate::zones::defaults(), zone_of: HashMap::new(), zone_gap: 8, zones_always: false, zone_all: false, only_ours: true, tone: 0, hue: 0.62, glass: false, edge: 0, fx: [0; 4], melt: 1, frame: Ink::default(), fxink: Ink::default(), air: 0, air_amt: 0.5, airink: Ink::default(), wall: Wall::default(), pins: None, todos: vec![], events: vec![], spaces: vec![], modos: crate::modos::defaults(), modo: None, modo_last: 0, updates: true, upd_at: 0, ver: String::new(), modo_put: Default::default(), modo_before: Default::default(), clips: true, beat: 0, beat_amt: 0.5, beat_art: true }
     }
 }
 

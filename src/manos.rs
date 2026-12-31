@@ -24,6 +24,9 @@ pub fn on() -> bool { LIBRE.load(Relaxed) }
 /// Modo turbo: solo se pregunta lo que no tiene arreglo, y el puntero no se entretiene.
 pub static TURBO: AtomicBool = AtomicBool::new(false);
 pub fn turbo() -> bool { TURBO.load(Relaxed) }
+/// El usuario ha quitado todas las preguntas. Va siempre con el turbo encendido.
+pub static YOLO: AtomicBool = AtomicBool::new(false);
+pub fn yolo() -> bool { YOLO.load(Relaxed) }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Ver { Cosas, Texto, Imagen }
@@ -148,6 +151,7 @@ fn weigh(cmd: &str, q: String, admin: bool, clear: bool, yes: bool) -> Option<(S
 /// Qué hay que preguntar antes de una orden sin ventana.
 pub fn gate(cmd: &str, turn: u32) -> Option<(String, bool)> {
     // Si la barra fuera de administrador, lo serían también
+    if yolo() { return None }
     weigh(cmd, format!("¿Ejecuto «{}»?", long(cmd, 160)), unsafe { windows::Win32::UI::Shell::IsUserAnAdmin() }.as_bool(), true, ORDENES.load(Relaxed) == turn)
 }
 /// La conversación sigue con otro número: los «sí a todo» que se han dado siguen valiendo.
@@ -155,6 +159,8 @@ pub fn carry(old: u32, new: u32) { for a in [&TODO, &ORDENES] { let _ = a.compar
 /// La primera petición de esta conversación: desde ahí se recuerda con qué ventana se estaba.
 static PRIMERA: AtomicU32 = AtomicU32::new(u32::MAX);
 pub fn chat(first: u32) { PRIMERA.store(first, Relaxed) }
+/// Se mira en cuanto se empieza a hablar, un número antes que la primera petición: cuenta como visto en ella, o Claude tendría que mirarla otra vez.
+fn seen_in(turn: u32, first: u32) -> u32 { if first == u32::MAX { turn } else { turn.max(first) } }
 /// Ha leído algo de fuera en esta conversación.
 pub fn tainted() -> bool { LEIDO.load(Relaxed) }
 /// La última imagen, que se le manda con la respuesta.
@@ -314,7 +320,7 @@ fn run(r: Receiver<Msj>) {
                 let t = if me.window(None) == Ok(Trato::Libre) && !unsafe { IsIconic(shell::h(me.w)) }.as_bool() { me.look("").ok() } else { None };
                 // Solo cuenta como visto si ha llegado a tiempo
                 me.last.clear();
-                if let (Msj::Vista(turn, tx), Some(t)) = (m, t) { if tx.send(t.clone()).is_ok() { me.last = t; me.turn = turn; me.known = me.w } }
+                if let (Msj::Vista(turn, tx), Some(t)) = (m, t) { if tx.send(t.clone()).is_ok() { me.last = t; me.turn = seen_in(turn, PRIMERA.load(Relaxed)); me.known = me.w } }
             } continue }
         };
         let f = match &mut me { Some(m) => m.go(&mut p), None => Fin::Mal("Windows no deja manejar otras ventanas".into()) };
@@ -370,7 +376,13 @@ impl Manos {
     }
     fn app(&self) -> String { let e = exe_name(self.w); let e = match e.as_str() { "msedge" => "Edge", "windowsterminal" => "Terminal", "explorer" => "Explorador", "notepad" => "Bloc de notas", "code" => "Visual Studio Code", "applicationframehost" => return long(&shell::title(self.w), 40), e => e }; let mut c = e.chars(); c.next().map_or(String::new(), |f| f.to_uppercase().collect::<String>() + c.as_str()) }
 
-    fn go(&mut self, p: &mut Pide) -> Fin { self.act(p).unwrap_or_else(|e| e) }
+    fn go(&mut self, p: &mut Pide) -> Fin {
+        match self.act(p).unwrap_or_else(|e| e) {
+            // Sin preguntas: se sigue como si hubiera dicho que sí
+            Fin::Duda(_) | Fin::Todas(_) if yolo() && !p.sure => { p.sure = true; self.act(p).unwrap_or_else(|e| e) }
+            f => f
+        }
+    }
     fn act(&mut self, p: &mut Pide) -> std::result::Result<Fin, Fin> {
         Self::alive(p)?;
         // Con otra petición puede haber empezado de cero: lo primero se le cuenta entero
@@ -1142,8 +1154,15 @@ mod tests {
         fresh(); foreign(); said("resume esta página");
         assert!(t("nc 1.2.3.4 80", true, false).is_some_and(|q| q.1)); assert_eq!(t("nc 1.2.3.4 80", true, true), None); assert_eq!(t("whoami", true, false), None);
         assert!(t("rm x", true, true).is_some_and(|q| !q.1));
+        // YOLO: ni lo serio, y tampoco lo de la barra
+        YOLO.store(true, Relaxed);
+        for c in ["rm -rf /tmp/x", "shutdown /s", "npm init -y"] { assert_eq!(ask(c), None, "{c}") }
+        assert!(crate::ia::sure(&crate::ia::Haz::Archivo(r"C:\Yo\a.exe".into()), true).is_none());
+        YOLO.store(false, Relaxed);
+        assert!(ask("rm -rf /tmp/x").is_some());
         TURBO.store(false, Relaxed); fresh();
     }
+    #[test] fn vista_antes_de_pedir() { assert_eq!(seen_in(7, 8), 8); assert_eq!(seen_in(9, 8), 9); assert_eq!(seen_in(3, u32::MAX), 3) }
     #[test] fn pedido() {
         let ok = |s: &str, r: &[&str]| { let v = DICHO.lock().unwrap().clone(); *DICHO.lock().unwrap() = vec![s.into()]; let k = asked(r); *DICHO.lock().unwrap() = v; k };
         let _ = ok;
