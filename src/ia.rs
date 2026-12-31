@@ -50,10 +50,16 @@ pub enum Ev { Call(u32, String, Value, Reply), End(u32, bool, String),
     Laya(u32, String, usize, f32) }
 
 // ───────────── Lo que se ve ─────────────
+/// Quién hace cada cosa: la barra sola, Laya en la gráfica, uno de los ayudantes que se adelantan o el Claude de la conversación.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub enum De { #[default] Barra, Laya, Ayuda, Claude }
+impl De {
+    pub fn name(self, ollama: bool) -> &'static str { match self { De::Barra => "Barra", De::Laya => "Laya", De::Ayuda if ollama => "Ayudante", De::Ayuda => "Haiku", De::Claude if ollama => "Ollama", De::Claude => "Claude" } }
+}
 #[derive(Clone, Debug)]
-pub struct Paso { pub icon: String, pub text: String, pub ok: Option<bool>, /** Cuándo ha salido y cuándo se ha acabado. */ pub at: Instant, pub done: Instant }
+pub struct Paso { /** Sin nadie: lo ha elegido la persona. */ pub de: Option<De>, pub icon: String, pub text: String, pub ok: Option<bool>, /** Cuándo ha salido y cuándo se ha acabado. */ pub at: Instant, pub done: Instant }
 impl Paso {
-    pub fn new(icon: &str, text: &str) -> Paso { Paso { icon: icon.into(), text: line(text), ok: None, at: Instant::now(), done: Instant::now() } }
+    pub fn new(icon: &str, text: &str) -> Paso { Paso { de: None, icon: icon.into(), text: line(text), ok: None, at: Instant::now(), done: Instant::now() } }
     pub fn set(&mut self, ok: bool) { if self.ok != Some(ok) { self.ok = Some(ok); self.done = Instant::now() } }
 }
 /// Lo que se enseña de lo que escribe una orden.
@@ -62,18 +68,24 @@ pub struct Pregunta { pub text: String, pub opts: Vec<String>, pub tx: Reply, pu
 pub struct Charla { pub id: u32, pub ask: String, pub pasos: Vec<Paso>, pub say: String, pub q: Option<Pregunta>, pub end: Option<(bool, Instant)>, pub since: Instant, /** Último movimiento. */ pub at: Instant, /** Aún se está hablando. */ pub live: bool, /** En una conversación: Claude está con algo. Y cuándo se cerrará el micro si nadie dice nada. */ pub busy: bool, pub chat: bool, pub shut: Option<(Instant, f32)>,
     /// Desde cuándo se escribe lo que contesta; lo último que ha sacado una orden, cuántas líneas quedan por encima y desde cuándo se ve.
     pub told: Instant, /** Lo que se ha bajado en un texto largo: a dónde va, dónde está y cuánto hay. */ pub roll: std::cell::Cell<(f32, f32, f32)>, pub out: Vec<String>, pub more: usize, pub out_at: Instant,
-    /** Desde cuándo lo lleva Claude. Sin nada, lo está haciendo la barra sola, y su icono no sale. */ pub claude: Option<Instant> }
+    /** Desde cuándo lo lleva Claude. Sin nada, lo está haciendo la barra sola, y su icono no sale. */ pub claude: Option<Instant>, /** De quién es lo que salga ahora, y de quién la respuesta escrita. */ pub de: De, pub dice: Option<De> }
 /// Cada paso cabe en una línea.
 pub fn line(s: &str) -> String { s.split_whitespace().collect::<Vec<_>>().join(" ") }
 impl Charla {
-    pub fn new(id: u32, ask: &str) -> Charla { Charla { id, ask: ask.into(), pasos: vec![], say: String::new(), q: None, end: None, since: Instant::now(), at: Instant::now(), live: false, busy: true, chat: false, shut: None, told: Instant::now(), roll: Default::default(), out: vec![], more: 0, out_at: Instant::now(), claude: None } }
-    pub fn step(&mut self, icon: &str, text: &str) -> usize { self.pasos.push(Paso::new(icon, text)); self.at = Instant::now(); self.pasos.len() - 1 }
+    pub fn new(id: u32, ask: &str) -> Charla { Charla { id, ask: ask.into(), pasos: vec![], say: String::new(), q: None, end: None, since: Instant::now(), at: Instant::now(), live: false, busy: true, chat: false, shut: None, told: Instant::now(), roll: Default::default(), out: vec![], more: 0, out_at: Instant::now(), claude: None, de: De::Barra, dice: None } }
+    pub fn step(&mut self, icon: &str, text: &str) -> usize { self.pasos.push(Paso { de: Some(self.de), ..Paso::new(icon, text) }); self.at = Instant::now(); self.pasos.len() - 1 }
 }
 impl Charla {
     /// Se encarga Claude.
-    pub fn by_claude(&mut self) { self.claude.get_or_insert_with(Instant::now); }
+    pub fn by_claude(&mut self) { self.claude.get_or_insert_with(Instant::now); self.de = De::Claude }
+    /// Lo hace otro: el icono grande de Claude no sale.
+    pub fn by(&mut self, de: De) { self.claude = None; self.de = de }
+    /// Lo que ha elegido la persona.
+    pub fn mine(&mut self, icon: &str, text: &str, ok: bool) { let k = self.step(icon, text); self.pasos[k].de = None; self.pasos[k].set(ok) }
+    /// Contesta Claude, con sus palabras.
+    pub fn answer(&mut self, t: impl Into<String>) { self.tell(t); self.dice = Some(De::Claude) }
     /// Contesta: se va escribiendo.
-    pub fn tell(&mut self, t: impl Into<String>) { let t = t.into(); if t != self.say { self.say = t; self.told = Instant::now(); self.roll.set(Default::default()) } }
+    pub fn tell(&mut self, t: impl Into<String>) { let t = t.into(); self.dice = None; if t != self.say { self.say = t; self.told = Instant::now(); self.roll.set(Default::default()) } }
     /// Lo que lleva escrito una orden: se ve lo último.
     pub fn show(&mut self, t: &str) {
         let v: Vec<&str> = t.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).collect();
@@ -93,6 +105,18 @@ const PIE: f32 = 26.0;
 /// Lo más alto que se pone un texto. Si es más largo, se baja con la rueda: los botones no se van nunca.
 const LARGO: f32 = 272.0;
 fn tall(g: &Gfx, s: &str, weight: i32) -> f32 { g.para_h(s, W - 40.0, 13.0, weight).min(LARGO) }
+/// Lo que se aparta la respuesta para que quepa delante el icono de quien la da.
+fn aside(c: &Charla) -> f32 { if c.dice.is_some() { 24.0 } else { 0.0 } }
+fn said(g: &Gfx, c: &Charla) -> f32 { g.para_h(&c.say, W - 40.0 - aside(c), 13.0, 500).min(LARGO) }
+/// El icono de quien hace algo.
+fn face(u: &Ui, de: De, x: f32, y: f32, size: f32) {
+    match de {
+        De::Barra => u.g.icon(ic::BARRA, x, y, size * 0.9, wa(0.6)),
+        De::Laya => u.g.icon(ic::CPU, x, y, size, Col::hex(0xB79BFF)),
+        _ if u.st.ollama() => u.g.icon(ic::SPARKLES, x, y, size, WHITE),
+        _ => u.app_icon(badge(), x, y, size * 1.1),
+    }
+}
 /// Un texto que puede no caber: con lo que se ha bajado, y su rayita al lado. `to`: hasta qué letra se ha escrito ya.
 fn long(u: &mut Ui, c: &Charla, s: &str, q: R, weight: i32, to: Option<usize>) {
     let g = u.g;
@@ -119,7 +143,7 @@ fn rows(c: &Charla) -> usize { c.pasos.len().min(6) }
 pub fn size(g: &Gfx, c: &Charla) -> (f32, f32) {
     let mut h = 48.0 + rows(c) as f32 * LINE + c.out_h();
     if let Some(q) = &c.q { h += 14.0 + tall(g, &q.text, 600) + 58.0 }
-    else if !c.say.is_empty() { h += 11.0 + tall(g, &c.say, 500) + 11.0 }
+    else if !c.say.is_empty() { h += 11.0 + said(g, c) + 11.0 }
     else if rows(c) > 0 { h += 8.0 }
     if c.shut.is_some() && c.q.is_none() { h += PIE }
     (W, h)
@@ -162,7 +186,16 @@ pub fn draw(u: &mut Ui, w: f32, h: f32) {
         let x = -18.0 * (1.0 - e);
         if e < 1.0 { g.push(r(0.0, y - 2.0, w, LINE + 4.0), 0.0, e, None) }
         u.app_icon(&p.icon, 32.0 + x, cy, 20.0);
-        g.text(&p.text, r(52.0 + x, y, w - 92.0, LINE), 13.0, 500, if p.ok == Some(false) { ORANGE } else if p.ok.is_some() { wa(0.86) } else { WHITE }, 0);
+        // Al final de la línea, quién lo ha hecho
+        let mut free = w - 92.0;
+        if let Some(de) = p.de {
+            let name = de.name(u.st.ollama());
+            let n = g.measure(name, 11.5, 500);
+            g.text(name, r(w - 44.0 - n + x, y, n + 2.0, LINE), 11.5, 500, if de == De::Laya { Col::hex(0xB79BFF) } else { wa(0.5) }, 0);
+            face(u, de, w - 55.0 - n + x, cy, 13.0);
+            free = w - 126.0 - n;
+        }
+        g.text(&p.text, r(52.0 + x, y, free, LINE), 13.0, 500, if p.ok == Some(false) { ORANGE } else if p.ok.is_some() { wa(0.86) } else { WHITE }, 0);
         match p.ok {
             Some(ok) => { let t = vida::ease(u, p.done, 0.38); if ok { vida::tick(g, w - 26.0, cy, 14.0, t, GREEN) } else { g.icon(ic::X, w - 26.0, cy, 7.0 + 7.0 * t, ORANGE) } }
             None => if c.end.is_none() && c.q.is_none() { spin(u, w - 26.0, cy, 6.0) }
@@ -195,7 +228,9 @@ pub fn draw(u: &mut Ui, w: f32, h: f32) {
     } else if !c.say.is_empty() {
         g.rect(r(20.0, y + 3.0, w - 40.0, 1.0), 0.5, wa(0.08));
         let (n, all) = (typed(c), c.say.chars().count());
-        long(u, c, &c.say, r(20.0, y + 11.0, w - 40.0, tall(g, &c.say, 500)), 500, (n < all && u.st.cfg.anim != 2).then_some(n));
+        let k = aside(c);
+        if let Some(de) = c.dice { face(u, de, 28.0, y + 20.0, 15.0) }
+        long(u, c, &c.say, r(20.0 + k, y + 11.0, w - 40.0 - k, said(g, c)), 500, (n < all && u.st.cfg.anim != 2).then_some(n));
     }
     // Sigue escuchando: la raya se va acortando hasta que se cierra el micro
     if let Some((at, secs)) = c.shut.filter(|_| c.q.is_none()) {

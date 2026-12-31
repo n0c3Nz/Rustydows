@@ -2721,13 +2721,13 @@ impl App {
         if !d.todo.is_empty() { return }
         let open = |q: &habla::Quien| self.app_of(q).is_some_and(|a| !a.wins.is_empty());
         let Some(h) = crate::laya::haz(k, &d.v.rest(), &d.voc, open) else { return };
+        let h = if crate::laya::CLASES[k] == "otra" { self.other(h) } else { h };
         let done = d.gone.iter().any(|g| crate::carril::hecho(&g.0, &h, &now));
         #[cfg(debug_assertions)] eprintln!("laya hace a los {} ms de la última palabra: {h:?}{}", d.quiet().0, if done { " (ya estaba)" } else { "" });
         if let Some(d) = &mut self.dir { d.sola = true }
         if done { return }
         self.live_open();
-        // No ha sido Claude: que no salga su icono
-        if let Some(c) = &mut self.st.ia { c.claude = None }
+        if let Some(c) = &mut self.st.ia { c.by(ia::De::Laya) }
         let t = self.tell_haz(&h);
         if let Some(d) = &mut self.dir { d.did.push(t.clone()); d.gone.push((h.clone(), t, true)) }
         self.ia_do(h, channel().0)
@@ -2769,13 +2769,28 @@ impl App {
         if ia::sure(&h, self.st.cfg.ia_turbo).is_some() { return }
         #[cfg(debug_assertions)] eprintln!("claude carril hace a los {} ms de la última palabra: {h:?}", d.quiet().0);
         self.live_open();
-        self.by_claude();
+        if let Some(c) = &mut self.st.ia { c.by_claude(); c.de = ia::De::Ayuda }
         let t = self.tell_haz(&h);
         if let Some(d) = &mut self.dir { d.did.push(t.clone()); d.gone.push((h.clone(), t, true)) }
         self.ia_do(h, channel().0)
     }
     /// Lo que pide una función, sin hacerlo.
-    fn what(&mut self, name: &str, args: &serde_json::Value) -> Option<ia::Haz> { let voc = habla::Voc::new(&self.st, self.spot()); ia::read(name, args, &voc, self.st.cfg.modo.is_some()).ok() }
+    fn what(&mut self, name: &str, args: &serde_json::Value) -> Option<ia::Haz> { let voc = habla::Voc::new(&self.st, self.spot()); ia::read(name, args, &voc, self.st.cfg.modo.is_some()).ok().map(|h| self.across(h, args)) }
+    /// «La otra pantalla» de una ventana es donde no está, no donde no está el ratón.
+    fn across(&self, h: ia::Haz, args: &serde_json::Value) -> ia::Haz { if args["pantalla"].as_str().is_some_and(|p| crate::carril::otra(&directo::flat(p))) { self.other(h) } else { h } }
+    fn other(&self, h: ia::Haz) -> ia::Haz {
+        let away = |w: isize| { let m = shell::on_monitor(w).0 as isize; self.st.screens.iter().position(|s| s.h != m).map(habla::Donde::Una) };
+        match h {
+            ia::Haz::Ventana(w, 3, at @ Some(_), z) => ia::Haz::Ventana(w, 3, away(w).or(at), z),
+            ia::Haz::Orden(Orden::Abrir(q, how)) if q.len() == 1 && how.at.is_some() => { let at = self.app_of(&q[0]).and_then(|a| a.wins.first()).and_then(|w| away(w.0)).or(how.at); ia::Haz::Orden(Orden::Abrir(q, habla::Como { at, ..how })) }
+            h => h,
+        }
+    }
+    /// Colocar la única ventana de una app es lo mismo que colocar la app.
+    fn by_app(&self, h: ia::Haz) -> ia::Haz {
+        let ia::Haz::Ventana(w, 3, at, z) = h else { return h };
+        match self.st.apps.iter().find(|a| a.wins.len() == 1 && a.wins[0].0 == w) { Some(a) => ia::Haz::Orden(Orden::Abrir(vec![habla::Quien { name: a.name.clone(), ..Default::default() }], habla::Como { at, zone: Some(z), ..Default::default() })), None => h }
+    }
     fn tell_haz(&self, h: &ia::Haz) -> String { match h {
         ia::Haz::Orden(o) => { let (_, n, s) = o.show(&self.st); if s.is_empty() { n } else { format!("{n} ({s})") } }
         ia::Haz::Spoti(Some(p)) => format!("Poner «{}» en Spotify", p.name),
@@ -2788,7 +2803,7 @@ impl App {
         let Some((n, a)) = d.held.front().map(|h| (h.0.clone(), h.1.clone())) else { return false };
         // Con la frase ya cerrada, lo dicho es lo último que se le mandó
         let (busy, text) = (d.busy || d.spec, if d.spec { d.v.now() } else { d.before.last().map(|t| directo::flat(t)).unwrap_or_default() });
-        let Some(h) = self.what(&n, &a) else { return false };
+        let Some(h) = self.what(&n, &a).map(|h| self.by_app(h)) else { return false };
         let Some(d) = &mut self.dir else { return false };
         let Some(did) = d.gone.iter().find(|g| g.2 && busy && crate::carril::hecho(&g.0, &h, &text)).map(|g| g.1.clone()) else { return false };
         let Some((_, _, tx)) = d.held.pop_front() else { return false };
@@ -2832,7 +2847,7 @@ impl App {
         #[cfg(debug_assertions)] eprintln!("claude contesta a los {} ms de la última palabra: {t}", d.quiet().0);
         if d.spec { d.left.clear(); d.off = false; let k = d.v.toks().len(); self.settle(k) }
         if let Some(d) = &mut self.dir { d.busy = false; d.closed = false; d.hands = false; d.gone.clear(); d.idle = Instant::now() }
-        if let Some(c) = &mut self.st.ia { c.busy = false; c.at = Instant::now(); if t.chars().any(char::is_alphanumeric) { c.tell(t.clone()) } }
+        if let Some(c) = &mut self.st.ia { c.busy = false; c.at = Instant::now(); if t.chars().any(char::is_alphanumeric) { c.answer(t.clone()) } }
         self.doubt(&t);
         self.dirty()
     }
@@ -2921,7 +2936,8 @@ impl App {
         use directo::Toca::*;
         self.live_open();
         // Esto lo hace la barra. Si Claude está a la vez con otra cosa, sigue saliendo él
-        if self.dir.as_ref().is_none_or(|d| !d.busy) && !matches!(t, Claude(_)) { if let Some(c) = &mut self.st.ia { c.claude = None } }
+        let busy = self.dir.as_ref().is_some_and(|d| d.busy);
+        if let Some(c) = self.st.ia.as_mut().filter(|_| !matches!(t, Claude(_))) { if busy { c.de = ia::De::Barra } else { c.by(ia::De::Barra) } }
         #[cfg(debug_assertions)] eprintln!("directo hace a los {} ms de la última palabra: {}", self.dir.as_ref().map_or(0, |d| d.at.elapsed().as_millis()), directo::show(&t));
         let nobody = || std::sync::mpsc::channel().0;
         match t {
@@ -3152,12 +3168,12 @@ impl App {
             // Hay que preguntarlo: el paso se apuntará cuando se haga
             ia::Ev::Duda(t, all, p) if mine(self, p.turn) => { if let Some(c) = &mut self.st.ia { c.pasos.truncate(p.k) } self.ia_q(t, if all { vec!["Sí".into(), ia::TODO.into(), "No".into()] } else { vec!["Sí".into(), "No".into()] }, p.tx, Some(ia::Haz::Mano(p.op, true))) }
             ia::Ev::End(n, ok, t) if mine(self, n) => {
-                if ok && ia::duda(&t) { if let Some(c) = &mut self.st.ia { c.tell(t.clone()); c.live = false } if self.doubt(&t) { if let Some(d) = &mut self.dedo { d.leave() } return self.dirty() } }
+                if ok && ia::duda(&t) { if let Some(c) = &mut self.st.ia { c.answer(t.clone()); c.live = false } if self.doubt(&t) { if let Some(d) = &mut self.dedo { d.leave() } return self.dirty() } }
                 if let Some(d) = &mut self.dedo { d.leave() }
                 // Tiempo para leerlo, y también lo que haya sacado una orden
                 let ms = (3200 + t.chars().count() as u64 * 60).clamp(4200, 30000) + self.st.ia.as_ref().map_or(0, |c| c.out.len() as u64 * 900);
                 #[cfg(debug_assertions)] eprintln!("claude acaba {ok} en {} ms: {t}", self.st.ia.as_ref().map_or(0, |c| c.since.elapsed().as_millis()));
-                if let Some(c) = &mut self.st.ia { c.tell(t); c.q = None; c.end = Some((ok, Instant::now() + Duration::from_millis(ms))) }
+                if let Some(c) = &mut self.st.ia { if ok { c.answer(t) } else { c.tell(t) } c.q = None; c.end = Some((ok, Instant::now() + Duration::from_millis(ms))) }
                 self.ia_tx = None;
                 hook::ESC.store(false, Relaxed);
                 // Sin nadie que piense no hay conversación: que se quede a la vista el porqué y no se vuelva a intentar con cada palabra
@@ -3175,7 +3191,7 @@ impl App {
         self.screens();
         self.pretend();
         let voc = habla::Voc::new(&self.st, self.spot());
-        match ia::read(&name, &args, &voc, self.st.cfg.modo.is_some()) {
+        match ia::read(&name, &args, &voc, self.st.cfg.modo.is_some()).map(|h| self.across(h, &args)) {
             Err(e) => { let _ = tx.send((false, e)); }
             // En turbo no se pregunta: si no era eso, lo dirá
             Ok(ia::Haz::Preguntar(..)) if self.st.cfg.ia_turbo => { let _ = tx.send((true, "Modo turbo: no preguntes. Elige lo más probable y hazlo; si quería otra cosa, te lo dirá".into())); }
@@ -3225,8 +3241,8 @@ impl App {
         if q.then.is_some() && k != 0 { crate::manos::fail() }
         match (q.then, q.opts.get(k)) {
             (Some(h), _) if k == 0 => self.ia_do(h, q.tx),
-            (Some(_), _) => { if let Some(c) = &mut self.st.ia { let n = c.step("o_x", &format!("{} No", q.text)); c.pasos[n].set(false) } let _ = q.tx.send((true, "El usuario ha dicho que no. No lo hagas ni vuelvas a pedirlo".into())); }
-            (None, Some(o)) => { if let Some(c) = &mut self.st.ia { let n = c.step("o_ia", o); c.pasos[n].set(true) } let _ = q.tx.send((true, format!("Ha elegido: {o}"))); }
+            (Some(_), _) => { if let Some(c) = &mut self.st.ia { c.mine("o_x", &format!("{} No", q.text), false) } let _ = q.tx.send((true, "El usuario ha dicho que no. No lo hagas ni vuelvas a pedirlo".into())); }
+            (None, Some(o)) => { if let Some(c) = &mut self.st.ia { c.mine("o_ia", o, true) } let _ = q.tx.send((true, format!("Ha elegido: {o}"))); }
             _ => {}
         }
         self.dirty()
@@ -3241,7 +3257,7 @@ impl App {
         // Para lo delicado hace falta un sí sin ningún no
         if q.then.is_some() { let yes = !has("no") && ["si", "vale", "dale", "claro", "hazlo", "adelante"].iter().any(|w| has(w)); let all = q.opts.iter().position(|o| o == ia::TODO).filter(|_| has("todo")); return self.ia_opt(if !yes { q.opts.len() - 1 } else { all.unwrap_or(0) }) }
         let hit = q.opts.iter().position(|o| { let o = crate::frases::plain(o); v.iter().any(|s| s.contains(&o)) });
-        match hit { Some(k) => self.ia_opt(k), None => { if let Some(c) = &mut self.st.ia { c.at = Instant::now(); if let Some(q) = c.q.take() { let n = c.step("o_mic", &said[0]); c.pasos[n].set(true); let _ = q.tx.send((true, format!("Ha contestado de viva voz: {}", said.join(" / ")))); } } } }
+        match hit { Some(k) => self.ia_opt(k), None => { if let Some(c) = &mut self.st.ia { c.at = Instant::now(); if let Some(q) = c.q.take() { c.mine("o_mic", &said[0], true); let _ = q.tx.send((true, format!("Ha contestado de viva voz: {}", said.join(" / ")))); } } } }
     }
     fn ia_do(&mut self, h: ia::Haz, tx: ia::Reply) {
         use ia::Haz;

@@ -176,9 +176,9 @@ let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap
         }
         // Claude: pensando, a medias, preguntando, con la respuesta y sin poder
         {
-            use crate::ia::{Charla, Paso, Pregunta};
+            use crate::ia::{Charla, De, Paso, Pregunta};
             let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap_or_else(Instant::now);
-            let st = |i: &str, t: &str, ok| Paso { icon: i.into(), text: t.into(), ok, at: ago(9000), done: ago(9000) };
+            let st = |i: &str, t: &str, ok| Paso { de: Some(De::Claude), icon: i.into(), text: t.into(), ok, at: ago(9000), done: ago(9000) };
             let (ex, nt) = (r"C:\Windows\explorer.exe", r"C:\Windows\System32\notepad.exe");
             for (n, ask, pasos, say, q, end) in [
                 ("i_piensa", "Prepárame la pantalla pequeña para estudiar y pon algo tranquilo", vec![], "", false, None),
@@ -186,11 +186,12 @@ let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap
                 ("i_pregunta", "Cierra todo lo del trabajo", vec![st("o_open", "Mirando las ventanas", Some(true))], "", true, None),
                 ("i_fin", "Prepárame la pantalla pequeña para estudiar y pon algo tranquilo", vec![st("web", "Buscar «música tranquila para estudiar»", Some(true)), st(nt, "Abrir Bloc de notas · en la pantalla izquierda", Some(true)), st("reloj", "Temporizador de 25 min", Some(true)), st(ex, "Traer Explorador de archivos", Some(true))], "Tienes las notas y los apuntes en la pantalla pequeña, música tranquila en YouTube y 25 minutos en marcha.", false, Some(true)),
                 ("i_barra", "Abre el Bloc de notas", vec![st(nt, "Abrir Bloc de notas", Some(true))], "", false, Some(true)),
+                ("i_quien", "Baja un poco esto, pasa de canción y prepárame lo de estudiar", vec![st("o_vol", "Volumen al 30 %", Some(true)), st("o_vol", "Bajar el volumen", Some(true)), st("o_vol", "Siguiente canción", Some(true)), st(nt, "Abrir Bloc de notas · en la pantalla izquierda y ocupando la mitad", None)], "Lo tienes todo listo: música bajita y las notas a la izquierda.", false, None),
                 ("i_mal", "Mándale un mensaje a Leo", vec![], "No puedo enviar mensajes; puedo abrirte Discord para que se lo escribas.", false, Some(true)),
                 ("i_falla", "Abre lo de ayer", vec![], "Has llegado al límite de tu plan de Claude. Prueba más tarde", false, Some(false)),
             ] {
                 let mut s = state(); s.art_col = base.art_col;
-                let mut c = Charla::new(1, ask); if !n.ends_with("_si") && !n.starts_with("i_barra") { c.claude = Some(ago(9000)) } c.pasos = pasos; c.say = say.into(); c.told = ago(9000); c.end = end.map(|b| (b, Instant::now() + Duration::from_secs(9)));
+                let mut c = Charla::new(1, ask); if !n.ends_with("_si") && !n.starts_with("i_barra") { c.claude = Some(ago(9000)) } c.pasos = pasos; c.dice = (n != "i_barra" && n != "i_falla" && !say.is_empty()).then_some(De::Claude); if n == "i_barra" { c.pasos[0].de = Some(De::Barra) } if n == "i_quien" { for (p, d) in c.pasos.iter_mut().zip([De::Barra, De::Laya, De::Ayuda, De::Claude]) { p.de = Some(d) } } c.say = say.into(); c.told = ago(9000); c.end = end.map(|b| (b, Instant::now() + Duration::from_secs(9)));
                 if q { c.q = Some(Pregunta { text: "¿Cierro Explorador de archivos, Bloc de notas, Paint?".into(), opts: vec!["Sí".into(), "No".into()], tx: std::sync::mpsc::channel().0, at: Instant::now(), then: None }) }
                 s.ia = Some(c); snap(n, &s, None, no, None)?;
             }

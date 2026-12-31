@@ -132,8 +132,15 @@ pub fn casi(a: &Haz, b: &Haz) -> bool {
 }
 /// Ya está hecho. Sin un número delante, «un poco más bajo» lo decide el primero que llega: dos opiniones moverían el volumen dos veces.
 pub fn hecho(gone: &Haz, h: &Haz, now: &str) -> bool {
-    casi(gone, h) || match (gone, h) { (Haz::Orden(Orden::Volumen(_)), Haz::Orden(Orden::Volumen(_) | Orden::Sube(_))) | (Haz::Orden(Orden::Sube(_)), Haz::Orden(Orden::Volumen(_))) => vago(now), (Haz::Orden(Orden::VolApp(a, ..)), Haz::Orden(Orden::VolApp(b, ..))) => a.name == b.name && vago(now), _ => false }
+    casi(gone, h) || match (gone, h) { (Haz::Orden(Orden::Volumen(_)), Haz::Orden(Orden::Volumen(_) | Orden::Sube(_))) | (Haz::Orden(Orden::Sube(_)), Haz::Orden(Orden::Volumen(_))) => vago(now), (Haz::Orden(Orden::VolApp(a, ..)), Haz::Orden(Orden::VolApp(b, ..))) => a.name == b.name && vago(now),
+        // «La otra pantalla» depende de dónde esté ya la ventana: vuelta a calcular, la devolvería a su sitio
+        (Haz::Orden(Orden::Abrir(p, x)), Haz::Orden(Orden::Abrir(q, y))) => { let no = |c: &crate::habla::Como| crate::habla::Como { at: None, ..*c }; otra(now) && casi(&Haz::Orden(Orden::Abrir(p.clone(), no(x))), &Haz::Orden(Orden::Abrir(q.clone(), no(y))))
+            // «A la izquierda» ya está en su mitad: sin nombrar ninguna pantalla, no es irse a la de la izquierda
+            || x.zone.is_some() && x.at.is_none() && y.zone.is_none() && y.at.is_some() && p.iter().map(|q| &q.name).eq(q.iter().map(|q| &q.name)) && !now.split(' ').any(|w| vuelta(w) || matches!(w, "pantalla" | "monitor" | "otra" | "otro")) }
+        _ => false }
 }
+/// Habla de la otra pantalla, y sin cambiar de idea.
+pub fn otra(now: &str) -> bool { now.split(' ').any(|w| matches!(w, "otra" | "otro")) && !now.split(' ').any(vuelta) }
 /// Sin decir cuánto.
 pub fn vago(now: &str) -> bool {
     !now.split(' ').any(|w| w.chars().any(|c| c.is_ascii_digit()) || vuelta(w) || matches!(w, "mitad" | "doble" | "maximo" | "minimo" | "tope" | "todo" | "cero") || crate::frases::number(w).is_some_and(|n| n > 1))
@@ -271,6 +278,14 @@ mod tests {
         assert!(!hecho(&a, &Haz::Orden(Suena(0)), "baja un poco"));
         let s = |n| Haz::Orden(Sube(n));
         assert!(hecho(&s(-10), &b, "baja un poco") && hecho(&s(-10), &s(-25), "baja un poco") && !hecho(&s(-10), &s(10), "baja un poco"));
+    }
+    #[test] fn la_otra_pantalla() {
+        let q = |i: &str| crate::habla::Quien { name: "Opera".into(), icon: i.into(), ..Default::default() };
+        let h = |i: &str, k| Haz::Orden(Abrir(vec![q(i)], crate::habla::Como { at: Some(crate::habla::Donde::Una(k)), ..Default::default() }));
+        assert!(hecho(&h("", 0), &h("x", 1), "llevate el opera al otro monitor"));
+        let left = Haz::Orden(Abrir(vec![q("")], crate::habla::Como { zone: Some([0.0, 0.0, 0.5, 1.0]), ..Default::default() }));
+        assert!(hecho(&left, &h("x", 0), "echame el opera hacia el lado izquierdo") && !hecho(&left, &h("x", 0), "echame el opera a la pantalla izquierda"));
+        assert!(!hecho(&h("", 0), &h("x", 1), "llevate el opera a la dos") && !hecho(&h("", 0), &h("x", 1), "a la otra no mejor a la dos"));
     }
     #[test] fn merecen() {
         let m = |t: &str| merece(&t.split(' ').map(String::from).collect::<Vec<_>>());
