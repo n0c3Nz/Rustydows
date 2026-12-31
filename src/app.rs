@@ -141,6 +141,7 @@ impl BarWin {
 fn spoty(exe: &str) -> bool { exe.to_lowercase().ends_with("\\spotify.exe") }
 fn raise(w: HWND) { unsafe { let _ = SetWindowPos(w, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
 /// Ventana ajena que se está arrastrando. `goal`: monitor, plantilla y zona donde caería ahora.
+use crate::llano::Ven;
 use crate::overlay::FULL;
 const ALL: zones::F4 = [0.0, 0.0, 1.0, 1.0];
 struct Moving { w: isize, place: shell::Before, from: I4, zoomed: bool, going: bool, goal: Option<(HMONITOR, usize, usize)> }
@@ -2317,6 +2318,9 @@ impl App {
             Orden::Actualizar => { let b = self.cursor_bar(); self.act(b, A::UpdNow, false) }
             // Solo salen hablando en directo, y allí se hacen aparte
             Orden::Mano(_) => {}
+            Orden::Ven(..) => self.ia_do(ia::Haz::Orden(o), channel().0),
+            Orden::Ajuste(k) => shell::open(&format!("ms-settings:{}", crate::llano::AJUSTES[k % crate::llano::AJUSTES.len()].1)),
+            Orden::Recorte => shell::open("ms-screenclip:"),
             Orden::Busca(q, e) => if let Ok(ia::Haz::Web(u, _)) = ia::read("web", &serde_json::json!({ "buscar": q, "en": e }), &habla::Voc::new(&self.st, 0), false) { shell::open(&u) },
             Orden::Tarea(t) => { say(self, "o_todo", &t, "Está en tus tareas"); self.st.cfg.todos.insert(0, Todo { text: t, done: false }); self.dirty_cfg = true }
             Orden::Evento(t) => { let (_, n, d) = Orden::Evento(t.clone()).show(&self.st); self.st.cal_ed.set(&t); self.act(0, A::EvAdd, false); say(self, "campana", &n, &d) }
@@ -2708,20 +2712,35 @@ impl App {
     fn laya_on(&self) -> bool { self.st.cfg.ia_laya && crate::laya::here() && !self.bars.iter().any(|b| b.cover) }
     /// Laya lee lo dicho con cada palabra, en la gráfica. Si está segura de algo sencillo, se hace sin esperar a nadie más.
     fn read(&mut self) {
+        // Con una pausa por medio la barra se la había pasado a Claude; ya entera, la entiende ella y es más rápida
+        if self.wait.is_none() && self.ia_tx.is_none() && self.queue.is_empty() && self.st.ia.as_ref().is_none_or(|c| c.q.is_none()) {
+            if let Some(d) = self.dir.as_mut().filter(|d| d.v.claude && !d.busy && !d.brake && !d.end && d.left.is_empty() && d.todo.is_empty() && d.quiet().0 >= directo::YA as u128 && !directo::corrige(d.v.toks())) {
+                let (now, mio) = (d.v.now(), d.v.suyo().join(" "));
+                if let Some(v) = d.voc.parse(&mio).filter(|v| directo::junta(v)) {
+                    let done = v.iter().all(|o| d.gone.iter().any(|g| crate::carril::hecho(&g.0, &ia::Haz::Orden(o.clone()), &now)));
+                    d.v.hecha(v.clone());
+                    if !done { self.touch(directo::Toca::Haz(v, false)) }
+                    return
+                }
+            }
+        }
         let on = self.laya_on();
         let Some(d) = &mut self.dir else { return };
         if !on || d.sola || d.busy || d.brake || d.end || !d.left.is_empty() || !crate::carril::merece(d.v.toks()) || directo::corrige(d.v.toks()) { return }
         let (now, mio) = (d.v.now(), d.v.suyo().join(" "));
         if directo::flat(&mio).split(' ').count() < 2 { return }
-        // Lo que sabe la barra ya lo hace ella, y lo de la ventana de delante es de quien pueda mirarla
-        if crate::manos::on() && crate::manos::about_here(&d.v.said()) || d.voc.parse(&mio).is_some_and(|v| directo::sola(&v)) { return }
+        // Lo que sabe la barra ya lo hace ella
+        if d.voc.parse(&mio).is_some_and(|v| directo::sola(&v)) { return }
         if now != d.leido { d.leido = now.clone(); crate::laya::send(crate::laya::Cmd::Lee(d.frase, now.clone(), mio.clone())) }
         let Some((_, k)) = d.entiende.clone().filter(|e| e.0 == now) else { return };
         if self.wait.is_some() || self.ia_tx.is_some() || !self.queue.is_empty() || self.st.ia.as_ref().is_some_and(|c| c.q.is_some()) { return }
         let Some(d) = &self.dir else { return };
         if !d.todo.is_empty() { return }
         let open = |q: &habla::Quien| self.app_of(q).is_some_and(|a| !a.wins.is_empty());
+        // Lo de la ventana de delante es de quien pueda mirarla
+        if crate::manos::on() && crate::manos::about_here(&d.v.said()) && !crate::laya::ajena(k, &mio, &d.voc) { return }
         let Some(h) = crate::laya::haz(k, &mio, &d.voc, open) else { return };
+        if crate::laya::espera(&h) && d.quiet().0 < 650 { return }
         let h = if crate::laya::CLASES[k] == "otra" { self.other(h) } else { h };
         let done = d.gone.iter().any(|g| crate::carril::hecho(&g.0, &h, &now));
         #[cfg(debug_assertions)] eprintln!("laya hace a los {} ms de la última palabra: {h:?}{}", d.quiet().0, if done { " (ya estaba)" } else { "" });
@@ -2730,8 +2749,8 @@ impl App {
         if done { return }
         self.live_open();
         if let Some(c) = &mut self.st.ia { c.by(ia::De::Laya) }
-        let t = self.tell_haz(&h);
-        if let Some(d) = &mut self.dir { d.did.push(t.clone()); d.gone.push((h.clone(), t, true)) }
+        let (t, g) = (self.tell_haz(&h), self.by_app(h.clone()));
+        if let Some(d) = &mut self.dir { d.did.push(t.clone()); d.gone.push((g, t, true)); if let ia::Haz::Orden(o) = &h { d.v.hecha(vec![o.clone()]) } }
         self.ia_do(h, channel().0)
     }
     /// Les pasa a los ayudantes lo dicho hasta ahora, palabra a palabra, si es algo que la barra no entiende.
@@ -2784,12 +2803,20 @@ impl App {
         let away = |w: isize| { let m = shell::on_monitor(w).0 as isize; self.st.screens.iter().position(|s| s.h != m).map(habla::Donde::Una) };
         match h {
             ia::Haz::Ventana(w, 3, at @ Some(_), z) => ia::Haz::Ventana(w, 3, away(w).or(at), z),
+            ia::Haz::Orden(Orden::Ven(None, Ven::Pon(z, at @ Some(_)))) => ia::Haz::Orden(Orden::Ven(None, Ven::Pon(z, away(self.front()).or(at)))),
             ia::Haz::Orden(Orden::Abrir(q, how)) if q.len() == 1 && how.at.is_some() => { let at = self.app_of(&q[0]).and_then(|a| a.wins.first()).and_then(|w| away(w.0)).or(how.at); ia::Haz::Orden(Orden::Abrir(q, habla::Como { at, ..how })) }
             h => h,
         }
     }
     /// Colocar la única ventana de una app es lo mismo que colocar la app.
     fn by_app(&self, h: ia::Haz) -> ia::Haz {
+        let one = |w: isize| self.st.apps.iter().find(|a| a.wins.len() == 1 && a.wins[0].0 == w).map(|a| habla::Quien { name: a.name.clone(), ..Default::default() });
+        match h {
+            ia::Haz::Orden(Orden::Ven(None, Ven::Pon(z, at))) => return one(self.front()).map_or(h, |q| ia::Haz::Orden(Orden::Abrir(vec![q], habla::Como { at, zone: Some(z), ..Default::default() }))),
+            ia::Haz::Orden(Orden::Ven(None, v)) => return one(self.front()).map_or(h, |q| ia::Haz::Orden(Orden::Ven(Some(q), v))),
+            ia::Haz::Ventana(w, k @ (0 | 1), ..) => return one(w).map_or(h, |q| ia::Haz::Orden(Orden::Ven(Some(q), if k == 0 { Ven::Trae } else { Ven::Mini }))),
+            _ => {}
+        }
         let ia::Haz::Ventana(w, 3, at, z) = h else { return h };
         match self.st.apps.iter().find(|a| a.wins.len() == 1 && a.wins[0].0 == w) { Some(a) => ia::Haz::Orden(Orden::Abrir(vec![habla::Quien { name: a.name.clone(), ..Default::default() }], habla::Como { at, zone: Some(z), ..Default::default() })), None => h }
     }
@@ -2807,10 +2834,12 @@ impl App {
         let (busy, text) = (d.busy || d.spec, if d.spec { d.v.now() } else { d.before.last().map(|t| directo::flat(t)).unwrap_or_default() });
         let Some(h) = self.what(&n, &a).map(|h| self.by_app(h)) else { return false };
         let Some(d) = &mut self.dir else { return false };
-        let Some(did) = d.gone.iter().find(|g| g.2 && busy && crate::carril::hecho(&g.0, &h, &text)).map(|g| g.1.clone()) else { return false };
+        // Lo que ha hecho la barra se le cuenta, pero a veces lo repite igualmente; «y un poco más» sí es otra vez
+        let more = text.split(' ').any(|w| matches!(w, "mas" | "menos" | "otra" | "otro" | "vuelve" | "todavia" | "aun" | "doble" | "dos"));
+        let Some(did) = d.gone.iter().find(|g| busy && if g.2 { crate::carril::hecho(&g.0, &h, &text) } else { !more && crate::carril::casi(&g.0, &h) }).map(|g| if g.2 { format!("Hecho, y está bien así: {}. Al contestar, di solo esto", g.1) } else { "Eso ya lo había hecho la barra, no hace falta contarlo. Contesta solo a lo demás".to_string() }) else { return false };
         let Some((_, _, tx)) = d.held.pop_front() else { return false };
         #[cfg(debug_assertions)] eprintln!("claude pide lo ya hecho: {h:?}");
-        let _ = tx.send((true, format!("Hecho, y está bien así: {did}. Al contestar, di solo esto")));
+        let _ = tx.send((true, did));
         true
     }
     /// Hace lo que ha pedido Claude cuando ya se ha oído bastante.
@@ -2954,10 +2983,13 @@ impl App {
             Cambia(q, z) => { if let Some(d) = &mut self.dir { d.todo.push_front(Pon(q.clone(), z)); d.todo.push_front(Haz(vec![Orden::Abrir(vec![q], Default::default())], true)) } }
             Haz(v, fix) => {
                 if fix { self.regret(&v) }
+                let now = self.dir.as_ref().map(|d| d.v.now()).unwrap_or_default();
                 for o in v {
+                    // «La otra» es donde no está la ventana
+                    let o = if crate::carril::otra(&now) { match self.other(ia::Haz::Orden(o.clone())) { ia::Haz::Orden(o) => o, _ => o } } else { o };
                     let (_, n, s) = o.show(&self.st);
                     self.did(if s.is_empty() { n } else { format!("{n} ({s})") });
-                    self.gone(ia::Haz::Orden(o.clone()));
+                    let g = self.by_app(ia::Haz::Orden(o.clone())); self.gone(g);
                     if let Orden::Abrir(q, _) = &o { let was = q.iter().map(|q| (q.clone(), self.app_of(q).map(|a| a.wins.iter().map(|w| w.0).collect()).unwrap_or_default())).collect(); if let Some(d) = &mut self.dir { d.was = was } }
                     if let Orden::Mano(g) = o { self.gesto(g); continue }
                     let h = match o { Orden::Busca(q, e) => match ia::read("web", &serde_json::json!({ "buscar": q, "en": e }), &habla::Voc::new(&self.st, 0), false) { Ok(h) => h, Err(_) => continue }, o => ia::Haz::Orden(o) };
@@ -2984,6 +3016,8 @@ impl App {
         let to = Some(front).filter(ok).or_else(|| ws.into_iter().find(ok).filter(|_| film));
         let op = to.and_then(|w| match g { Rueda(n) => Some(crate::manos::Op::Rueda(None, n > 0, n.unsigned_abs())), _ => g.keys(&shell::title(w)).and_then(|(k, n)| crate::manos::combo(k).ok().map(|(v, t)| crate::manos::Op::Tecla(v, t, n))) });
         let (Some(w), Some(op)) = (to, op) else {
+            // No hay ningún vídeo: es la ventana que tiene delante
+            if let Entera(on) = g { return self.ia_do(ia::Haz::Orden(Orden::Ven(None, Ven::Completa(on))), channel().0) }
             if let Some(d) = &mut self.dir { d.did.pop(); d.v.devuelve() }
             return
         };
@@ -3274,6 +3308,7 @@ impl App {
                 Haz::Ventanas | Haz::Agenda | Haz::Archivos(..) | Haz::Notas(..) | Haz::Preguntar(..) => true,
                 Haz::Ventana(w, ..) => self.st.apps.iter().any(|a| fake(&a.name) && a.wins.iter().any(|x| x.0 == *w)),
                 Haz::Orden(Orden::Abrir(q, _) | Orden::Cerrar(q)) => q.iter().all(|q| fake(&q.name)),
+                Haz::Orden(Orden::Ven(Some(q), _)) => fake(&q.name),
                 Haz::Orden(Orden::Tarea(..)) => true,
                 Haz::Corre(_, t, _) => crate::mando::judge(t) == crate::mando::Juicio::Sano,
                 // Mirar y pulsar sin ratón: solo llega a las ventanas de la prueba
@@ -3287,7 +3322,47 @@ impl App {
             return self.dirty()
         }
         let step = |s: &mut Self, icon: &str, text: &str| s.st.ia.as_mut().map_or(0, |c| c.step(icon, text));
+        // Una app que no está abierta: colocarla o traerla es abrirla así
+        let h = match h {
+            Haz::Orden(Orden::Ven(Some(q), v)) => { self.refresh_windows(); if self.app_of(&q).is_some_and(|a| !a.wins.is_empty()) { Haz::Orden(Orden::Ven(Some(q), v)) } else { match v {
+                Ven::Completa(true) | Ven::Grande => Haz::Orden(Orden::Abrir(vec![q], habla::Como { zone: Some(crate::llano::TODA), ..Default::default() })),
+                Ven::Pon(z, at) => Haz::Orden(Orden::Abrir(vec![q], habla::Como { zone: Some(z), at, ..Default::default() })),
+                Ven::Trae => Haz::Orden(Orden::Abrir(vec![q], Default::default())),
+                v => Haz::Orden(Orden::Ven(Some(q), v)),
+            } } }
+            h => h,
+        };
         let (k, ok, t) = match h {
+            Haz::Orden(Orden::Ven(q, v)) => {
+                let w = match &q { Some(q) => self.app_of(q).and_then(|a| a.wins.first()).map(|w| w.0), None => Some(self.front()).filter(|w| shell::is_task(shell::h(*w))) };
+                let (name, icon) = w.and_then(|w| self.st.apps.iter().find(|a| a.wins.iter().any(|x| x.0 == w))).map(|a| (a.name.clone(), a.icon.clone())).or(q.map(|q| (q.name, q.icon))).unwrap_or(("La ventana".into(), String::new()));
+                let (i, text) = v.show(&name);
+                let k = step(self, if icon.is_empty() { i } else { &icon }, &text);
+                match w {
+                    None => (k, false, format!("{name} no tiene ninguna ventana abierta")),
+                    Some(w) => {
+                        let (a, m) = (shell::frame(w), Self::mon_rect(shell::on_monitor(w)));
+                        let zoomed = unsafe { IsZoomed(shell::h(w)) }.as_bool();
+                        let full = a[0] <= m[0] && a[1] <= m[1] && a[2] >= m[2] && a[3] >= m[3] && !zoomed;
+                        let mon = shell::on_monitor(w);
+                        let mut ok = "Hecho";
+                        match v {
+                            Ven::Completa(on) if on == full => ok = "Ya estaba así",
+                            // En un vídeo la tecla del vídeo; en el navegador y lo que ya esté a pantalla completa, F11
+                            Ven::Completa(on) if crate::manos::on() && (crate::manos::is_web(w) || !on) => {
+                                let key = if crate::manos::is_web(w) && gesto::video(&shell::title(w)) { "f" } else { "f11" };
+                                if let Ok((v, t)) = crate::manos::combo(key) { crate::manos::aim(w); crate::manos::send(crate::manos::Pide { op: crate::manos::Op::Tecla(v, t, 1), sure: false, turn: self.ia_n, k, tx }); return self.dirty() }
+                            }
+                            Ven::Completa(true) | Ven::Grande => { self.put(vec![(mon, vec![(w, crate::llano::TODA)])], true); self.glow(&[w]) }
+                            Ven::Pon(z, at) => { let mon = if at.is_some() { self.whither(at).into_iter().next() } else { None }.unwrap_or(mon); self.put(vec![(mon, vec![(w, z)])], true); self.glow(&[w]) }
+                            Ven::Trae => { crate::manos::aim(w); self.raise(w); self.glow(&[w]) }
+                            Ven::Mini => shell::minimize(w), Ven::Cierra => { shell::close(w); ok = "Se le ha pedido que se cierre; puede preguntar si guardar" }
+                            Ven::Restaura | Ven::Completa(false) => if zoomed || unsafe { IsIconic(shell::h(w)) }.as_bool() { unsafe { let _ = ShowWindowAsync(shell::h(w), SW_RESTORE); } } else { self.put(vec![(mon, vec![(w, [0.15, 0.08, 0.7, 0.84])])], true) },
+                        }
+                        (k, true, ok.to_string())
+                    }
+                }
+            }
             Haz::Preguntar(q, o) => return self.ia_q(q, o, tx, None),
             Haz::Confiar | Haz::Libre | Haz::Turbo | Haz::Yolo | Haz::Sigue => return,
             Haz::Corre(e, t, _) => {

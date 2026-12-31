@@ -25,7 +25,7 @@ pub fn panel(p: P) -> &'static str { PANELS.iter().find(|x| x.1 == p).map_or("",
 /// Palabras inglesas tal y como se dicen en español: el reconocedor lee todo con las reglas del español.
 const SOUNDS: [(&str, &str); 58] = [("steam", "estim"), ("spotify", "espotifai"), ("discord", "discor"), ("chrome", "crom"), ("google", "gúguel"), ("youtube", "yutub"), ("studio", "estudio"), ("code", "coud"), ("blitz", "blits"), ("claude", "clod"), ("teams", "tims"), ("edge", "ech"), ("outlook", "autluk"), ("word", "guord"), ("powerpoint", "páuerpoint"), ("minecraft", "maincraf"), ("launcher", "lóncher"), ("league", "lig"), ("legends", "léyends"), ("riot", "ráyot"), ("hytale", "jáiteil"), ("epic", "épic"), ("games", "gueims"), ("game", "gueim"), ("store", "estor"), ("firefox", "fáyerfox"), ("docker", "dóquer"), ("desktop", "désctop"), ("unity", "yúniti"), ("tailscale", "teilsqueil"), ("github", "guitjab"), ("twitch", "tuich"), ("paint", "peint"), ("hub", "jab"), ("working", "guorkin"), ("work", "guork"), ("gaming", "gueimin"), ("stream", "estrim"), ("streaming", "estrimin"), ("coding", "coudin"), ("music", "miúsic"), ("xbox", "ecsbox"), ("power", "páuer"), ("curse", "kers"), ("forge", "forch"), ("office", "ofis"), ("writer", "ráiter"), ("onedrive", "uandraif"), ("drive", "draif"), ("workstation", "guorksteishon"), ("player", "pléyer"), ("center", "sénter"), ("connect", "conéct"), ("wallet", "guálet"), ("terminal", "terminal"), ("app", "ap"), ("chill", "chil"), ("ai", "ei ai")];
 /// Otros nombres que la gente usa.
-const NICKS: [(&str, &[&str]); 11] = [("league of legends", &["lol", "el lol"]), ("visual studio code", &["code", "uve ese code"]), ("obs studio", &["obs", "o be ese"]), ("explorador de archivos", &["explorador", "archivos"]), ("navegador opera", &["opera", "navegador"]), ("opera gx", &["opera", "navegador"]), ("chatgpt", &["chat ge pe te", "chat gpt"]), ("bloc de notas", &["bloc"]), ("administrador de tareas", &["tareas"]), ("configuracion", &["ajustes", "ajustes de windows"]), ("google chrome", &["navegador"])];
+const NICKS: [(&str, &[&str]); 12] = [("league of legends", &["lol", "el lol", "tft", "te efe te", "teamfight tactics"]), ("riot client", &["riot", "cliente de riot"]), ("visual studio code", &["code", "uve ese code"]), ("obs studio", &["obs", "o be ese"]), ("explorador de archivos", &["explorador", "archivos"]), ("navegador opera", &["opera", "navegador"]), ("opera gx", &["opera", "navegador"]), ("chatgpt", &["chat ge pe te", "chat gpt"]), ("bloc de notas", &["bloc"]), ("administrador de tareas", &["tareas"]), ("configuracion", &["ajustes", "ajustes de windows"]), ("google chrome", &["navegador"])];
 const JUNK: [&str; 26] = ["uninstall", "desinstalar", "documentation", "manual", "faq", "release notes", "homepage", "license", "sample ", "tools for", "command prompt", "kali-linux", "support center", "visite ", "acerca de", "revision history", "module docs", "report a problem", "example", "help", "developer powershell", "update", "actualizacion", "wow)", "x86", "(32"];
 const VENDORS: [&str; 9] = ["microsoft", "google", "nvidia", "oracle", "razer", "samsung", "vmware", "adobe", "windows"];
 
@@ -65,7 +65,7 @@ fn says(name: &str) -> Vec<String> {
 }
 fn tens(w: &str) -> Option<i64> { Some(match w { "treinta" => 30, "cuarenta" => 40, "cincuenta" => 50, "sesenta" => 60, "setenta" => 70, "ochenta" => 80, "noventa" => 90, _ => return None }) }
 /// Minúsculas, sin acentos ni signos, y los números en cifras.
-fn words(s: &str) -> Vec<String> {
+pub fn words(s: &str) -> Vec<String> {
     let s: String = plain(s).chars().map(|c| if c.is_alphanumeric() || matches!(c, ':' | '%') { c.to_string() } else if c == ',' { " y ".into() } else { " ".into() }).collect();
     let w: Vec<&str> = s.split_whitespace().collect();
     let (mut v, mut k) = (vec![], 0);
@@ -196,7 +196,13 @@ impl Voc {
             _ => {}
         }
         if self.manos { if let Some(g) = crate::gesto::Gesto::parse(t) { return Some(Mano(g)) } }
+        if let Some(o) = crate::llano::antes(t) { return Some(o) }
         if let Some(p) = crate::spoti::Pide::parse(t) { return Some(Spoti(p)) }
+        self.fijo(t, &all).or_else(|| crate::llano::entiende(t, self))
+    }
+    /// Las órdenes de siempre, con sus palabras justas.
+    fn fijo(&self, t: &[&str], all: &str) -> Option<Orden> {
+        use Orden::*;
         let mut c = Cur(t);
         if c.any(&["sube", "subele", "aumenta"]) { return self.volume(c, 1) }
         if c.any(&["baja", "bajale", "reduce"]) { return self.volume(c, -1) }
@@ -222,7 +228,7 @@ impl Voc {
         }
         // Temporizador, volumen, apagar dentro de un rato…
         while c.any(&["a", "al", "en", "el", "la", "un", "una"]) {}
-        ordenes::parse(&if open { all } else { c.0.join(" ") }, self.now, &[], self.put)
+        ordenes::parse(&if open { all.to_string() } else { c.0.join(" ") }, self.now, &[], self.put)
     }
     /// «sube el volumen», «baja spotify un poco», «sube discord al 80».
     fn volume(&self, mut c: Cur, sign: i8) -> Option<Orden> {
@@ -239,6 +245,10 @@ impl Voc {
         let by = if c.any(&["un poco", "un poquito"]) { 5 } else if c.any(&["mucho", "bastante"]) { 25 } else { 10 } * sign;
         c.end().then(|| who.map_or(Orden::Sube(by), |q| Orden::VolApp(q, Some(by), 0)))
     }
+    /// Una pantalla nombrada al principio, y cuántas palabras ocupa.
+    pub fn sitio(&self, t: &[&str]) -> Option<(Donde, usize)> { let mut c = Cur(t); let d = self.place(&mut c)?; Some((d, t.len() - c.0.len())) }
+    /// Una app nombrada al principio, y cuántas palabras ocupa.
+    pub fn programa(&self, t: &[&str]) -> Option<(Quien, usize)> { let mut c = Cur(t); let q = self.app(&mut c)?; Some((q, t.len() - c.0.len())) }
     fn app(&self, c: &mut Cur) -> Option<Quien> {
         let mut best: Option<(usize, &Quien)> = None;
         for (v, q) in &self.apps { for s in v { let n = c.starts(&words(s)); if n > best.map_or(0, |b| b.0) { best = Some((n, q)) } } }

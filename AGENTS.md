@@ -95,6 +95,7 @@ La carpeta de ajustes es de la persona: no la borres sin preguntar.
 | `src/zones.rs`, `src/modos.rs`, `src/frases.rs`, `src/busca.rs`, `src/ordenes.rs` | Plantillas, modos, fechas en español, archivos y órdenes |
 | `src/walls.rs`, `src/fondos.hlsl` | Fondos animados, en un proceso aparte |
 | `src/instala.rs` | Instalar y desinstalar |
+| `src/llano.rs` | Lo mismo dicho de forma natural (ventanas, ajustes de Windows, sonido) y los atajos preparados para Claude. Para ver quién contesta a cada frase de `pruebas/frases.txt`: `RUSTY_LAYA=<carpeta de laya> cargo test cobertura -- --ignored --nocapture` |
 | `src/habla.rs`, `src/voz.rs` | Frases y su gramática, y el reconocedor de voz de Windows (SAPI) |
 | `src/ia.rs` | Claude: el proceso de Claude Code, la lista cerrada de funciones que puede pedir (MCP por una tubería con nombre, `--manos`), qué necesita permiso y la isla con los pasos |
 | `src/rutinas.rs` | Aprender un modo de lo que hay a la vista y ponerlo solo (`due` decide, sin efectos) |

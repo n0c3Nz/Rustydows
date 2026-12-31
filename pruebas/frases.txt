@@ -1,0 +1,133 @@
+# Lo que se dice | qué tiene que pasar. «claude» es que ninguno de los rápidos debe tocar nada.
+# Pantalla completa
+pon Discord en pantalla completa | Discord completa
+ponme Discord a pantalla completa | Discord completa
+ponme el Discord en pantalla completa por favor | Discord completa
+quiero Spotify a pantalla completa | Spotify completa
+Discord a pantalla completa | Discord completa
+abre Spotify en pantalla completa | abre Spotify completa
+maximiza Discord | Discord grande
+maximízame el Discord | Discord grande
+pon Discord en grande | Discord grande
+agranda el Spotify | Spotify grande
+ponlo en pantalla completa | delante completa
+pon esto en pantalla completa | delante completa
+ponme esto a pantalla completa que no lo veo | delante completa
+pantalla completa | delante completa
+quiero esto en pantalla completa | delante completa
+pon el vídeo en pantalla completa | delante completa
+ponme YouTube en pantalla completa | delante completa
+hazlo más grande que no lo veo bien | claude
+quita la pantalla completa | delante sale
+sal de pantalla completa | delante sale
+quita Discord de pantalla completa | Discord sale
+abre Discord y ponlo en pantalla completa | abre Discord; Discord completa
+ponme el Discord bien grande que no lo veo | Discord grande
+quiero ver el Spotify a lo grande | Spotify grande
+# Minimizar, traer, cerrar
+minimiza Discord | Discord mini
+minimízame el Spotify | Spotify mini
+esconde el Discord | Discord mini
+quítame el Discord de en medio | Discord mini
+minimiza esto | delante mini
+minimiza todo | todo mini
+tráeme el Discord | Discord trae
+trae Spotify al frente | Spotify trae
+enséñame el Discord | Discord trae
+pásame a Discord | Discord trae
+ve a Spotify | Spotify trae
+cambia a Discord | Discord trae
+cierra Discord | cierra Discord
+ciérrame el Spotify que no lo uso | cierra Spotify
+cierra esto | delante cierra
+quita Spotify que me molesta | claude
+restaura Discord | Discord restaura
+# Colocar
+pon Discord a la izquierda | Discord izq
+ponme Discord en la mitad derecha | Discord der
+échame el Discord hacia el lado izquierdo que me estorba | Discord izq
+manda Discord a la derecha | Discord der
+mándame el Spotify a la izquierda | Spotify izq
+llévate Discord al otro monitor | Discord otra
+pasa Discord a la otra pantalla | Discord otra
+pásame el Spotify a la otra pantalla | Spotify otra
+mueve Discord a la pantalla dos | Discord p2
+llévate esto a la otra pantalla | delante otra
+pon esto a la izquierda | delante izq
+ponme esto a la derecha | delante der
+pon Discord en la otra pantalla a pantalla completa | Discord otra completa
+pon Discord y Spotify lado a lado | abre Discord+Spotify mosaico
+# Volumen
+sube el volumen | +10
+baja un poquito esto que me duele la cabeza | -
+ponme esto más flojito | -
+está altísimo, bájalo un poco | -
+no se oye nada, súbelo | +
+dale más caña que no se oye | +
+bájame la música un poco | -
+sube la música | +
+baja Spotify | Spotify -
+ponme el Discord más bajito | Discord -
+no oigo a Discord, súbelo | Discord +
+pon el volumen a la mitad | vol 50
+pon el volumen al máximo | vol 100
+volumen al treinta | vol 30
+quita el sonido | silencio
+silencia el ordenador | silencio
+vuelve a poner el sonido | suena
+# Música
+corta la música que me llaman | pausa
+para la música un momento | pausa
+quita la música | pausa
+sigue con la música | sigue
+vuelve a poner la música | sigue
+pasa de canción | siguiente
+pásame otra canción que esta aburre | siguiente
+esta canción no me gusta nada | siguiente
+vuelve a la de antes | anterior
+pon la canción anterior | anterior
+ponme algo de Estopa | claude
+# Abrir
+abre Spotify | abre Spotify
+ábreme el Discord | abre Discord
+ábreme el navegador que voy a mirar una cosa | abre Navegador Opera
+métete en Discord | abre Discord
+arranca el Steam | abre Steam
+abre el cliente de Steam | abre Steam
+abre Steam y Discord | abre Steam+Discord
+enciéndeme el Spotify | abre Spotify
+# Página y vídeo
+baja la página | rueda
+baja un poco | claude
+vuelve atrás | atrás
+abre una pestaña nueva | pestaña nueva
+cierra la pestaña | pestaña cierra
+ponme los subtítulos | subs
+adelanta un minuto | salta 6
+recarga la página | recarga
+# Otras
+pon un temporizador de diez minutos | tempo 600
+avísame en veinte minutos | tempo 1200
+ponme diez minutos para la pasta | tempo 600
+bloquea el pc | bloquear
+bloquéame el ordenador | bloquear
+abre el calendario | panel
+enséñame las notificaciones | panel
+abre los ajustes de bluetooth | ajuste bluetooth
+abre la configuración de la pantalla | ajuste pantalla
+haz una captura | recorte
+hazme un recorte de pantalla | recorte
+# Trampas: aquí no debe actuar nadie rápido
+ayer puse Discord en pantalla completa y se colgó | claude
+cómo se pone Discord en pantalla completa | claude
+no pongas Discord en pantalla completa | claude
+por qué se minimiza Discord solo | claude
+busca cómo maximizar Discord | claude
+escríbele a Ana que baje la música | claude
+dile a Juan que cierre Discord | claude
+cuánto volumen tengo | claude
+qué canción es esta | claude
+resume esta página y ponla a la izquierda | claude
+abre Word y escribe una carta | claude
+cuando acabe el vídeo cierra Discord | claude
+pon Discord en pantalla completa y dime qué hora es | Discord completa; claude

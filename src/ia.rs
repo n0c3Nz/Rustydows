@@ -283,7 +283,8 @@ pub fn tools() -> Value {
         tool("cerrar", "Cierra las ventanas de esas apps. Cada una puede preguntar si guardar.", json!({ "apps": apps }), &["apps"]),
         tool("ordenar", "Coloca todas las ventanas que ya hay abiertas en una pantalla.", json!({ "como": one(&["mosaico", "plantilla", "minimizar_todo", "deshacer"]), "plantilla": s("Nombre, si es con plantilla"), "pantalla": scr }), &["como"]),
         tool("ventanas", "Lista de ventanas abiertas: id, app, título, pantalla y si está minimizada. Pídela solo si necesitas distinguir ventanas o saber qué hay abierto.", json!({}), &[]),
-        tool("ventana", "Hace algo con una ventana concreta de la lista.", json!({ "id": { "type": "integer" }, "hacer": one(&["traer", "minimizar", "cerrar", "colocar"]), "zona": one(&["entera", "izquierda", "derecha", "arriba", "abajo", "centro"]), "pantalla": scr }), &["id", "hacer"]),
+        tool("ventana", "Hace algo con una ventana: la de una app («app», sin pedir antes la lista), una concreta («id») o, sin nada, la de delante. «pantalla_completa» también vale para un vídeo del navegador.", json!({ "app": s("Nombre"), "id": { "type": "integer", "description": "De «ventanas», si la app tiene varias" }, "hacer": one(&["traer", "minimizar", "cerrar", "colocar", "maximizar", "restaurar", "pantalla_completa", "quitar_pantalla_completa"]), "zona": one(&["entera", "izquierda", "derecha", "arriba", "abajo", "centro"]), "pantalla": scr }), &["hacer"]),
+        tool("ajuste", "Abre directamente una página de la Configuración de Windows.", json!({ "pagina": one(&crate::llano::AJUSTES.map(|a| a.0)) }), &["pagina"]),
         tool("modo", "Modos o rutinas del usuario: apps colocadas, plantilla, fondo, perfil del GoXLR y lista de Spotify, de golpe. «poner» (con nombre vacío quita el que hay). «recordar»: guarda con ese nombre lo que el usuario tiene ahora a la vista («recuerda esto como directo»); si ya existe, lo actualiza. «cuando»: que se ponga solo a una hora, al abrir una app o al entrar en una llamada.", json!({ "nombre": s("Nombre del modo, o vacío"), "hacer": one(&["poner", "recordar", "cuando"]), "hora": s("Para «cuando»: 17:30"), "dias": s("Para «cuando»: «lunes a viernes», «sábado»… Sin él, todos"), "app": s("Para «cuando»: la app que lo dispara"), "llamada": { "type": "boolean", "description": "Para «cuando»: al entrar en una llamada" }, "nunca": { "type": "boolean", "description": "Para «cuando»: olvidar lo que tuviera puesto" } }), &["nombre"]),
         tool("volumen", "Volumen general o de una app.", json!({ "app": s("Sin ella, el general"), "nivel": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Solo si ha dicho a cuánto" }, "cambio": { "type": "integer", "minimum": -100, "maximum": 100, "description": "Subir o bajar desde donde esté, sin calcular el nivel: «un poco más bajo» es -10; «bastante más alto», 25" }, "silencio": { "type": "boolean" } }), &[]),
         tool("musica", "Controla lo que está sonando.", json!({ "hacer": one(&["pausa", "seguir", "siguiente", "anterior"]) }), &["hacer"]),
@@ -308,6 +309,7 @@ pub fn tools() -> Value {
         tool("pulsar", "Pulsa un elemento por su número; por su nombre exacto si aún no lo has visto pero sabes que saldrá (un menú, un botón de un diálogo); o un punto (x, y) de la última imagen. Devuelve lo que ha cambiado.", json!({ "numero": { "type": "integer" }, "nombre": s("En vez del número"), "x": { "type": "integer" }, "y": { "type": "integer" }, "como": { "type": "string", "enum": ["normal", "raton", "doble", "derecho", "encima"], "description": "«raton» si con normal no pasa nada" } }), &[]),
         tool("escribir", "Escribe en una casilla. Sin número ni nombre, donde esté el teclado. «intro» lo envía o busca.", json!({ "numero": { "type": "integer" }, "nombre": s("En vez del número"), "texto": s("Tal cual"), "borrar": { "type": "boolean", "description": "Quitar antes lo que haya" }, "intro": { "type": "boolean" } }), &["texto"]),
         tool("tecla", "Pulsa una tecla o combinación: «ctrl+t», «esc», «avpag», «alt+izquierda».", json!({ "teclas": s("La combinación"), "veces": { "type": "integer", "minimum": 1, "maximum": 20 } }), &["teclas"]),
+        tool("atajo", "Lo más corriente, de un toque y sin mirar antes. Con «app» la trae primero. Con «texto» (nueva_pestana, direccion, buscar_aqui, ir_a_chat) lo escribe y pulsa Intro: vale por tres llamadas.", json!({ "cual": one(&crate::llano::ATAJOS.map(|a| a.0)), "texto": s("Qué escribir detrás"), "app": s("Si no es la de delante"), "veces": { "type": "integer", "minimum": 1, "maximum": 20 } }), &["cual"]),
         tool("rueda", "Baja o sube por la página o la lista.", json!({ "hacia": one(&["abajo", "arriba"]), "numero": { "type": "integer", "description": "Algo que esté dentro de lo que hay que mover, si no es la página" }, "veces": { "type": "integer", "minimum": 1, "maximum": 10 } }), &["hacia"]),
         tool("arrastrar", "Coge algo con el clic, lo lleva y lo suelta: mover archivos o tarjetas, deslizadores, seleccionar un trozo de texto o de imagen, dibujar, recortar, cambiar de tamaño. Origen y destino, cada uno por su número o nombre, o por un punto (x, y) de la última imagen; el destino también puede ser «mover»: cuántos píxeles a la derecha y abajo. Para colocar ventanas enteras usa «ventana».", { let it = |d: &str, m: bool| { let mut p = json!({ "numero": { "type": "integer" }, "nombre": s("En vez del número"), "x": { "type": "integer" }, "y": { "type": "integer" } }); if m { p["mover"] = json!({ "type": "object", "properties": { "derecha": { "type": "integer" }, "abajo": { "type": "integer" } }, "description": "Desde donde se coge. En negativo, a la izquierda o arriba" }) } json!({ "type": "object", "description": d, "properties": p }) }; json!({ "de": it("Lo que se coge", false), "a": it("Dónde se suelta", true) }) }, &["de", "a"]),
         tool("esperar", "Espera y mira cómo está. Solo si ya has mirado y sigue cargando: las demás funciones ya esperan lo necesario.", json!({ "segundos": { "type": "integer", "minimum": 1, "maximum": 10 } }), &["segundos"]),
@@ -326,6 +328,7 @@ pub fn whole(name: &str, a: &Value) -> Oido { match name {
     "notas" if a["hacer"] != "leer" => Oido::Callado,
     "modo" if a["hacer"] != "poner" => Oido::Callado,
     "cerrar" => Oido::Calma,
+    "atajo" => match a["cual"].as_str().unwrap_or("") { "guardar" => Oido::Todo, _ if a["texto"].is_string() => Oido::Todo, "cerrar_pestana" | "deshacer" | "rehacer" | "seleccionar_todo" => Oido::Calma, _ => Oido::Pausa },
     "ventana" if a["hacer"] == "cerrar" => Oido::Calma,
     _ => Oido::Pausa,
 } }
@@ -345,8 +348,14 @@ pub fn read(name: &str, a: &Value, v: &Voc, put: bool) -> Result<Haz, String> {
         "ordenar" => match what { "mosaico" => Mosaico(at()?), "plantilla" => Plantilla(layout()?, at()?), "minimizar_todo" => Escritorio, "deshacer" => Deshacer, _ => return Err("Eso no se puede".into()) },
         "ventanas" => return Ok(Haz::Ventanas),
         "ventana" => {
-            let id = a["id"].as_i64().ok_or("Falta el id")? as isize;
+            use crate::llano::Ven as W;
             let z = zone();
+            let Some(id) = a["id"].as_i64().filter(|i| *i != 0).map(|i| i as isize) else {
+                let q = s("app").map(who).transpose()?;
+                return Ok(Haz::Orden(Ven(q, match what { "traer" => W::Trae, "minimizar" => W::Mini, "cerrar" => W::Cierra, "colocar" => W::Pon(z, at()?), "maximizar" => W::Grande, "restaurar" => W::Restaura, "pantalla_completa" => W::Completa(true), "quitar_pantalla_completa" => W::Completa(false), _ => return Err("Eso no se puede".into()) })))
+            };
+            if what == "maximizar" { return Ok(Haz::Ventana(id, 3, None, crate::llano::TODA)) }
+            if matches!(what, "restaurar" | "pantalla_completa" | "quitar_pantalla_completa") { return Err("Eso pídelo con «app» en vez de «id»".into()) }
             return Ok(Haz::Ventana(id, match what { "traer" => 0, "minimizar" => 1, "cerrar" => 2, "colocar" => 3, _ => return Err("Eso no se puede".into()) }, at()?, z))
         }
         "modo" if what == "recordar" => Recuerda(s("nombre").ok_or("Falta el nombre")?.chars().take(24).collect()),
@@ -386,7 +395,8 @@ pub fn read(name: &str, a: &Value, v: &Voc, put: bool) -> Result<Haz, String> {
             if t.is_empty() { return Err("Falta la orden".into()) }
             return Ok(Haz::Corre(crate::corre::pick(s("en").unwrap_or(""), &t)?, t, false))
         }
-        "mirar" | "pulsar" | "escribir" | "tecla" | "rueda" | "arrastrar" | "esperar" => {
+        "ajuste" => { let p = s("pagina").ok_or("Falta la página")?; Ajuste(crate::llano::AJUSTES.iter().position(|a| a.0 == p).or_else(|| crate::llano::ajuste(&plain(p))).ok_or(format!("No existe la página «{p}»"))?) }
+        "mirar" | "pulsar" | "escribir" | "tecla" | "atajo" | "rueda" | "arrastrar" | "esperar" => {
             use crate::manos::{self, Clic, En, Op, Ver};
             if !manos::on() { return Err("El modo libre está apagado. Se enciende en Ajustes > Claude y voz".into()) }
             let n = a["numero"].as_u64().map(|n| n as u32);
@@ -396,6 +406,7 @@ pub fn read(name: &str, a: &Value, v: &Voc, put: bool) -> Result<Haz, String> {
                 "mirar" => Op::Mirar(a["ventana"].as_i64().map(|w| w as isize), match s("que") { Some("texto") => Ver::Texto, Some("imagen") => Ver::Imagen, _ => Ver::Cosas }, s("buscar").unwrap_or("").chars().take(80).collect()),
                 "pulsar" => { let at = a["x"].as_i64().zip(a["y"].as_i64()).map(|(x, y)| (x.clamp(0, 9999) as i32, y.clamp(0, 9999) as i32)); let it = it(); if it.is_none() && at.is_none() { return Err("Falta el número o el nombre".into()) } Op::Pulsar(it, at, match s("como") { Some("raton") => Clic::Raton, Some("doble") => Clic::Doble, Some("derecho") => Clic::Derecho, Some("encima") => Clic::Encima, _ => Clic::Normal }) }
                 "escribir" => { let t: String = a["texto"].as_str().unwrap_or("").chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).take(4000).collect(); let wipe = a["borrar"] == true; if t.is_empty() && !wipe { return Err("Falta el texto".into()) } Op::Escribir(it(), t, wipe, a["intro"] == true) }
+                "atajo" => { let c = s("cual").ok_or("Falta cuál")?; let (v, t) = manos::combo(crate::llano::atajo(c).ok_or(format!("No existe el atajo «{c}»"))?)?; Op::Tecla(v, t, k(1, 20)) }
                 "tecla" => { let (v, t) = manos::combo(s("teclas").ok_or("Faltan las teclas")?)?; Op::Tecla(v, t, k(1, 20)) }
                 "arrastrar" => {
                     use crate::manos::{En, Sitio};
@@ -569,6 +580,7 @@ const HOW: &str = "Eres el ayudante de Rustydows, una barra de tareas de Windows
 const BASIC: &str = "- No puedes leer páginas ni el contenido de archivos, ni usar el ratón o el teclado, ni enviar mensajes o comprar. Eso se hace con el «modo libre», que el usuario puede encender en Ajustes > Claude y voz: si pide algo así, díselo.";
 const FREE: &str = "- Tienes el modo libre: puedes ver y manejar cualquier ventana con «mirar», «pulsar», «escribir», «tecla», «rueda» y «arrastrar» (coger con el clic y soltar en otro sitio). Úsalo solo si no hay una función directa: abrir, colocar, volumen, Spotify y lo demás van por la suya.
 - Para algo de internet, abre la dirección con «web» (si es una búsqueda, ve directo a los resultados) y pide «mirar» en la misma respuesta. Con una búsqueda basta: elige de lo que salga, sin repetirla con otras palabras. Se usa el navegador de siempre, con sus sesiones.
+- Lo corriente ya está preparado: «atajo» (pestañas, buscar en la página o en Discord, zoom, vídeo…) y «ventana» con «app». Van directos, sin «mirar» ni «ventanas» antes. Ejemplo: «busca precio en esta página» es solo atajo buscar_aqui con ese texto.
 - Cada acción te devuelve lo que ha cambiado: no hace falta mirar otra vez ni comprobar al final lo que ya se ha confirmado. Lo que sigue igual conserva su número.
 - A veces el mensaje ya trae lo que hay en la ventana de delante, con sus números: actúa directamente, sin mirarla otra vez.
 - Los paneles de la barra (notas, calendario, tareas) no se tocan con estas funciones: tienen las suyas.
@@ -823,6 +835,23 @@ fn draft(l: &str) -> Option<Value> {
     if q["method"] != "tools/call" { return answer(l, &mut 0, false) }
     Some(json!({ "jsonrpc": "2.0", "id": q["id"], "result": { "content": [{ "type": "text", "text": "Apuntado como borrador: no se ha hecho nada" }], "isError": false } }))
 }
+/// Las acciones preparadas se deshacen aquí en sus pasos: cada uno pasa por la barra como si lo hubiera pedido suelto, con sus permisos.
+fn pasos(name: &str, a: &Value) -> Vec<(String, Value)> {
+    let own = |a: &Value| vec![(name.to_string(), a.clone())];
+    if name != "atajo" { return own(a) }
+    let (c, t, app) = (a["cual"].as_str().unwrap_or(""), a["texto"].as_str().map(str::trim).filter(|t| !t.is_empty()), a["app"].as_str().map(str::trim).filter(|t| !t.is_empty()));
+    if crate::llano::atajo(c).is_none() { return own(a) }
+    let t = t.filter(|_| crate::llano::CON_TEXTO.contains(&c));
+    let mut v = vec![];
+    if let Some(p) = app { v.push(("ventana".into(), json!({ "app": p, "hacer": "traer" }))) }
+    let mut k = json!({ "cual": c });
+    if let Some(n) = a["veces"].as_u64().filter(|_| t.is_none()) { k["veces"] = json!(n) }
+    // Con texto no se empieza hasta saber que es ese: se escribe todo seguido
+    if t.is_some() { k["texto"] = json!("") }
+    v.push(("atajo".into(), k));
+    if let Some(t) = t { v.push(("escribir".into(), json!({ "texto": t, "intro": true }))) }
+    v
+}
 fn answer(l: &str, n: &mut usize, ear: bool) -> Option<Value> {
     let q: Value = serde_json::from_str(l).ok()?;
     let id = q.get("id").filter(|i| !i.is_null())?.clone();
@@ -841,15 +870,23 @@ fn answer(l: &str, n: &mut usize, ear: bool) -> Option<Value> {
             ok(json!({ "content": [{ "type": "text", "text": r }], "isError": false }))
         }
         "tools/call" => {
-            *n += 1;
             let turn = TURN.load(Relaxed);
-            let name = q["params"]["name"].as_str().unwrap_or("");
+            let mut last = (true, String::new());
+            for (name, args) in pasos(q["params"]["name"].as_str().unwrap_or(""), &q["params"]["arguments"]) {
+            let name = name.as_str();
+            *n += 1;
             let (good, t) = if turn != 0 && crate::manos::skip(name) { (false, crate::manos::SKIPPED.to_string()) } else if turn == 0 { (false, "El usuario lo ha parado".to_string()) } else if *n > if !crate::manos::on() { MANY } else if crate::manos::yolo() { MANY_YOLO } else { MANY_FREE } { (false, "Demasiados pasos: para y cuenta cómo ha quedado".into()) } else {
                 let (tx, rx) = channel();
-                post(Msg::Ia(Ev::Call(turn, name.into(), q["params"]["arguments"].clone(), tx)));
+                post(Msg::Ia(Ev::Call(turn, name.into(), args, tx)));
                 rx.recv_timeout(Duration::from_secs(100)).unwrap_or((false, "El usuario lo ha parado".into()))
             };
             if !good && (crate::manos::touches(name) || matches!(name, "abrir" | "web" | "ventana" | "abrir_archivo" | "mirar" | "esperar")) { crate::manos::fail() }
+            // Al primero que no se hace, se deja ahí
+            let stop = !good || t.starts_with("No se ha hecho");
+            last = (good, t);
+            if stop { break }
+            }
+            let (good, t) = last;
             let mut c = vec![json!({ "type": "text", "text": t })];
             if let Some(p) = crate::manos::picture().filter(|_| good) { c.push(json!({ "type": "image", "data": p, "mimeType": "image/jpeg" })) }
             ok(json!({ "content": c, "isError": !good }))
@@ -889,6 +926,24 @@ mod tests {
         assert_eq!(r("web", json!({ "direccion": "https://claude.ai/x?y=1" })), Ok(Haz::Web("https://claude.ai/x?y=1".into(), "Abrir claude.ai".into())));
         for d in ["principal", "izquierda", "derecha", "otra", "esta", "1", "pantalla 2", "la otra pantalla"] { assert!(matches!(o("ordenar", json!({ "como": "mosaico", "pantalla": d })), Mosaico(Some(_))), "{d}") }
     }
+    #[test] fn preparadas() {
+        use crate::llano::Ven as W;
+        assert!(matches!(o("ventana", json!({ "app": "Discord", "hacer": "pantalla_completa" })), Ven(Some(q), W::Completa(true)) if q.name == "Discord"));
+        assert_eq!(o("ventana", json!({ "hacer": "maximizar" })), Ven(None, W::Grande));
+        assert!(matches!(r("ventana", json!({ "id": 5, "hacer": "maximizar" })), Ok(Haz::Ventana(5, 3, None, _))) && r("ventana", json!({ "id": 5, "hacer": "restaurar" })).is_err());
+        assert_eq!(o("ajuste", json!({ "pagina": "Bluetooth" })), Ajuste(0));
+        assert!(r("ajuste", json!({ "pagina": "registro" })).is_err());
+        // Todos los atajos son teclas que se pueden pulsar
+        for a in crate::llano::ATAJOS { assert!(crate::manos::combo(a.1).is_ok(), "{}", a.0) }
+        for c in crate::llano::CON_TEXTO { assert!(crate::llano::atajo(c).is_some()) }
+        let n = |a: Value| super::pasos("atajo", &a).into_iter().map(|p| p.0).collect::<Vec<_>>().join(" ");
+        assert_eq!(n(json!({ "cual": "buscar_aqui", "texto": "precio", "app": "Opera" })), "ventana atajo escribir");
+        assert_eq!(n(json!({ "cual": "acercar", "veces": 3, "texto": "x" })), "atajo");
+        assert_eq!(super::pasos("volumen", &json!({ "nivel": 3 })), vec![("volumen".to_string(), json!({ "nivel": 3 }))]);
+        // Lo que escribe espera a la frase entera, y lo que solo mueve la vista, no
+        assert_eq!((whole("atajo", &json!({ "cual": "acercar" })), whole("atajo", &json!({ "cual": "buscar_aqui", "texto": "" })), whole("atajo", &json!({ "cual": "cerrar_pestana" }))), (Oido::Pausa, Oido::Todo, Oido::Calma));
+        assert_eq!(whole("ventana", &json!({ "app": "Discord", "hacer": "cerrar" })), Oido::Calma);
+    }
     /// Lo raro se rechaza con una explicación que sirva para corregirse.
     #[test] fn rechazos() {
         for (n, a) in [("abrir", json!({ "apps": [] })), ("abrir", json!({ "apps": ["Photoshop"] })), ("abrir", json!({ "apps": ["Discord"], "pantalla": "9" })), ("web", json!({ "direccion": "file:///C:/x.exe" })), ("web", json!({ "direccion": "javascript:alert(1)" })), ("web", json!({ "direccion": "ms-settings:about" })), ("abrir_archivo", json!({ "ruta": r"C:\Windows\System32\cmd.exe" })), ("modo", json!({ "nombre": "" })), ("recordatorio", json!({ "frase": "quién soy" })), ("comando", json!({})), ("pc", json!({ "hacer": "formatear" }))] { assert!(r(n, a.clone()).is_err(), "{n} {a}") }
@@ -907,7 +962,7 @@ mod tests {
         let v = answer(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#, &mut n, false).unwrap();
         assert_eq!((v["id"].as_i64(), v["result"]["protocolVersion"].as_str()), (Some(0), Some("2025-06-18")));
         let v = answer(r#"{"id":2,"method":"tools/list"}"#, &mut n, false).unwrap();
-        assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 22);
+        assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 23);
         // Sin petición en marcha no se hace nada
         assert_eq!(answer(r#"{"id":3,"method":"tools/call","params":{"name":"pc","arguments":{"hacer":"apagar"}}}"#, &mut n, false).unwrap()["result"]["isError"], true);
     }

@@ -226,7 +226,7 @@ Con Claude activado viene encendida; se cambia en Ajustes > Claude y voz > «Con
 - Gasta más de tu plan y ocupa unos 480 MB mientras hablas; se cierran solos al minuto y medio de acabar. Se apaga en Ajustes > Claude y voz > «Adelantarse mientras hablas».
 - Con Ollama, los tres usan tu modelo de Ollama.
 
-**Laya, en pruebas.** Es un modelo pequeño que corre en tu gráfica y decide lo más sencillo nada más oír la palabra que lo aclara: volumen, música y poner a un lado, maximizar o pasar a la otra pantalla una ventana abierta que nombres. En una RTX 3080 Ti tarda 5 ms por palabra.
+**Laya, en pruebas.** Es un modelo pequeño que corre en tu gráfica y decide lo más sencillo nada más oír la palabra que lo aclara: volumen, música, temporizadores, abrir o cerrar una app, y poner a un lado, maximizar o pasar a la otra pantalla la ventana que nombres o la que tengas delante. En una RTX 3080 Ti tarda 5 ms por palabra.
 
 - No viene con Rustydows: solo aparece si están `laya.onnx` y `laya.bin` en la carpeta `laya`, junto a tus ajustes. Lo ejecuta el motor que ya trae Windows 11, sin internet.
 - Ocupa unos 350 MB de la memoria de la gráfica mientras conversas. Se cierra al minuto y medio de acabar, y en cuanto algo ocupa la pantalla entera.
@@ -234,13 +234,17 @@ Con Claude activado viene encendida; se cambia en Ajustes > Claude y voz > «Con
 
 **Quién hace cada cosa.** Cada paso lleva al final el icono y el nombre de quien lo ha hecho: Barra (lo ha entendido ella sola), Laya, Haiku (uno de los que se adelantan) o Claude (el de la conversación). Con Ollama salen «Ayudante» y «Ollama». La respuesta escrita lleva delante el icono de quien contesta.
 
+**Lo que Claude tiene preparado.** Cuando sí le toca, va directo a lo corriente sin mirar antes la ventana: la de una app por su nombre, páginas de la Configuración de Windows y, con el modo libre, pestañas, buscar en la página, zoom y vídeo. «Busca precio en esta página» es un solo paso suyo. Pasan por los mismos permisos que lo demás.
+
 **Corregirle.** Al oír «no», «mejor», «espera» y parecidos, se frena en el acto; al acabar tu frase sigue por donde le digas, sin empezar de cero. «Para» lo deja del todo. Lo que ya estaba hecho se queda. Si solo añades algo, no se frena: lo hace a continuación.
 
 **Terminar.** Di «gracias» o «ya está», pulsa `Esc` u otra vez `Win + J`, o no digas nada: a los 12 segundos de acabar (6 en una llamada) el micro se cierra solo. Una línea en la isla va marcando lo que queda. Si cierras el micro mientras trabaja, acaba lo que estaba haciendo; con `Win + J` vuelves a hablarle sin pararlo.
 
 Mientras el micro está abierto se transcribe todo lo que oiga, también a quien tengas al lado. Claude ignora lo que no parece ir con él, pero ya le ha llegado.
 
-Lo claro lo hace la barra sola, en unas dos décimas (lo que lleva texto libre, algo más de medio segundo): abrir, colocar, volumen, música, modos, plantillas, recordatorios, tareas y temporizadores. Con el modo libre, también esto en la ventana que tengas delante:
+Lo claro lo hace la barra sola, en unas dos décimas (lo que lleva texto libre, algo más de medio segundo): abrir, colocar, volumen, música, modos, plantillas, recordatorios, tareas y temporizadores. También las ventanas, nombrando la app o diciendo «esto»: «pon Discord en pantalla completa», «maximiza Spotify», «tráeme el Discord», «minimiza Discord», «ponme esto a la derecha». «Pantalla completa» llena la pantalla sin tapar la barra; en el navegador es la de verdad (`F11`, o la del vídeo). Y «abre los ajustes de bluetooth», «haz una captura» o «bloquea el PC». Puedes dar el motivo («…que no lo veo»): no lo toma por otro encargo.
+
+Con el modo libre, también esto en la ventana que tengas delante:
 
 | Di | Hace |
 |---|---|

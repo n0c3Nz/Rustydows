@@ -94,7 +94,7 @@ static BAD: Mutex<Option<Instant>> = Mutex::new(None);
 pub fn fail() { if let Ok(mut b) = BAD.lock() { *b = Some(Instant::now()) } }
 pub fn clean() { BAR.store(false, Relaxed); if let Ok(mut b) = BAD.lock() { *b = None } }
 /// Lo que toca la ventana.
-pub fn touches(name: &str) -> bool { matches!(name, "pulsar" | "escribir" | "tecla" | "rueda" | "arrastrar") }
+pub fn touches(name: &str) -> bool { matches!(name, "pulsar" | "escribir" | "tecla" | "atajo" | "rueda" | "arrastrar") }
 /// Si hay que saltarse esta función. Mirar lo arregla, salvo que la mirada ya viniera en la misma tanda que lo que ha fallado.
 pub fn skip(name: &str) -> bool {
     let Ok(mut b) = BAD.lock() else { return false };

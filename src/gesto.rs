@@ -110,7 +110,7 @@ pub fn busca(text: &str) -> Option<(String, &'static str)> {
     let mut to = n.len();
     while to > i && matches!(n[to - 1].as_str(), "" | "porfa" | "gracias") { to -= 1 }
     if to >= i + 2 && n[to - 2] == "por" && n[to - 1] == "favor" { to -= 2 }
-    let place = |w: &str| Some(match w { "youtube" => "youtube", "google" | "internet" | "navegador" => "google", "wikipedia" => "wikipedia", "maps" => "maps", _ => return None });
+    let place = |w: &str| Some(match w { "youtube" => "youtube", "google" | "internet" | "navegador" | "chrome" | "opera" | "firefox" | "edge" => "google", "wikipedia" => "wikipedia", "maps" => "maps", _ => return None });
     let mut at = None;
     // Al final o justo detrás: «busca en YouTube…», «busca … en la Wikipedia»
     let head = |i: usize| { if n.get(i).map(String::as_str) != Some("en") { return None } let j = i + 1 + n.get(i + 1).is_some_and(|w| matches!(w.as_str(), "la" | "el" | "google")) as usize; for j in [j, i + 1] { if let Some(p) = n.get(j).and_then(|w| place(w)) { return Some((j + 1, p)) } } None };

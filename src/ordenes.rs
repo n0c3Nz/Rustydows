@@ -23,6 +23,8 @@ pub enum Orden {
     Varias(Vec<Orden>),
     Tarea(String), Evento(String),
     /** Teclas y gestos en lo que haya delante. */ Mano(crate::gesto::Gesto), /** Buscar algo: qué y dónde. */ Busca(String, &'static str),
+    /// Algo con la ventana de una app o, sin ella, con la de delante. Una página de Ajustes de Windows. El recorte de pantalla de Windows.
+    Ven(Option<Quien>, crate::llano::Ven), Ajuste(usize), Recorte,
 }
 use Orden::*;
 
@@ -166,6 +168,8 @@ impl Orden {
             SinModo => ("o_x", "Quitar el modo".into(), "Todo vuelve a como estaba".into()),
             Mano(g) => { let (i, t) = g.show(); (i, t, String::new()) }
             Busca(q, e) => ("web", format!("Buscar «{q}»"), match *e { "google" => "Google", "youtube" => "YouTube", "wikipedia" => "Wikipedia", _ => "Google Maps" }.into()),
+            Ven(q, v) => { let (i, t) = v.show(q.as_ref().map_or("La ventana", |q| &q.name)); (i, t, match v { crate::llano::Ven::Pon(_, at @ Some(_)) => wher(st, *at), _ => String::new() }) }
+            Ajuste(k) => ("o_open", format!("Ajustes de Windows: {}", crate::llano::AJUSTES[*k % crate::llano::AJUSTES.len()].0), String::new()), Recorte => ("o_open", "Recorte de pantalla".into(), String::new()),
             Tarea(t) => ("o_todo", t.clone(), "Añadir a las tareas".into()),
             Evento(t) => { let p = parse_event(t, n); ("campana", p.title.clone(), format!("Recordatorio · {}{}", p.date.unwrap_or(n.date).largo(), p.time.map_or(String::new(), |h| format!(" a las {}", hhmm(h))))) }
         }

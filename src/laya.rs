@@ -1,6 +1,7 @@
 //! Laya: un modelo pequeño que lee la frase en la gráfica, palabra a palabra, y dice en unas centésimas de qué va.
 //! No escribe nada: solo elige entre unas pocas órdenes. Es opcional: sin su carpeta junto a los ajustes, la barra va igual que siempre.
 //! Lo ejecuta el motor de Windows (Windows ML), en un proceso aparte que solo vive mientras se conversa.
+use crate::llano::{Ven, TODA};
 use crate::bus::{post, Msg};
 use crate::ia::{Ev, Haz};
 use crate::ordenes::Orden;
@@ -205,15 +206,20 @@ fn limpio(t: &str) -> String {
 /// Lo que haría la barra con lo que ha entendido. Los nombres y las cantidades los pone la barra: Laya no los sabe.
 /// `abierta` dice si esa app tiene alguna ventana.
 pub fn haz(k: usize, dicho: &str, voc: &crate::habla::Voc, abierta: impl Fn(&crate::habla::Quien) -> bool) -> Option<Haz> {
-    let t = crate::directo::flat(dicho);
+    let t = queja(&crate::directo::flat(dicho));
     let w: Vec<&str> = t.split(' ').collect();
     // Con un «no» o un «mejor» por medio, que lo lea entero alguien que sepa
     if w.iter().any(|w| crate::carril::vuelta(w)) { return None }
     let apps = voc.nombradas(dicho);
-    let pon = |c: crate::habla::Como| match &apps[..] { [q] if abierta(q) => Some(Orden::Abrir(vec![q.clone()], c)), _ => None };
+    // Sin nombrar ninguna app, solo si ha dicho «esto» o «lo»: es la de delante
+    let esto = w.iter().any(|w| matches!(*w, "esto" | "esta" | "este" | "lo") || w.len() > 4 && (w.ends_with("lo") || w.ends_with("mela")));
+    let pon = |c: crate::habla::Como| match &apps[..] { [q] if abierta(q) => Some(Orden::Abrir(vec![q.clone()], c)), [] if esto => Some(Orden::Ven(None, Ven::Pon(c.zone.unwrap_or(TODA), c.at))), _ => None };
+    let has = |v: &[&str]| w.iter().any(|w| v.contains(w));
     let zona = |z: [f32; 4]| crate::habla::Como { zone: Some(z), ..Default::default() };
     let o = match CLASES[k] {
         c @ ("sube" | "baja") => {
+            // Lo que no es de este PC, o es el micro
+            if has(&["tele", "television", "movil", "telefono", "radio", "alarma", "timbre", "micro", "microfono", "brillo", "limite"]) { return None }
             // Ha dicho a cuánto: eso lo cuenta la barra o Claude
             if !crate::carril::vago(&t) { return None }
             let by = if w.iter().any(|w| matches!(*w, "mucho" | "bastante" | "muchisimo")) { 25 } else { 10 } * if c == "sube" { 1 } else { -1 };
@@ -223,9 +229,23 @@ pub fn haz(k: usize, dicho: &str, voc: &crate::habla::Voc, abierta: impl Fn(&cra
         // «Corta el Discord» no va de música
         "pausa" | "sigue" | "siguiente" | "anterior" if apps.iter().any(|q| !q.name.to_lowercase().contains("spotify")) => return None,
         "pausa" => Orden::Suena(0), "sigue" => Orden::Suena(1), "siguiente" => Orden::Suena(2), "anterior" => Orden::Suena(3),
+        // Tiene que haberlo dicho: a media frase, «quita Discord de pantalla…» se le parece
+        "izquierda" | "derecha" | "otra" if has(&["quita", "quitame", "sal", "salte"]) => return None,
+        "izquierda" if !has(&["izquierda", "izquierdo"]) => return None,
+        "derecha" if !has(&["derecha", "derecho"]) => return None,
+        "otra" if !has(&["otra", "otro", "segunda", "segundo", "monitor"]) => return None,
         "izquierda" => pon(zona([0.0, 0.0, 0.5, 1.0]))?,
         "derecha" => pon(zona([0.5, 0.0, 0.5, 1.0]))?,
-        "maximiza" => pon(zona([0.0, 0.0, 1.0, 1.0]))?,
+        "maximiza" if has(&["quita", "quitame", "sal", "salte", "mas", "letra", "zoom", "micro", "microfono", "volumen", "sonido", "audio"]) => return None,
+        "maximiza" => { let v = if has(&["completa", "entera"]) { Ven::Completa(true) } else { Ven::Grande }; match &apps[..] { [q] => Orden::Ven(Some(q.clone()), v), [] if esto => Orden::Ven(None, v), _ => return None } }
+        // Con algo más dentro («y», un sitio, otra cosa que hacer) no es solo abrirla
+        "abre" if has(&["y", "pantalla", "completa", "monitor", "otra", "otro", "izquierda", "derecha", "izquierdo", "derecho", "arriba", "abajo", "lado", "mitad", "centro", "quita", "quitame", "grande", "modo", "ajustes", "configuracion", "volumen"]) => return None,
+        "abre" => match &apps[..] { [q] => Orden::Abrir(vec![q.clone()], Default::default()), _ => return None },
+        // «Quita Spotify» puede ser solo de en medio
+        "cierra" if !w.iter().any(|w| w.starts_with("cierr") || w.starts_with("cerr")) => return None,
+        "cierra" if has(&["y", "pestana", "ventana", "de", "sesion"]) => return None,
+        "cierra" => match &apps[..] { [q] if abierta(q) => Orden::Cerrar(vec![q.clone()]), _ => return None },
+        "tempo" => Orden::Tempo(crate::llano::rato(dicho, voc)?),
         "otra" => pon(crate::habla::Como { at: Some(voc.donde("la otra pantalla")?), ..Default::default() })?,
         _ => return None,
     };
@@ -245,12 +265,16 @@ mod tests {
         assert_eq!(h("baja", "ponlo más flojito"), Some(Orden::Sube(-10)));
         assert_eq!(h("sube", "dale bastante más caña"), Some(Orden::Sube(25)));
         // Con una cantidad, un «no» o algo que no sabe hacer, se queda quieta
-        for (c, t) in [("baja", "ponlo a veinte"), ("baja", "ponlo flojito no espera"), ("tempo", "avísame en un rato"), ("cierra", "quita Spotify de ahí"), ("nada", "ayer estuve"), ("izquierda", "colócamelo al lado izquierdo")] { assert_eq!(h(c, t), None, "{t}") }
+        for (c, t) in [("baja", "ponlo a veinte"), ("baja", "ponlo flojito no espera"), ("tempo", "avísame en un rato"), ("cierra", "quita Spotify de ahí"), ("nada", "ayer estuve"), ("nota", "colócamelo al lado izquierdo"), ("otra", "quita Discord de pantalla"), ("maximiza", "hazlo más grande")] { assert_eq!(h(c, t), None, "{t}") }
         assert!(matches!(h("izquierda", "colócame el Spotify al lado izquierdo"), Some(Orden::Abrir(q, c)) if q.len() == 1 && q[0].name == "Spotify" && c.zone == Some([0.0, 0.0, 0.5, 1.0])));
         // Sin ventana que mover, o con dos nombres, no se la juega
         assert_eq!(h("izquierda", "colócame el Steam al lado izquierdo"), None);
         assert_eq!(h("izquierda", "colócame el Spotify y el Discord al lado izquierdo"), None);
         assert!(matches!(h("baja", "ponme el Spotify más flojito"), Some(Orden::VolApp(q, Some(-10), 0)) if q.name == "Spotify"));
+        assert_eq!(h("izquierda", "colócamelo al lado izquierdo"), Some(Orden::Ven(None, Ven::Pon([0.0, 0.0, 0.5, 1.0], None))));
+        assert_eq!(h("sube", "no se oye nada, súbelo"), Some(Orden::Sube(10)));
+        assert_eq!(h("tempo", "ponme diez minutos para la pasta"), Some(Orden::Tempo(600)));
+        assert!(matches!(h("cierra", "ciérrame ya el Spotify ese"), Some(Orden::Cerrar(_))) && matches!(h("abre", "ábreme el Spotify que lo necesito"), Some(Orden::Abrir(..))) && h("abre", "abre el Spotify y busca algo").is_none());
         assert_eq!(h("pausa", "deja de sonar"), Some(Orden::Suena(0)));
         assert_eq!(h("pausa", "corta el Discord ya"), None);
         assert_eq!(h("pausa", "corta el Spotify"), Some(Orden::Suena(0)));
@@ -299,3 +323,53 @@ mod tests {
         assert!(same * 100 >= r.len() * 99);
     }
 }
+/// «No se oye» o «no me gusta» no es arrepentirse, y «para la pasta» no es parar.
+pub fn queja(t: &str) -> String {
+    let mut t = format!("{t} ");
+    for x in ["se oye", "se escucha", "oigo", "escucho", "me gusta", "me entero", "me mola"] { t = t.replace(&format!("no {x} "), &format!("{x} ")) }
+    for x in ["la", "el", "los", "las", "mi", "que", "un", "una"] { t = t.replace(&format!("para {x} "), &format!("pa {x} ")) }
+    t.trim().into()
+}
+/// Lo que puede seguir con algo que lo cambie, o no tiene vuelta atrás: se espera a que se calle.
+pub fn espera(h: &Haz) -> bool { matches!(h, Haz::Orden(Orden::Cerrar(_) | Orden::Tempo(_))) }
+/// Suena a algo de la página de delante, pero no va de ella: nombra una app, o es del sonido.
+pub fn ajena(k: usize, dicho: &str, voc: &crate::habla::Voc) -> bool {
+    let t = crate::directo::flat(dicho);
+    let page = t.split(' ').any(|w| matches!(w, "pagina" | "web" | "pestana" | "lista" | "scroll" | "chat" | "texto" | "enlace" | "boton" | "comentarios" | "abajo" | "arriba" | "pulsa" | "clic" | "click" | "primero" | "segundo" | "ultimo" | "mensaje" | "correo"));
+    !page && match CLASES[k] { "sube" | "baja" | "pausa" | "tempo" => true, "izquierda" | "derecha" | "otra" | "maximiza" => true, "abre" | "cierra" => voc.nombradas(dicho).len() == 1, _ => false }
+}
+/// Quién contesta a cada frase de `pruebas/frases.txt`: la barra, Laya o ninguno de los dos. RUSTY_LAYA es la carpeta del modelo; sin ella, solo la barra.
+#[cfg(test)]
+mod cobertura {
+    use super::*;
+    use crate::directo::{show, Toca, Vivo};
+    #[test] #[ignore] fn cobertura() {
+        let m = std::env::var_os("RUSTY_LAYA").map(|p| Motor::new(&PathBuf::from(p)).unwrap());
+        let (mut n, mut quien) = (0, [0; 3]);
+        for l in std::fs::read_to_string(std::env::var("RUSTY_FRASES").unwrap_or(concat!(env!("CARGO_MANIFEST_DIR"), "/pruebas/frases.txt").into())).unwrap().lines() {
+            if l.starts_with('#') { println!("{l}"); continue }
+            let Some((t, want)) = l.split_once(" | ") else { continue };
+            let mut voc = crate::habla::sample(); voc.manos = true; voc.charla = true;
+            let (mut v, mut out, mut done) = (Vivo::default(), vec![], false);
+            let w: Vec<&str> = t.split(' ').collect();
+            let mut k = 1;
+            for q in w.iter().map(|_| 60).chain([210, 310, 640, 1300]) {
+                v.hear(&w[..k.min(w.len())].join(" ")); k += 1;
+                while let Some(t) = v.next(&voc, q, false) { out.push(if matches!(t, Toca::Claude(_)) { "C".into() } else { format!("B {}", show(&t)) }) }
+                let mio = v.suyo().join(" ");
+                if let Some(m) = m.as_ref().filter(|_| !done && crate::carril::merece(v.toks()) && !crate::directo::corrige(v.toks()) && crate::directo::flat(&mio).split(' ').count() > 1) {
+                    if voc.parse(&mio).is_some_and(|v| crate::directo::sola(&v)) { continue }
+                    if let Some((c, p)) = m.lee(&mio).unwrap() { if p >= SEGURA { if let Some(h) = haz(c, &mio, &voc, |_| true).filter(|h| (!crate::manos::about_here(&v.said()) || ajena(c, &mio, &voc)) && (!espera(h) || q >= 640)) { done = true; out.push(format!("L {}", crate::laya::breve(&h))); if let Haz::Orden(o) = h { v.hecha(vec![o]) } } } }
+                }
+            }
+            let who = if out.iter().any(|o| o.starts_with('L')) { 1 } else if out.iter().any(|o| o.starts_with('B')) { 0 } else { 2 };
+            quien[who] += 1; n += 1;
+            println!("{} {t}  →  {}   [{want}]", ["barra ", "laya  ", "CLAUDE"][who], out.join(" · "));
+        }
+        println!("de {n}: barra {}, Laya {}, Claude {}", quien[0], quien[1], quien[2]);
+    }
+}
+#[cfg(test)]
+pub fn breve(h: &Haz) -> String { match h { Haz::Orden(o) => show_orden(o), h => format!("{h:?}") } }
+#[cfg(test)]
+fn show_orden(o: &Orden) -> String { crate::directo::show(&crate::directo::Toca::Haz(vec![o.clone()], false)) }

@@ -117,10 +117,16 @@ fn pronto(h: &Haz) -> bool {
     fn o(o: &Orden) -> bool { match o { Orden::Varias(v) => !v.is_empty() && v.iter().all(pronto_o), x => pronto_o(x) } }
     match h { Haz::Orden(x) => o(x), Haz::Ventana(_, k, ..) => *k != 2, Haz::Spoti(p) => p.is_some(), _ => false }
 }
-fn pronto_o(o: &Orden) -> bool { matches!(o, Orden::Abrir(..) | Orden::Volumen(_) | Orden::Silencio(_) | Orden::Sube(_) | Orden::VolApp(..) | Orden::Calla(..) | Orden::Suena(_) | Orden::Modo(_) | Orden::Plantilla(..) | Orden::Mosaico(_) | Orden::Fondo(_) | Orden::Tempo(1..) | Orden::Panel(_) | Orden::Spoti(_)) }
+fn pronto_o(o: &Orden) -> bool { matches!(o, Orden::Abrir(..) | Orden::Volumen(_) | Orden::Silencio(_) | Orden::Sube(_) | Orden::VolApp(..) | Orden::Calla(..) | Orden::Suena(_) | Orden::Modo(_) | Orden::Plantilla(..) | Orden::Mosaico(_) | Orden::Fondo(_) | Orden::Tempo(1..) | Orden::Panel(_) | Orden::Spoti(_) | Orden::Ajuste(_)) || matches!(o, Orden::Ven(_, v) if *v != crate::llano::Ven::Cierra) }
 /// Lo mismo, dicho de otra manera: «un poco más bajo» es 30 o 25.
 pub fn casi(a: &Haz, b: &Haz) -> bool {
+    use crate::llano::{Ven, TODA};
+    let big = |v: &Ven| matches!(v, Ven::Completa(true) | Ven::Grande);
     match (a, b) {
+        // «En grande» se puede pedir de varias maneras
+        (Haz::Orden(Orden::Ven(Some(p), x)), Haz::Orden(Orden::Ven(Some(q), y))) => p.name == q.name && (x == y || big(x) && big(y)),
+        (Haz::Orden(Orden::Ven(Some(p), x)), Haz::Orden(Orden::Abrir(q, c))) => q.len() == 1 && p.name == q[0].name && c.at.is_none() && !c.tile && (big(x) || *x == Ven::Trae && !c.max) && c.zone.is_none_or(|z| z == TODA && big(x)),
+        (Haz::Orden(Orden::Abrir(q, c)), Haz::Orden(Orden::Ven(Some(p), x))) => q.len() == 1 && p.name == q[0].name && (*x == Ven::Trae || big(x) && (c.max || c.zone == Some(TODA))),
         (Haz::Orden(Orden::Volumen(x)), Haz::Orden(Orden::Volumen(y))) => x.abs_diff(*y) <= 10,
         (Haz::Orden(Orden::Sube(x)), Haz::Orden(Orden::Sube(y))) => x.signum() == y.signum(),
         (Haz::Orden(Orden::VolApp(p, Some(x), _)), Haz::Orden(Orden::VolApp(q, Some(y), _))) => p.name == q.name && x.signum() == y.signum(),
@@ -148,10 +154,10 @@ pub fn vago(now: &str) -> bool {
 /// Una palabra que puede darle la vuelta a lo dicho.
 pub fn vuelta(w: &str) -> bool { matches!(w, "no" | "mejor" | "espera" | "perdon" | "digo" | "para" | "nono") }
 /// Dónde empieza el motivo: «quita la música | que me están llamando». Lo de antes ya es la orden entera.
-fn motivo(v: &[&str]) -> Option<usize> {
+pub fn motivo(v: &[&str]) -> Option<usize> {
     (2..v.len()).find(|&k| match v[k] {
         "porque" => true,
-        "que" => !matches!(v[k - 1], "lo" | "la" | "el" | "los" | "las" | "algo" | "asi" | "digo" | "quiero" | "de") && v.get(k + 1).is_some_and(|w| matches!(*w, "me" | "nos" | "te" | "ya" | "voy" | "vamos" | "tengo" | "estoy" | "hay" | "esta" | "estan" | "luego" | "es" | "quiero")),
+        "que" => !matches!(v[k - 1], "lo" | "la" | "el" | "los" | "las" | "algo" | "asi" | "digo" | "quiero" | "de") && v.get(k + 1).is_some_and(|w| matches!(*w, "me" | "nos" | "te" | "ya" | "voy" | "vamos" | "tengo" | "estoy" | "hay" | "esta" | "estan" | "luego" | "es" | "quiero") || *w == "no" && v.get(k + 2).is_some_and(|w| !matches!(*w, "que" | "mejor"))),
         "para" => v.get(k + 1).is_some_and(|w| w.len() > 5 && ["arme", "erme", "irme", "arnos", "ernos", "irnos"].iter().any(|e| w.ends_with(e))),
         _ => false,
     })
