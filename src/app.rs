@@ -203,6 +203,8 @@ impl App {
         crate::manos::LIBRE.store(st.cfg.ia && st.cfg.ia_libre, Relaxed);
         crate::manos::TURBO.store(st.cfg.pide() > 0, Relaxed);
         crate::manos::YOLO.store(st.cfg.ia_yolo, Relaxed);
+        crate::ollama::PIENSA.store(st.cfg.ia_piensa, Relaxed);
+        st.ol_key = crate::ollama::key().is_some();
         hook::ALTTAB.store(st.cfg.alt < 3, Relaxed);
         let rx = init(main);
         let (mt, mr) = channel(); com_thread("musica", false, move || media::run(mr));
@@ -401,6 +403,7 @@ impl App {
                 Msg::Sys(s) => { let vis = self.st.sys.online != s.online || self.st.sys.wifi != s.wifi || self.st.sys.bat != s.bat || self.open_panel().is_some(); self.st.sys = s; if vis { self.dirty() } }
                 Msg::Vol(v, mu, mine) => { if (self.st.vol - v).abs() > 0.001 || self.st.mute != mu { self.st.vol = v; self.st.mute = mu; if !mine && !self.panel_is(&[P::Control, P::Music]) { self.osd(None, v, mu, false) } self.dirty() } }
                 Msg::Encargo(id, ev) => self.charged(id, ev),
+                Msg::Ollama(n, p, think) => if n == self.st.ol_n { if matches!(p, crate::ollama::Prueba::Bien(_)) && think != self.st.cfg.ia_piensa { self.st.cfg.ia_piensa = think; self.dirty_cfg = true; crate::ollama::PIENSA.store(think, Relaxed); if self.st.ollama() { self.ia_again() } } self.st.ol_test = p; self.dirty() },
                 Msg::Listas(v) => { self.st.listas = v; self.dirty() }
                 Msg::Learn(n, pages, list) => if let Some(m) = self.st.cfg.modos.iter_mut().find(|m| m.name == n) {
                     for (k, p) in pages { if let Some(a) = m.apps.get_mut(k).filter(|a| a.pages.is_empty()) { a.pages = vec![p] } }
@@ -616,10 +619,10 @@ impl App {
     }
     /// Lo pone en marcha. Dice por qué no, si no se puede.
     fn charge(&mut self, t: &str) -> std::result::Result<(), String> {
-        if !self.st.cfg.ia { return Err("Enciende Claude en Aspecto para poder hacer encargos".into()) }
+        if !self.st.cfg.ia { return Err("Enciende Claude en Ajustes > Claude y voz para poder hacer encargos".into()) }
         if self.st.encargos.iter().filter(|e| e.end.is_none()).count() >= encargos::MAX { return Err(format!("Ya hay {} en marcha. Espera a que acabe uno o páralo", encargos::MAX)) }
         self.enc_n += 1;
-        self.st.encargos.push(encargos::Encargo::new(self.enc_n, t, &self.st.cfg.ia_modelo));
+        self.st.encargos.push(encargos::Encargo::new(self.enc_n, t, &self.st.modelo()));
         encargos::trim(&mut self.st.encargos);
         self.dirty();
         Ok(())
@@ -770,7 +773,7 @@ impl App {
         if let Ok(v) = std::env::var("RUSTY_PIDE") { if self.st.ia.as_ref().is_none_or(|c| c.end.is_some()) && self.ticks > 6 { let k = self.ia_n as usize; if let Some(t) = v.split(';').nth(k) { let t = t.to_string();
             // «q:» lo escribe en el buscador del centro y pulsa Intro
             if let Some(q) = t.strip_prefix("q:") { self.ia_n += 1; self.mid_open(Face::Find); self.st.search.set(q); self.st.find(false); eprintln!("filas: {:?}", self.st.results.iter().take(3).map(|e| (e.kind, e.name.clone())).collect::<Vec<_>>()); self.mid_go(0, 0); return }
-            if k == 0 && self.st.ia.is_none() { ia::send(ia::Cmd::Warm(self.st.cfg.ia_modelo.clone(), false)) } self.ia_ask(&t, &[t.clone()]) } } }
+            if k == 0 && self.st.ia.is_none() { ia::send(ia::Cmd::Warm(self.st.modelo(), false)) } self.ia_ask(&t, &[t.clone()]) } } }
         if std::env::var("RUSTY_VOZ").is_ok_and(|v| self.st.voz.is_none() && self.wait.is_none() && self.queue.is_empty() && self.st.ia.as_ref().is_none_or(|c| c.end.is_some() || c.q.is_some()) && self.ticks % 4 == 3 && { static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0); N.fetch_add(1, Relaxed) < v.split(';').count() }) { self.talk(true) }
         self.ticks = self.ticks.wrapping_add(1);
         if let Some(c) = &mut self.alt { c.prune(); let none = c.items.is_empty();
@@ -855,6 +858,7 @@ impl App {
         self.tray_menu = false;
         if matches!(p, P::Zones | P::ZoneEdit) { if p == P::Zones { let h = self.bars[b].hmon.0 as isize; let was = self.st.zone_to.filter(|_| back); self.st.zone_to = if self.st.cfg.zone_all { None } else { was.or(self.st.screens.iter().position(|s| s.h == h)) } } let (wk, ..) = shell::monitor(self.st.zone_to.and_then(|k| self.st.screens.get(k)).map_or(self.bars[b].hmon, |s| HMONITOR(s.h as _))); self.st.aspect = (wk[2] - wk[0]) as f32 / (wk[3] - wk[1]).max(1) as f32; self.st.can_undo = !self.before.is_empty() }
         self.st.focus = match p { P::Launcher => { self.st.search.set(""); self.st.results.clear(); Some(Field::Search) } P::Notes if !self.st.notes.is_empty() => Some(Field::Note), P::Calendar => Some(Field::Cal), P::CallLink if !matches!(self.st.link, discord::Link::On(_)) => Some(Field::Cid), P::ModoWeb => { self.st.web_at = modos::web_first(&self.st); self.st.web_ed.set(""); self.st.web_at.map(|_| Field::Web) } _ => None };
+        if p == P::AjClaude { let m = self.st.cfg.ia_ollama.clone(); self.st.ol_mod_ed.set(&m); self.st.ol_key_ed.set(""); self.st.ol_key = crate::ollama::key().is_some(); if self.st.ol_test == crate::ollama::Prueba::Va { self.st.ol_test = Default::default(); self.st.ol_n += 1 } }
         self.blink();
         if p == P::Music { self.mus_read() }
         // Pruebas: sin quitar el teclado a quien lo tenga
@@ -867,8 +871,24 @@ impl App {
             let _ = SetFocus(Some(hwnd));
         }
     }
+    /// Guarda el modelo y la clave de Ollama que se hayan escrito.
+    fn ol_done(&mut self) {
+        if !self.panel_is(&[P::AjClaude]) { return }
+        let (m, k) = (crate::ollama::clean_model(&self.st.ol_mod_ed.text), crate::ollama::clean_key(&self.st.ol_key_ed.text));
+        let mut new = false;
+        if m != self.st.cfg.ia_ollama { self.st.cfg.ia_ollama = m; self.st.cfg.ia_piensa = false; crate::ollama::PIENSA.store(false, Relaxed); self.dirty_cfg = true; new = true }
+        if k.len() > 7 {
+            self.st.ol_key_ed.set("");
+            if self.st.focus == Some(Field::OlKey) { self.st.focus = None }
+            if crate::ollama::set_key(Some(&k)) { self.st.ol_key = true; new = true } else { self.st.ol_test = crate::ollama::Prueba::Mal("No se ha podido guardar la clave".into()); return self.dirty() }
+            // Se ha pegado desde el portapapeles: que no se quede en el historial
+            let gone: Vec<u64> = self.st.clips.iter().filter(|c| c.text.trim() == k).map(|c| c.id).collect();
+            if !gone.is_empty() { self.st.clips.retain(|c| !gone.contains(&c.id)); self.clip_save(gone) }
+        }
+        if new { self.st.ol_n += 1; self.st.ol_test = Default::default(); if self.st.cfg.ia_fuente == 1 { self.ia_again() } self.dirty() }
+    }
     /// Lo que se estuviera escribiendo como página de un modo se guarda sin tener que pulsar Intro.
-    fn web_done(&mut self) { if modos::web_commit(&mut self.st) { self.dirty_cfg = true } }
+    fn web_done(&mut self) { self.ol_done(); if modos::web_commit(&mut self.st) { self.dirty_cfg = true } }
     /// Lo mismo antes de tocar la página `k`: si la que se escribía se ha quedado vacía, las de detrás suben un puesto.
     fn web_step(&mut self, j: u8, k: u8) -> usize {
         let len = |s: &Self| s.st.med.and_then(|m| s.st.cfg.modos.get(m)).and_then(|m| m.apps.get(j as usize)).map_or(0, |p| p.pages.len());
@@ -1023,7 +1043,7 @@ impl App {
             (Some(A::TaskView), 1) => self.open_panel_on(b, P::Zones),
             (Some(A::Win(_) | A::WinX(_) | A::TileApp(_) | A::None), _) => {}
             (Some(a @ A::TrayI(_)), 1) => self.act(b, a, true),
-            (_, 1) if self.bars[b].bar.panel.is_none() => self.open_panel_on(b, P::Look),
+            (_, 1) if self.bars[b].bar.panel.is_none() => self.open_panel_on(b, P::Ajustes),
             // En el hueco de un panel: su aspecto
             (None | Some(A::Island(_)), 1) if self.bars[b].bar.panel.and_then(panels::fam).is_some() => self.act(b, A::Open(P::Look), false),
             _ => {}
@@ -1155,6 +1175,7 @@ impl App {
         self.bars[b].bar.i.blink = true;
         let g = &self.g;
         let line = self.bars[b].bar.i.fields.iter().find(|q| q.f == f).map(|q| (q.w, q.size, q.weight));
+        let has_key = self.st.ol_key;
         let e = self.st.edit(f);
         let old = e.text.len();
         match vk {
@@ -1171,7 +1192,10 @@ impl App {
                 e.goal = Some(x)
             },
             VK_TAB if matches!(f, Field::Cid | Field::Sec) => { self.st.focus = Some(if f == Field::Cid { Field::Sec } else { Field::Cid }); self.dirty(); return true }
-            VK_RETURN => match f { Field::Dm => { self.act(b, A::CallSay, false); return true } Field::Cid => { self.st.focus = Some(Field::Sec); self.dirty(); return true } Field::Sec => { self.act(b, A::CallLink, false); return true } Field::Note => e.insert("\n"), Field::Todo => { self.act(b, A::TodoAdd, false); return true } Field::Cal => { self.act(b, A::EvAdd, false); return true } Field::Zone => { self.act(b, A::ZSave, false); return true } Field::Modo => { self.act(b, A::Back, false); return true } Field::Web => { self.act(b, A::WebOk, false); return true } _ => {} },
+            VK_TAB if matches!(f, Field::OlMod | Field::OlKey) => { self.st.focus = Some(if f == Field::OlMod && !has_key { Field::OlKey } else { Field::OlMod }); self.dirty(); return true }
+            // Lo secreto no se copia
+            _ if ctrl && matches!(f, Field::Sec | Field::OlKey) && matches!(vk.0 as u8, b'C' | b'X') => return true,
+            VK_RETURN => match f { Field::OlMod if !has_key => { self.st.focus = Some(Field::OlKey); self.dirty(); return true } Field::OlMod | Field::OlKey => { self.act(b, A::OlTest, false); return true } Field::Dm => { self.act(b, A::CallSay, false); return true } Field::Cid => { self.st.focus = Some(Field::Sec); self.dirty(); return true } Field::Sec => { self.act(b, A::CallLink, false); return true } Field::Note => e.insert("\n"), Field::Todo => { self.act(b, A::TodoAdd, false); return true } Field::Cal => { self.act(b, A::EvAdd, false); return true } Field::Zone => { self.act(b, A::ZSave, false); return true } Field::Modo => { self.act(b, A::Back, false); return true } Field::Web => { self.act(b, A::WebOk, false); return true } _ => {} },
             _ => if !write(e, vk, ctrl, shift, f == Field::Note) { return false },
         }
         if e.text.len() != old || (ctrl && matches!(vk.0 as u8, b'V' | b'X' | b'Z' | b'Y')) { self.changed(f) }
@@ -1192,6 +1216,7 @@ impl App {
         match f {
             Field::Modo => { let n: String = self.st.modo_ed.text.trim().chars().take(24).collect(); if let Some(m) = self.st.med.and_then(|k| self.st.cfg.modos.get_mut(k)) { m.name = if n.is_empty() { "Modo".into() } else { n }; self.dirty_cfg = true } }
             Field::Search => { self.st.ctx = None; self.st.run_search(); if let Some((b, _)) = self.open_panel() { self.bars[b].bar.i.scroll.remove(&P::Launcher); } }
+            Field::OlMod | Field::OlKey => { self.st.ol_n += 1; self.st.ol_test = Default::default() }
             Field::Note => { let t = self.st.note_ed.text.clone(); if let Some(n) = self.st.notes.get_mut(self.st.note_i) { n.text = t; self.dirty_note = true; self.st.saved = false } }
             _ => {}
         }
@@ -1205,12 +1230,13 @@ impl App {
         match a {
             A::None | A::Install | A::Vol | A::MusVol | A::Bright | A::Seek | A::Opacity | A::Hue | A::ZGap | A::ZCut(_) | A::Ink(_) | A::AirAmt | A::BeatAmt | A::WallS(_) | A::Zone(..) => {}
             A::Island(_) => {}
-            A::Open(P::Look) if self.open_panel().and_then(|(_, p)| panels::fam(p)).is_some() => { self.st.look = self.open_panel().and_then(|(_, p)| panels::fam(p)).unwrap_or(0); let d = self.st.cfg.look_of(panels::FAMS[self.st.look].0); self.open_panel_on(b, P::Look); for x in &mut self.bars { x.bar.i.slide = d as f32 } }
-            A::Open(p) => if self.panel_is(&[p]) { self.close_panel(true) } else { if p == P::Calendar { self.st.cal_day = self.st.now.date; self.st.cal_month = Date { d: 1, ..self.st.now.date } } self.open_panel_on(b, p) },
+            A::Open(P::Look) if self.open_panel().and_then(|(_, p)| panels::fam(p)).is_some() => { self.st.look_fam = true; self.st.look = self.open_panel().and_then(|(_, p)| panels::fam(p)).unwrap_or(0); let d = self.st.cfg.look_of(panels::FAMS[self.st.look].0); self.open_panel_on(b, P::Look); for x in &mut self.bars { x.bar.i.slide = d as f32 } }
+            A::Open(p) => if p == P::Look { self.st.look_fam = false; if self.panel_is(&[p]) { self.close_panel(true) } else { self.open_panel_on(b, p) } } else if self.panel_is(&[p]) { self.close_panel(true) } else { if p == P::Calendar { self.st.cal_day = self.st.now.date; self.st.cal_month = Date { d: 1, ..self.st.now.date } } self.open_panel_on(b, p) },
             A::Edit(Field::Search) => self.open_panel_on(b, P::Launcher),
             A::Edit(_) => {}
             // Aspecto vuelve al panel del que se estaba eligiendo el diseño
-            A::Back if self.panel_is(&[P::Look]) => { let p = panels::FAMS[self.st.look % panels::FAMS.len()].0; self.open_panel_on(b, p) }
+            A::Back if self.panel_is(&[P::Ink]) && self.st.ink == 1 => self.open_panel_on(b, P::AjVentanas),
+            A::Back if self.panel_is(&[P::Look]) && self.st.look_fam => { let p = panels::FAMS[self.st.look % panels::FAMS.len()].0; self.open_panel_on(b, p) }
             A::Back => match self.open_panel() { Some((b, p)) => match p.parent() { Some(q) => self.open_panel_on(b, q), None => self.close_panel(true) }, None => {} },
             A::App(k) => {
                 let Some(app) = self.st.apps.get(k).cloned() else { return };
@@ -1366,6 +1392,25 @@ impl App {
                 self.st.cfg.ia_modelo = m.0.into(); cfg(self);
                 ia::send(ia::Cmd::Stop); self.ear_sync(); self.live_sync()
             }
+            // Con Ollama a medio rellenar sigue contestando Claude
+            A::IaFuente(k) => if k != self.st.cfg.ia_fuente {
+                if self.st.ia.as_ref().is_some_and(|c| c.end.is_none()) { self.ia_stop() }
+                self.ol_done();
+                self.st.cfg.ia_fuente = k; cfg(self);
+                self.st.focus = (k == 1).then_some(if self.st.cfg.ia_ollama.is_empty() { Some(Field::OlMod) } else if !self.st.ol_key { Some(Field::OlKey) } else { None }).flatten();
+                self.blink();
+                self.ia_again()
+            },
+            A::OlSug(k) => if let Some(m) = crate::ollama::SUGIERE.get(k as usize) { self.st.ol_mod_ed.set(m); self.changed(Field::OlMod); if !self.st.ol_key { self.st.focus = Some(Field::OlKey); self.blink() } },
+            A::OlTest => {
+                self.ol_done();
+                if !self.st.ol_key || self.st.cfg.ia_ollama.is_empty() { return }
+                self.st.focus = None;
+                self.st.ol_n += 1; self.st.ol_test = crate::ollama::Prueba::Va;
+                crate::ollama::test(self.st.ol_n, self.st.cfg.ia_ollama.clone())
+            }
+            A::OlForget => { if crate::ollama::set_key(None) { self.st.ol_key = false; self.st.ol_n += 1; self.st.ol_test = Default::default(); self.ia_again() } }
+            A::OlSite => { self.close_panel(false); shell::open("https://ollama.com/settings/keys") }
             A::IaVivo(k) => if k != self.st.cfg.ia_vivo { self.st.cfg.ia_vivo = k; cfg(self); self.live_sync() },
             A::IaStop => self.ia_stop(),
             A::IaOpt(k) => self.ia_opt(k as usize),
@@ -2339,7 +2384,7 @@ impl App {
         // Mientras se habla, Claude va arrancando. Si estaba con algo, lo deja, salvo que se le esté contestando
         if ia && !again {
             match &self.st.ia { Some(c) if c.end.is_none() && c.q.is_none() => self.ia_stop(), _ => {} }
-            if self.st.ia.as_ref().is_none_or(|c| c.q.is_none()) { self.st.ia = None; if !oreja::ready() { ia::send(ia::Cmd::Warm(self.st.cfg.ia_modelo.clone(), false)) } }
+            if self.st.ia.as_ref().is_none_or(|c| c.q.is_none()) { self.st.ia = None; if !oreja::ready() || self.st.ollama() && self.st.cfg.ia_vivo == 0 { ia::send(ia::Cmd::Warm(self.st.modelo(), false)) } }
         }
         // A una pregunta de «sí» o «no» contesta el reconocedor de Windows; lo demás lo escucha Claude
         self.ear = ia && oreja::ready() && (self.st.ia.is_none() || again);
@@ -2463,7 +2508,7 @@ impl App {
         if let Some(d) = &mut self.dedo { d.go(q) }
     }
     /// Lo que Claude ha entendido, antes de que se ponga con ello.
-    fn live_model(&self) -> String { if self.st.cfg.ia_vivo == 1 { ia::MODELS[0].0.into() } else { self.st.cfg.ia_modelo.clone() } }
+    fn live_model(&self) -> String { if self.st.cfg.ia_vivo == 1 && !self.st.ollama() { ia::MODELS[0].0.into() } else { self.st.modelo() } }
     /// La conversación, un momento más: lo que ya esté claro se hace, lo demás se le pasa a Claude y, si él está con algo, se mira si le corrige.
     fn direct(&mut self) {
         if self.dir.is_none() || self.reply() { return }
@@ -2563,7 +2608,7 @@ impl App {
         let c = if d.busy { ia::Cmd::Suma(self.ia_n, s) } else { ia::Cmd::Dice(self.ia_n, model, s) };
         d.did.clear(); d.busy = true; d.closed = true; d.sent_at = Some(Instant::now());
         ia::send(c);
-        if let Some(c) = &mut self.st.ia { c.busy = true; c.at = Instant::now() }
+        if let Some(c) = &mut self.st.ia { c.busy = true; c.at = Instant::now(); c.by_claude() }
         self.dirty()
     }
     /// «No, por ahí no»: se para en seco, sin esperar a oír el resto. Lo que ya estaba hecho se queda.
@@ -2591,7 +2636,7 @@ impl App {
         let Some(d) = &mut self.dir else { return };
         let t = d.v.toks()[..k.min(d.v.toks().len())].join(" ");
         d.cut(k); d.busy = true; d.did.clear();
-        if let Some(c) = &mut self.st.ia { c.ask = up(&t); c.busy = true }
+        if let Some(c) = &mut self.st.ia { c.ask = up(&t); c.busy = true; c.by_claude() }
         self.unsay()
     }
     /// Le va mandando a Claude lo dicho en cuanto hay algo que la barra no entiende: cuando se acabe de hablar, ya lo estará haciendo.
@@ -2692,7 +2737,7 @@ impl App {
         let (ask, q, chat) = (c.ask.clone(), std::mem::take(&mut c.say), c.chat);
         // Sin conversación abierta es otra petición, y tiene que saber de qué iba
         if !chat { return self.ia_ask(&ask, &[format!("{t}. (Antes te pedí «{ask}» y me has contestado «{q}»)")]) }
-        c.busy = true; c.end = None; c.at = Instant::now(); c.shut = None;
+        c.busy = true; c.end = None; c.at = Instant::now(); c.shut = None; c.by_claude();
         self.turn();
         hook::ESC.store(true, Relaxed);
         let model = self.live_model();
@@ -2763,6 +2808,8 @@ impl App {
     fn touch(&mut self, t: directo::Toca) {
         use directo::Toca::*;
         self.live_open();
+        // Esto lo hace la barra. Si Claude está a la vez con otra cosa, sigue saliendo él
+        if self.dir.as_ref().is_none_or(|d| !d.busy) && !matches!(t, Claude(_)) { if let Some(c) = &mut self.st.ia { c.claude = None } }
         #[cfg(debug_assertions)] eprintln!("directo hace a los {} ms de la última palabra: {}", self.dir.as_ref().map_or(0, |d| d.at.elapsed().as_millis()), directo::show(&t));
         let nobody = || std::sync::mpsc::channel().0;
         match t {
@@ -2857,7 +2904,10 @@ impl App {
         if self.voc.as_ref().is_some_and(|v| v.parse(&t).is_some()) { let _ = tx.send(ia::done()); return self.voz(voz::Ev::Done(t, 1.0)) }
         self.st.voz = None;
         self.hush(false);
+        // Quien oye es siempre Claude Code; si piensa Ollama, se le pasa a él
+        if self.st.ollama() { let _ = tx.send(ia::done()); return self.ia_ask(&t, &[t.clone()]) }
         self.ia_open(&t);
+        self.by_claude();
         ia::begin(self.ia_n);
         let n = self.ia_n;
         self.ia_with(&t, n, move |c| { let _ = tx.send(ia::go_on(&c)); })
@@ -2870,10 +2920,11 @@ impl App {
     }
     /// Le pasa a Claude lo que se ha dicho, con lo que necesita saber de cómo está el PC.
     fn ia_ask(&mut self, show: &str, said: &[String]) {
-        if oreja::ready() { self.ia_open(show); ia::begin(self.ia_n); return oreja::send(oreja::Cmd::Type(said.join(" / "))) }
+        if oreja::ready() && !self.st.ollama() { self.ia_open(show); self.by_claude(); ia::begin(self.ia_n); return oreja::send(oreja::Cmd::Type(said.join(" / "))) }
         let t = match said { [a] => format!("\n\n[Petición]\n{a}"), v => format!("\n\n[Petición por voz, oída de dos maneras]\n1: {}\n2: {}", v.first().map_or("", |s| s), v.get(1).map_or("", |s| s)) };
         self.ia_open(show);
-        let (n, m) = (self.ia_n, self.st.cfg.ia_modelo.clone());
+        self.by_claude();
+        let (n, m) = (self.ia_n, self.st.modelo());
         self.ia_with(&said.join(" "), n, move |c| {
             let t = c + &t;
             #[cfg(debug_assertions)] eprintln!("claude: {t}");
@@ -2976,14 +3027,18 @@ impl App {
                 if let Some(c) = &mut self.st.ia { c.tell(t); c.q = None; c.end = Some((ok, Instant::now() + Duration::from_millis(ms))) }
                 self.ia_tx = None;
                 hook::ESC.store(false, Relaxed);
+                // Sin nadie que piense no hay conversación: que se quede a la vista el porqué y no se vuelva a intentar con cada palabra
+                if !ok && self.dir.is_some() { self.hang(); self.dir = None }
                 self.unseen()
             }
             _ => {}
         }
         self.dirty()
     }
+    fn by_claude(&mut self) { if let Some(c) = &mut self.st.ia { c.by_claude() } }
     /// Hace algo que ha pedido Claude.
     fn call(&mut self, name: String, args: serde_json::Value, tx: ia::Reply) {
+        self.by_claude();
         self.screens();
         self.pretend();
         let voc = habla::Voc::new(&self.st, self.spot());

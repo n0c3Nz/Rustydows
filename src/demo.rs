@@ -185,11 +185,12 @@ let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap
                 ("i_pasos", "Prepárame la pantalla pequeña para estudiar y pon algo tranquilo", vec![st("web", "Buscar «música tranquila para estudiar»", Some(true)), st(nt, "Abrir Bloc de notas · en la pantalla izquierda", Some(true)), st("reloj", "Temporizador de 25 min", None)], "", false, None),
                 ("i_pregunta", "Cierra todo lo del trabajo", vec![st("o_open", "Mirando las ventanas", Some(true))], "", true, None),
                 ("i_fin", "Prepárame la pantalla pequeña para estudiar y pon algo tranquilo", vec![st("web", "Buscar «música tranquila para estudiar»", Some(true)), st(nt, "Abrir Bloc de notas · en la pantalla izquierda", Some(true)), st("reloj", "Temporizador de 25 min", Some(true)), st(ex, "Traer Explorador de archivos", Some(true))], "Tienes las notas y los apuntes en la pantalla pequeña, música tranquila en YouTube y 25 minutos en marcha.", false, Some(true)),
+                ("i_barra", "Abre el Bloc de notas", vec![st(nt, "Abrir Bloc de notas", Some(true))], "", false, Some(true)),
                 ("i_mal", "Mándale un mensaje a Leo", vec![], "No puedo enviar mensajes; puedo abrirte Discord para que se lo escribas.", false, Some(true)),
                 ("i_falla", "Abre lo de ayer", vec![], "Has llegado al límite de tu plan de Claude. Prueba más tarde", false, Some(false)),
             ] {
                 let mut s = state(); s.art_col = base.art_col;
-                let mut c = Charla::new(1, ask); c.pasos = pasos; c.say = say.into(); c.told = ago(9000); c.end = end.map(|b| (b, Instant::now() + Duration::from_secs(9)));
+                let mut c = Charla::new(1, ask); if !n.ends_with("_si") && !n.starts_with("i_barra") { c.claude = Some(ago(9000)) } c.pasos = pasos; c.say = say.into(); c.told = ago(9000); c.end = end.map(|b| (b, Instant::now() + Duration::from_secs(9)));
                 if q { c.q = Some(Pregunta { text: "¿Cierro Explorador de archivos, Bloc de notas, Paint?".into(), opts: vec!["Sí".into(), "No".into()], tx: std::sync::mpsc::channel().0, at: Instant::now(), then: None }) }
                 s.ia = Some(c); snap(n, &s, None, no, None)?;
             }
@@ -200,7 +201,7 @@ let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap
                 ("i_escribe", "Qué es un aeroplano", "", vec![], 0, "Un aeroplano es un avión: una máquina más pesada que el aire que se sostiene gracias a las alas y avanza empujada por uno o varios motores. Lo de «aeroplano» es como se le llamaba al principio.", 0, true),
             ] {
                 let mut s = state(); s.art_col = base.art_col;
-                let mut c = Charla::new(1, ask); if !cmd.is_empty() { c.pasos = vec![st("o_orden", cmd, done.then_some(true))] }
+                let mut c = Charla::new(1, ask); c.claude = Some(ago(9000)); if !cmd.is_empty() { c.pasos = vec![st("o_orden", cmd, done.then_some(true))] }
                 c.out = out.into_iter().map(String::from).collect(); c.more = more; c.out_at = ago(9000); c.say = say.into(); c.told = ago(told); c.end = done.then(|| (true, Instant::now() + Duration::from_secs(9)));
                 s.ia = Some(c); snap(n, &s, None, no, None)?;
             }
@@ -208,7 +209,7 @@ let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap
             const SUDOKU: &str = "Rellenar este sudoku exige resolver un tablero de 9x9 con muchas casillas vacías y después escribir cada número con clics. Lo voy a hacer en el orden habitual, pero antes de tocar nada preferiría no equivocarme con la solución. Puedo usar el botón «Solución» del propio juego, que lo resuelve directamente.\n¿Quieres que pulse «Solución» para que el juego complete el tablero?";
             let enorme = [SUDOKU; 4].join("\n");
             #[allow(non_snake_case)] let ENORME = &enorme;
-            { let mut s = state(); s.art_col = base.art_col; let mut c = Charla::new(1, "Completa el sudoku que hay en pantalla"); c.say = enorme.clone(); c.told = ago(9000); c.roll.set((150.0, 150.0, 900.0)); c.end = Some((true, Instant::now() + Duration::from_secs(9))); s.ia = Some(c); snap("i_largo_bajado", &s, None, no, None)?; }
+            { let mut s = state(); s.art_col = base.art_col; let mut c = Charla::new(1, "Completa el sudoku que hay en pantalla"); c.say = enorme.clone(); c.claude = Some(ago(9000)); c.told = ago(9000); c.roll.set((150.0, 150.0, 900.0)); c.end = Some((true, Instant::now() + Duration::from_secs(9))); s.ia = Some(c); snap("i_largo_bajado", &s, None, no, None)?; }
             // Modo libre: a medias, preguntando antes de comprar y al encenderlo
             for (n, ask, pasos, q, opts) in [
                 ("i_libre", "Busca en YouTube cómo hacer pan y pon el primer vídeo", vec![st("web", "youtube.com", Some(true)), st("o_ojo", "Mirando la ventana", Some(true)), st("o_tecla", "Escribir «cómo hacer pan»", Some(true)), st("o_dedo", "Pulsar «Pan casero fácil, paso a paso»", None)], "", vec![]),
@@ -225,12 +226,12 @@ let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap
                 ("i_turbo", "Rellena el formulario con mis datos de siempre y envíalo", vec![st("o_tecla", "Escribir «Ana»", Some(true)), st("o_dedo", "Pulsar «Acepto las normas»", Some(true)), st("o_dedo", "Pulsar «Enviar»", None)], "", vec![]),
             ] {
                 let mut s = state(); s.art_col = base.art_col; s.cfg.ia_turbo = n == "i_turbo"; s.cfg.ia_yolo = n == "i_yolo";
-                let mut c = Charla::new(1, ask); c.pasos = pasos;
+                let mut c = Charla::new(1, ask); if !n.ends_with("_si") && !n.starts_with("i_barra") { c.claude = Some(ago(9000)) } c.pasos = pasos;
                 if !q.is_empty() { c.q = Some(Pregunta { text: q.into(), opts: opts.iter().map(|o| o.to_string()).collect(), tx: std::sync::mpsc::channel().0, at: Instant::now(), then: None }) }
                 s.ia = Some(c); snap(n, &s, None, no, None)?;
             }
-            let mut s = state(); s.cfg.ia = true; s.cfg.ia_libre = true; s.cfg.ia_turbo = true; s.cfg.ia_modelo = "claude-sonnet-5-6".into(); s.cfg.voice = true; let mut bar = Bar::new(w, h); bar.panel = Some(P::Look);
-            for _ in 0..2 { let _ = g.shot(8, 8, dpi, &format!("{dir}/_.bmp"), || for _ in 0..120 { bar.i.scroll.insert(P::Look, (1960.0, 1960.0, 3000.0)); bar.draw(&g, &s, &a, 0.016); }); }
+            let mut s = state(); s.cfg.ia = true; s.cfg.ia_libre = true; s.cfg.ia_turbo = true; s.cfg.ia_modelo = "claude-sonnet-5-6".into(); s.cfg.voice = true; let mut bar = Bar::new(w, h); bar.panel = Some(P::AjClaude);
+            for _ in 0..2 { let _ = g.shot(8, 8, dpi, &format!("{dir}/_.bmp"), || for _ in 0..120 { bar.draw(&g, &s, &a, 0.016); }); }
             g.shot((w * dpi / 96.0) as u32, (h * dpi / 96.0) as u32, dpi, &format!("{dir}/i_libre_ajuste.bmp"), || { wallpaper(&g, w, h); bar.draw(&g, &s, &a, 0.0); })?;
             g.shot(900, 260, dpi, &format!("{dir}/i_dedo.bmp"), || { wallpaper(&g, 600.0, 174.0); for (k, t) in [0.2f32, 0.36, 0.5, 1.2].into_iter().enumerate() { let q = r(30.0 + 145.0 * k as f32, 60.0, 100.0, 34.0); g.rect(q, 6.0, WHITE.a(0.9)); crate::overlay::paint(&g, ACCENTS[0], (q.cx() - 60.0 * (1.0 - (t / 0.34).min(1.0)), q.cy()), q, t, 0.34, 1.0) } })?;
         }
@@ -291,8 +292,23 @@ let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap
         for _ in 0..2 { let _ = g.shot(8, 8, dpi, &format!("{dir}/_.bmp"), || { for _ in 0..40 { bar.draw(&g, &base, &a, 0.016); } }); std::thread::sleep(Duration::from_millis(350)) }
         g.shot((w * dpi / 96.0) as u32, (h * dpi / 96.0) as u32, dpi, &format!("{dir}/8_miniaturas.bmp"), || { wallpaper(&g, w, h); bar.draw(&g, &base, &a, 0.0); })?;
     }
+    // Ajustes: Claude y voz con cada fuente, y la prueba de Ollama
+    {
+        use crate::ollama::Prueba;
+        for (k, (fuente, key, model, p)) in [(0, false, "", Prueba::Nada), (1, false, "", Prueba::Nada), (1, false, "glm-5.3-flash", Prueba::Nada), (1, true, "glm-5.3-flash", Prueba::Bien(840)), (1, true, "otro", Prueba::Mal(crate::ollama::why("404"))), (1, true, "mimo-v2.6-flash", Prueba::Sin)].into_iter().enumerate() {
+            let mut s = state(); s.cfg.ia = true; s.cfg.voice = true; s.cfg.ia_fuente = fuente; s.cfg.ia_ollama = model.into(); s.ol_mod_ed.set(model); s.ol_key = key; s.ol_test = p;
+            if k == 2 { s.ol_key_ed.set("0123456789abcdef0123456789"); s.focus = Some(Field::OlKey) }
+            snap(&format!("aj_claude{k}"), &s, Some(P::AjClaude), no, None)?;
+            if k == 3 {
+                let mut bar = Bar::new(w, h); bar.panel = Some(P::AjClaude);
+                for _ in 0..2 { let _ = g.shot(8, 8, dpi, &format!("{dir}/_.bmp"), || for k in 0..120 { if k == 60 { let m = bar.i.scroll.get(&P::AjClaude).map_or(0.0, |s| s.2); bar.i.scroll.insert(P::AjClaude, (m, m, m)); } bar.draw(&g, &s, &a, 0.016); }); }
+                g.shot((w * dpi / 96.0) as u32, (h * dpi / 96.0) as u32, dpi, &format!("{dir}/aj_claude3_fin.bmp"), || { wallpaper(&g, w, h); bar.draw(&g, &s, &a, 0.0); })?;
+                s.menu_app = s.apps[0].key.clone(); snap("aj_menu_ollama", &s, Some(P::Ajustes), no, None)?;
+            }
+        }
+    }
     // Aspecto por tramos, estilos de la barra y efectos de ventana fotograma a fotograma
-    for (k, at) in [330.0, 640.0, 1000.0, 1400.0, 1900.0].into_iter().enumerate() {
+    for (k, at) in [330.0, 640.0, 1000.0].into_iter().enumerate() {
         let mut s = state(); s.cfg.fx = [3, 1, 4, 6]; s.cfg.tone = 3;
         let mut bar = Bar::new(w, h); bar.panel = Some(P::Look); bar.i.scroll.insert(P::Look, (at, at, 2000.0));
         let _ = g.shot(8, 8, dpi, &format!("{dir}/_.bmp"), || { for _ in 0..120 { bar.i.scroll.insert(P::Look, (at, at, 2000.0)); bar.draw(&g, &s, &a, 0.016); } });
@@ -338,10 +354,9 @@ let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap
     }
     let mut a = a;
     a.walls = (1..=crate::walls::N).map(|k| crate::walls::still(&g, k, &crate::walls::first(k as u8), crate::walls::TW, crate::walls::TH, 40.0).ok()).collect();
-    for (n, p, at, ink) in [("fondos", P::Walls, 0.0, 0u8), ("aspecto_a", P::Look, 1250.0, 0), ("aspecto_b", P::Look, 1700.0, 0), ("aspecto_c", P::Look, 2200.0, 0), ("fondos2", P::Walls, 900.0, 0), ("color", P::Ink, 0.0, 0), ("color2", P::Ink, 0.0, 1), ("color3", P::Ink, 0.0, 2), ("colorf", P::InkW, 0.0, 4), ("asp1", P::Look, 340.0, 0), ("asp2", P::Look, 800.0, 0), ("asp3", P::Look, 1300.0, 0), ("asp9", P::Look, 9000.0, 0), ("asp8", P::Look, 2050.0, 0), ("control", P::Control, 0.0, 0)] {
+    for (n, p, at, ink) in [("fondos", P::Walls, 0.0, 0u8), ("fondos2", P::Walls, 900.0, 0), ("color", P::Ink, 0.0, 0), ("color2", P::Ink, 0.0, 1), ("color3", P::Ink, 0.0, 2), ("colorf", P::InkW, 0.0, 4), ("asp1", P::Look, 340.0, 0), ("asp2", P::Look, 800.0, 0), ("asp9", P::Look, 9000.0, 0), ("control", P::Control, 0.0, 0)] {
         let mut s = state();
         s.cfg.wall.on = 1; s.ink = ink; s.cfg.edge = 1; s.cfg.air = 1;
-        if at > 2040.0 && at != 2200.0 { s.cfg.ia = true; s.cfg.voice = true; s.cfg.ia_vivo = 1 }
         if ink == 2 { s.cfg.air = 3; s.cfg.airink.own = true; s.cfg.edge = 5 }
         let mut bar = Bar::new(w, h); bar.panel = Some(p);
         for _ in 0..2 { let _ = g.shot(8, 8, dpi, &format!("{dir}/_.bmp"), || for k in 0..120 { if at < 9000.0 || k == 0 { bar.i.scroll.insert(p, (at, at, 3000.0)); } bar.draw(&g, &s, &a, 0.016); }); }

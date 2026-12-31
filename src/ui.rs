@@ -81,22 +81,22 @@ pub fn base(g: &Gfx, c: &Cfg, q: R, rad: f32) {
 pub const CARD: f32 = 0.075;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum P { Launcher, AppMenu, Dash, Music, Tools, Calc, Notes, Spaces, Zones, ZoneEdit, Goxlr, Modos, ModoEdit, ModoWeb, ModoAuto, Control, Look, Ink, InkW, Walls, Update, Tray, Notifs, Calendar, Call, CallLink, Encargos }
+pub enum P { Launcher, AppMenu, Dash, Music, Tools, Calc, Notes, Spaces, Zones, ZoneEdit, Goxlr, Modos, ModoEdit, ModoWeb, ModoAuto, Control, Look, Ink, InkW, Walls, Update, Tray, Notifs, Calendar, Call, CallLink, Encargos, Ajustes, AjBarra, AjVentanas, AjTeclas, AjClaude }
 impl P {
     pub fn host(self) -> Isl {
         match self {
             P::Launcher | P::AppMenu => Isl::Apps,
             P::Dash | P::Music | P::Tools | P::Calc | P::Notes | P::Spaces | P::Zones | P::ZoneEdit | P::Goxlr | P::Modos | P::ModoEdit | P::ModoWeb | P::ModoAuto => Isl::Hub,
-            P::Control | P::Look | P::Ink | P::InkW | P::Walls | P::Update | P::Tray => Isl::Status,
+            P::Control | P::Look | P::Ink | P::InkW | P::Walls | P::Update | P::Tray | P::Ajustes | P::AjBarra | P::AjVentanas | P::AjTeclas | P::AjClaude => Isl::Status,
             P::Notifs | P::Calendar => Isl::Clock,
             P::Call | P::CallLink => Isl::Call,
             P::Encargos => Isl::Enc,
         }
     }
     pub fn parent(self) -> Option<P> {
-        match self { P::Music | P::Tools | P::Modos => Some(P::Dash), P::ModoEdit => Some(P::Modos), P::ModoWeb | P::ModoAuto => Some(P::ModoEdit), P::Calc | P::Notes | P::Spaces | P::Zones | P::Goxlr => Some(P::Tools), P::ZoneEdit => Some(P::Zones), P::Look | P::Walls => Some(P::Control), P::Ink | P::Update => Some(P::Look), P::InkW => Some(P::Walls), P::Calendar => Some(P::Notifs), P::CallLink => Some(P::Call), _ => None }
+        match self { P::Music | P::Tools | P::Modos => Some(P::Dash), P::ModoEdit => Some(P::Modos), P::ModoWeb | P::ModoAuto => Some(P::ModoEdit), P::Calc | P::Notes | P::Spaces | P::Zones | P::Goxlr => Some(P::Tools), P::ZoneEdit => Some(P::Zones), P::Ajustes => Some(P::Control), P::Look | P::Walls | P::Update | P::AjBarra | P::AjVentanas | P::AjTeclas | P::AjClaude => Some(P::Ajustes), P::Ink => Some(P::Look), P::InkW => Some(P::Walls), P::Calendar => Some(P::Notifs), P::CallLink => Some(P::Call), _ => None }
     }
-    pub const ALL: [P; 27] = [P::Launcher, P::AppMenu, P::Dash, P::Music, P::Tools, P::Calc, P::Notes, P::Spaces, P::Zones, P::ZoneEdit, P::Goxlr, P::Modos, P::ModoEdit, P::ModoWeb, P::ModoAuto, P::Control, P::Look, P::Ink, P::InkW, P::Walls, P::Update, P::Tray, P::Notifs, P::Calendar, P::Call, P::CallLink, P::Encargos];
+    pub const ALL: [P; 32] = [P::Launcher, P::AppMenu, P::Dash, P::Music, P::Tools, P::Calc, P::Notes, P::Spaces, P::Zones, P::ZoneEdit, P::Goxlr, P::Modos, P::ModoEdit, P::ModoWeb, P::ModoAuto, P::Control, P::Look, P::Ink, P::InkW, P::Walls, P::Update, P::Tray, P::Notifs, P::Calendar, P::Call, P::CallLink, P::Encargos, P::Ajustes, P::AjBarra, P::AjVentanas, P::AjTeclas, P::AjClaude];
 }
 
 /// Todo lo que se puede pulsar.
@@ -129,6 +129,8 @@ pub enum A {
     CallMic, CallDeaf, CallSee, CallHang, CallAll, CallVol(u8), CallHush(u8), CallLink, CallUnlink, CallSite, /** Entrar en un canal, pedir permiso para el chat y enviar lo escrito. */ CallGo(u8), CallChat, CallSay, Voice,
     /// Claude: activarlo, pararlo (o quitar lo que ha contestado) y contestar a su pregunta.
     Ia, IaFree, /** Cuánto pregunta: 0 lo delicado, 1 turbo, 2 nada. */ IaPide(u8), IaModel(u8), IaVivo(u8), IaStop, IaOpt(u8),
+    /// De quién son los modelos (Claude u Ollama), y lo de Ollama: uno de los sugeridos, probarlo, olvidar la clave y dónde se crea.
+    IaFuente(u8), OlSug(u8), OlTest, OlForget, OlSite,
     /// Volumen de quien pone la música, y esquina de la burbuja.
     MusVol, Bub(u8), /** Encargos: abrir su nota, y pararlo o quitarlo. */ EncGo(u8), EncX(u8),
 }
@@ -270,7 +272,7 @@ impl<'a> Ui<'a> {
         let e = self.st.edit_ref(f);
         // Lo secreto se escribe con puntos
         let dots;
-        let e = if f == Field::Sec { let k = |n: usize| e.text[..n].chars().count() * 3; dots = Edit::plain("•".repeat(e.text.chars().count()), k(e.caret), k(e.anchor)); &dots } else { e };
+        let e = if matches!(f, Field::Sec | Field::OlKey) { let k = |n: usize| e.text[..n].chars().count() * 3; dots = Edit::plain("•".repeat(e.text.chars().count()), k(e.caret), k(e.anchor)); &dots } else { e };
         self.hit(q, A::Edit(f));
         self.g.push(q, 0.0, 1.0, None);
         let (mut x, mut y) = (q.x, if multi { q.y } else { q.y + (q.h - size * 1.21) / 2.0 });

@@ -19,7 +19,7 @@ pub struct Como { pub tile: bool, pub layout: Option<usize>, pub at: Option<Dond
 pub struct Voc { modos: Vec<Vec<String>>, layouts: Vec<Vec<String>>, walls: Vec<Vec<String>>, apps: Vec<(Vec<String>, Quien)>, screens: Vec<(String, bool)>, here: usize, put: Option<usize>, now: Now, raw: Vec<crate::modos::Modo>, /** En conversación y con el modo libre: también lo que se hace en la ventana de delante. */ pub manos: bool, /** En conversación: nadie dice cuándo ha acabado. */ pub charla: bool }
 
 /// Paneles que se abren por su nombre.
-const PANELS: [(&str, P); 14] = [("calendario", P::Calendar), ("panel del día", P::Dash), ("notas", P::Notes), ("avisos", P::Notifs), ("notificaciones", P::Notifs), ("centro de control", P::Control), ("herramientas", P::Tools), ("aspecto", P::Look), ("fondos", P::Walls), ("plantillas", P::Zones), ("modos", P::Modos), ("actualizaciones", P::Update), ("la llamada", P::Call), ("conexión con discord", P::CallLink)];
+const PANELS: [(&str, P); 15] = [("ajustes de la barra", P::Ajustes), ("calendario", P::Calendar), ("panel del día", P::Dash), ("notas", P::Notes), ("avisos", P::Notifs), ("notificaciones", P::Notifs), ("centro de control", P::Control), ("herramientas", P::Tools), ("aspecto", P::Look), ("fondos", P::Walls), ("plantillas", P::Zones), ("modos", P::Modos), ("actualizaciones", P::Update), ("la llamada", P::Call), ("conexión con discord", P::CallLink)];
 pub fn panel_of(n: &str) -> Option<P> { PANELS.iter().find(|x| plain(x.0) == plain(n)).map(|x| x.1) }
 pub fn panel(p: P) -> &'static str { PANELS.iter().find(|x| x.1 == p).map_or("", |x| x.0) }
 /// Palabras inglesas tal y como se dicen en español: el reconocedor lee todo con las reglas del español.

@@ -16,7 +16,7 @@ Tus ajustes, tareas y notas están en `%USERPROFILE%\Rustydows`. Borra esa carpe
   - *Repetir:* `gimnasio todos los lunes y miércoles a las 7`, `alquiler el 1 de cada mes`, `cada dos semanas`, `de lunes a viernes`. La X borra toda la serie.
 
 ## Actualizaciones
-Una vez al día Rustydows pregunta a GitHub si hay una versión nueva; no manda ningún dato. Si la hay, sale un aviso con «Actualizar» y «Luego» (al día siguiente lo recuerda). Al actualizar descarga el instalador, comprueba que coincide con la suma publicada, guarda una copia de tus ajustes en `%USERPROFILE%\Rustydows\copias`, cambia el programa y lo vuelve a abrir. Para mirarlo en el momento, pulsa «Buscar actualizaciones» abajo en el Centro de control (`Win + A`), o escribe `actualizar` en el buscador del centro. El aviso diario se apaga en Aspecto > Actualizaciones.
+Una vez al día Rustydows pregunta a GitHub si hay una versión nueva; no manda ningún dato. Si la hay, sale un aviso con «Actualizar» y «Luego» (al día siguiente lo recuerda). Al actualizar descarga el instalador, comprueba que coincide con la suma publicada, guarda una copia de tus ajustes en `%USERPROFILE%\Rustydows\copias`, cambia el programa y lo vuelve a abrir. Para mirarlo en el momento, pulsa «Buscar actualizaciones» abajo en el Centro de control (`Win + A`), o escribe `actualizar` en el buscador del centro. El aviso diario se apaga en Ajustes > Actualizaciones.
 
 ## Si se queda parada
 
@@ -32,17 +32,32 @@ Si la barra deja de responder 12 segundos, o se cierra por un fallo, vuelve la d
 
 - **Organizador de Windows:** mientras Rustydows está abierto no salen su acople a los bordes ni su selector de diseños. Se cambia solo en memoria y vuelve al cerrar Rustydows, también si se cierra a la fuerza. Se puede recuperar con un interruptor en el panel de plantillas.
 
+## Ajustes
+Clic derecho en un hueco de la barra, o Centro de control > Ajustes. Está dividido en secciones:
+
+| Sección | Qué hay |
+|---|---|
+| Aspecto | Diseños, colores, material, marcos, efecto en reposo y con la música |
+| Fondos de pantalla | Los animados y el de Windows |
+| Barra y avisos | Posición, animación, burbuja en los juegos, avisos, varias pantallas y abrir al iniciar Windows |
+| Ventanas | Efectos al abrir, minimizar, mover y cerrar, y Alt + Tab |
+| Teclado y portapapeles | Tecla Windows, `Win` + letras e historial de lo que copias |
+| Claude y voz | `Win + J`, de quién son los modelos (Claude u Ollama), permisos, conversación y modo libre |
+| Actualizaciones | Buscar versiones nuevas |
+
+Abajo del todo está «Cerrar Rustydows y volver a la barra de Windows».
+
 ## Aspecto
-Centro de control > Aspecto:
+Ajustes > Aspecto:
 - **Diseño de cada panel:** arriba se elige el panel y debajo se pasa por los seis diseños (Bloque, Destello, Tinta, Cantos, Grafito y Cartel), con el panel de verdad en pequeño. Un clic en él lo abre. «Usar en todos» lo pone en todos a la vez. Clic derecho en un hueco de cualquier panel lleva a elegir el suyo.
 - **Fondo:** ocho colores y uno a medida. **Material:** sólido o cristal (desenfoca lo que hay detrás). **Marco:** neón, arcoíris, aurora, retro o línea.
 - **Color de cada marco:** tono, saturación, brillo, opacidad, grosor y velocidad, o que siga al color de acento. El marco de la barra, los efectos de las ventanas y el efecto en reposo tienen cada uno el suyo.
 - **Efecto en reposo:** motas, estrellas, constelación, ondas, brillo, respiro o cometa, con cantidad, color, tamaño y velocidad. Apagado de serie.
 - **Transición al cambiar de aspecto:** el color, el material o el efecto nuevo nace donde haces clic y se extiende por toda la barra. Suave (de serie), Plasma, Píxeles o Ninguna.
 - **Con la música:** ecualizador, ondas (tres cordilleras que suben con graves, medios y agudos), latido (cada golpe recorre la barra desde el centro), chispas (saltan en cada golpe) o luces (paneles que cambian de color), al ritmo de lo que suena y con el color de la carátula o el de acento. Escucha la salida donde suena el reproductor, no graba nada, y para con la música o a pantalla completa. Apagado de serie; también lo pone el modo Música.
-- **Efectos de las ventanas** al abrir, minimizar, mover y cerrar, cada uno por separado: Lámpara, Elástica, Televisor, Píxeles, Glitch, Agujero negro, Fundido suave y Plasma. El botón ▶ enseña una muestra.
+- **Efectos de las ventanas** (en Ajustes > Ventanas) al abrir, minimizar, mover y cerrar, cada uno por separado: Lámpara, Elástica, Televisor, Píxeles, Glitch, Agujero negro, Fundido suave y Plasma. El botón ▶ enseña una muestra.
 - Para minimizar y cerrar, Rustydows guarda en memoria la última imagen de la ventana activa y de las dos anteriores. No se escribe en disco ni sale del PC, y no ocurre si esos efectos están en "Las de Windows".
-- **Con un juego o un vídeo a pantalla completa** (también en ventana sin bordes) la barra de esa pantalla se esconde del todo. Los avisos y el volumen salen en una burbuja pequeña en una esquina: un clic la abre y el botón derecho la quita. La esquina se elige en Aspecto > «Burbuja de avisos en los juegos», y con «No» no sale ninguna.
+- **Con un juego o un vídeo a pantalla completa** (también en ventana sin bordes) la barra de esa pantalla se esconde del todo. Los avisos y el volumen salen en una burbuja pequeña en una esquina: un clic la abre y el botón derecho la quita. La esquina se elige en Ajustes > Barra y avisos > «Burbuja de avisos en los juegos», y con «No» no sale ninguna.
 - Rustydows reserva su franja en cada pantalla: las ventanas maximizadas y las plantillas acaban donde empieza la barra.
 - Con algún efecto puesto se apagan las animaciones de ventana de Windows; vuelven al cerrar Rustydows.
 
@@ -80,13 +95,13 @@ Centro de control > Fondos:
 | Win + Alt + flechas | Llevar la ventana a la zona vecina, también a otro monitor |
 | Win + Z, Win + Alt + Z | Panel de plantillas |
 | Ctrl + Alt + G | Ventanas en mosaico |
-| Alt + Tab | Cambiar de ventana (se puede devolver a Windows en Aspecto) |
+| Alt + Tab | Cambiar de ventana (se puede devolver a Windows en Ajustes > Ventanas) |
 
-Win + N, A, S, Q, H, B y W se pueden devolver a Windows en Aspecto > "Win + N, A, S, Q, H, B y W abren Rustydows".
+Win + N, A, S, Q, H, B y W se pueden devolver a Windows en Ajustes > Teclado y portapapeles > "Win + N, A, S, Q, H, B y W abren Rustydows".
 
 ### Alt + Tab
 
-Mantén `Alt` y pulsa `Tab`: sale un carrusel con tus ventanas en vivo, de la última usada a la más antigua. Suelta `Alt` para ir a la del centro. Con `Mayús` va hacia atrás, también con las flechas, `Esc` lo deja y también se puede hacer clic en una. La X de cada ventana la cierra ahí mismo, sin salir; si pregunta si quieres guardar, queda elegida para que llegues a ella al soltar. Un toque rápido cambia a la ventana anterior sin enseñar nada, aunque sea de la misma app. En la **lista**, las ventanas de una misma app van juntas en una fila, con la última que usaste. Si hay más de una sale cuántas y una flechita: púlsala, o usa la flecha derecha del teclado, para verlas todas y elegir. Con la flecha izquierda o pulsando el nombre de arriba se vuelve. `Arriba`, `Abajo` y `Tab` se mueven por las filas. En Aspecto > «Alt + Tab» se elige entre carrusel, cinta, lista o el de Windows. Si delante hay un programa abierto como administrador, sale el de Windows: no deja que otros vean sus teclas.
+Mantén `Alt` y pulsa `Tab`: sale un carrusel con tus ventanas en vivo, de la última usada a la más antigua. Suelta `Alt` para ir a la del centro. Con `Mayús` va hacia atrás, también con las flechas, `Esc` lo deja y también se puede hacer clic en una. La X de cada ventana la cierra ahí mismo, sin salir; si pregunta si quieres guardar, queda elegida para que llegues a ella al soltar. Un toque rápido cambia a la ventana anterior sin enseñar nada, aunque sea de la misma app. En la **lista**, las ventanas de una misma app van juntas en una fila, con la última que usaste. Si hay más de una sale cuántas y una flechita: púlsala, o usa la flecha derecha del teclado, para verlas todas y elegir. Con la flecha izquierda o pulsando el nombre de arriba se vuelve. `Arriba`, `Abajo` y `Tab` se mueven por las filas. En Ajustes > Ventanas se elige entre carrusel, cinta, lista o el de Windows. Si delante hay un programa abierto como administrador, sale el de Windows: no deja que otros vean sus teclas.
 
 ### Cambiar de sitio las apps
 
@@ -108,7 +123,7 @@ El botón de arriba del Panel del día enseña el modo actual o, si no hay ningu
 
 ### Hablarle a la barra (Win + J)
 
-Mantén `Win + J`, di lo que quieras y suelta. Con un toque corto escucha hasta entenderte (8 segundos como mucho); otro toque es «ya está» y, si es nada más empezar, la calla. Se apaga en Aspecto > «Hablarle con Win + J».
+Mantén `Win + J`, di lo que quieras y suelta. Con un toque corto escucha hasta entenderte (8 segundos como mucho); otro toque es «ya está» y, si es nada más empezar, la calla. Se apaga en Ajustes > Claude y voz > «Hablarle con Win + J».
 
 Una onda sube y baja con tu voz: azul mientras escucha, violeta mientras piensa y verde mientras hace algo. A su lado van saliendo tus palabras, y se iluminan las que ya reconoce (apps, modos, verbos, lados).
 
@@ -131,7 +146,7 @@ Si dice «Tienes… silenciado en Windows», actívalo en Configuración > Siste
 Con Claude activado, lo que la barra no entiende sola se lo pasa a él, y entonces el aviso lleva su icono a la derecha: «prepárame la pantalla pequeña para estudiar y pon algo tranquilo», «pon el Word a la izquierda y el navegador al lado», «abre el último PDF que me he bajado». Las órdenes de arriba siguen saliendo al momento y sin internet.
 
 1. Instala [Claude Code](https://code.claude.com/docs) y entra una vez con tu cuenta.
-2. Activa Aspecto > «Lo que no entienda, pedírselo a Claude».
+2. Activa Ajustes > Claude y voz > «Lo que no entienda, pedírselo a la IA».
 3. Habla con `Win + J`, o escríbelo en `Win + Q` y elige «Pedírselo a Claude».
 4. La primera vez, Claude Code pregunta si te fías de su carpeta (`%USERPROFILE%\Rustydows\claude`). La barra te ofrece abrirlo: dile que sí y cierra esa ventana.
 
@@ -142,7 +157,7 @@ La isla enseña lo que ha entendido, cada paso y la respuesta según se escribe,
 - **Pararlo:** `Esc`, la X de la isla u otra vez `Win + J`. Lo que ya estaba hecho se queda.
 - **Pregunta antes de** apagar, reiniciar o suspender el PC, colgar, cerrar varias apps de golpe o ejecutar un programa que haya encontrado entre tus archivos. Se contesta con el botón o de viva voz («sí», «no»). Sin respuesta en 45 segundos, no lo hace.
 - **Solo puede** usar lo que ya hace la barra, abrir páginas y buscar archivos por su nombre. No usa el ratón ni el teclado, no lee páginas ni archivos (salvo tus notas de la barra, si se lo pides), no envía mensajes, no compra y no ejecuta comandos. Para que maneje otras apps está el modo libre.
-- **Gasta de tu plan** de Claude o de tu clave, igual que usar Claude Code. El modelo se elige en Aspecto, debajo de ese mismo ajuste:
+- **Gasta de tu plan** de Claude o de tu clave, igual que usar Claude Code. El modelo se elige debajo de ese mismo ajuste:
 
 | Modelo | Cómo es |
 |---|---|
@@ -156,6 +171,20 @@ La isla enseña lo que ha entendido, cada paso y la respuesta según se escribe,
 - **Lleva tus notas:** «apunta cinco cosas para la compra en las notas», «añade pan a la nota de la compra», «léeme la nota del viaje». Son las de la barra; el Bloc de notas de Windows es una app aparte y necesita el modo libre. Si al cambiar una se pierde bastante de lo que tenía, pregunta. Solo se manda a Anthropic la nota que haga falta leer.
 - **Se acuerda de lo anterior** durante cinco minutos: «y ahora ponlo a la derecha».
 
+### Usar modelos de Ollama
+
+En vez de los de Claude, puede pensar un modelo de la nube de [Ollama](https://ollama.com), con tu cuenta y tu clave. En Ajustes > Claude y voz, pulsa **Ollama** y:
+
+1. Escribe el nombre exacto del modelo o elige uno de los cuatro sugeridos, que son ligeros y saben usar funciones.
+2. Pega tu clave API. «Crear una en ollama.com» abre la página donde se hace.
+3. Pulsa **Guardar y probar**. Hace la misma petición que hará de verdad, tres veces, y dice cuánto tarda la más rápida, o por qué no va.
+
+- **La clave** se guarda cifrada con tu cuenta de Windows en `%USERPROFILE%\Rustydows\ollama.clave`, solo se manda a ollama.com y se borra con la papelera. Si la pegaste desde el historial de la barra, se quita de ahí.
+- **Sigue haciendo falta Claude Code** con tu cuenta: es quien pasa tu voz a texto. Lo que pides, y lo que se ve en la ventana que esté usando, va a Ollama y no a Claude.
+- **Gasta de tu cuenta de Ollama.** En conversación se manda la frase varias veces mientras hablas, así que gasta bastante más que con «Conversación: No».
+- **Los encargos** también usan ese modelo y buscan con la búsqueda web de Ollama, con la misma clave.
+- Si falta el modelo o la clave, sigue contestando Claude. Con «Claude» vuelves cuando quieras, sin perder lo de Ollama.
+
 ### Encargos
 
 «Encárgate de comparar estos tres monitores», «busca un hotel tranquilo en Lisboa y déjamelo en una nota». Otro Claude lo investiga por su cuenta mientras sigues con lo tuyo, y te avisa al acabar. En `Win + Q` también vale empezar por `encárgate de` o acabar en `en segundo plano`.
@@ -167,7 +196,7 @@ La isla enseña lo que ha entendido, cada paso y la respuesta según se escribe,
 
 ### Modo libre
 
-Deja que Claude vea y maneje el navegador y las demás apps: «busca en YouTube cómo hacer pan y pon el primer vídeo», «en la tienda marca solo ofertas y ordena por precio», «escribe esto en el Bloc de notas». Viene apagado. Se enciende en Aspecto > «Modo libre: que Claude maneje el PC por ti», debajo del ajuste de Claude, y antes te explica lo que supone.
+Deja que Claude vea y maneje el navegador y las demás apps: «busca en YouTube cómo hacer pan y pon el primer vídeo», «en la tienda marca solo ofertas y ordena por precio», «escribe esto en el Bloc de notas». Viene apagado. Se enciende en Ajustes > Claude y voz > «Modo libre: que maneje el PC por ti», debajo del ajuste de Claude, y antes te explica lo que supone.
 
 Una flecha de color va a cada sitio que toca y lo enmarca, y la isla apunta cada paso. Siempre que puede pulsa sin mover tu ratón. Si escribes o tocas el teclado, espera o se para. `Esc` lo detiene todo.
 
@@ -184,7 +213,7 @@ Una flecha de color va a cada sitio que toca y lo enmarca, y la isla apunta cada
 
 ### Conversación: actúa mientras hablas
 
-Con Claude activado viene encendida; se cambia en Aspecto > «Conversación: actúa mientras hablas». Pulsa `Win + J` una vez y habla con naturalidad: va haciendo las cosas según las dices y el micro sigue abierto para que le corrijas o le pidas más.
+Con Claude activado viene encendida; se cambia en Ajustes > Claude y voz > «Conversación: actúa mientras hablas». Pulsa `Win + J` una vez y habla con naturalidad: va haciendo las cosas según las dices y el micro sigue abierto para que le corrijas o le pidas más.
 
 - «Abre Spotify y ponlo a la izquierda… no, a la derecha, y baja el volumen al veinte».
 - «Busca vuelos a Roma… no, por ahí no, mejor en tren».
@@ -215,7 +244,7 @@ Cada frase son varias peticiones a Claude, así que gasta más de tu plan. Deja 
 
 ### Modo turbo
 
-Para que vaya más rápido y casi no pregunte. Viene apagado; se enciende en Aspecto > «Permisos» > «Turbo», y sale un rayo junto al icono de Claude mientras trabaja. Vale con y sin el modo libre.
+Para que vaya más rápido y casi no pregunte. Viene apagado; se enciende en Ajustes > Claude y voz > «Permisos» > «Turbo», y sale un rayo junto al icono de Claude mientras trabaja. Vale con y sin el modo libre.
 
 La regla es sencilla: lo que pides con tus palabras ya tiene tu permiso.
 
@@ -232,7 +261,7 @@ Lo que nunca toca, como las contraseñas, sigue sin tocarlo. Piensa que un mensa
 
 ### Modo YOLO
 
-El tercer escalón de Aspecto > «Permisos»: no pregunta nada. Ni comprar, ni borrar sin vuelta atrás, ni órdenes que cambian el sistema. Al encenderlo te lo avisa una vez, y mientras trabaja se ve «YOLO» junto al icono de Claude.
+El tercer escalón de Ajustes > Claude y voz > «Permisos»: no pregunta nada. Ni comprar, ni borrar sin vuelta atrás, ni órdenes que cambian el sistema. Al encenderlo te lo avisa una vez, y mientras trabaja se ve «YOLO» junto al icono de Claude.
 
 - Si Claude acaba preguntando «¿quieres que…?», la barra le contesta que decida él y siga.
 - Tiene instrucciones de no comprar, borrar ni enviar nada que no hayas pedido, pero es una instrucción, no un candado: si te oye mal o una página le engaña, nadie lo frena antes.
@@ -258,7 +287,7 @@ Discord solo deja hacer eso a una aplicación tuya. Se crea una vez y es gratis:
 - **Secciones:** Todo, Apps, Ventanas, Archivos, Web y Portapapeles. Se cambia con Tab o con un clic; Mayús + Tab va directo a Portapapeles.
 - **Aprende:** lo que más abres sube en la lista, y lo último que elegiste con unas letras sale primero la próxima vez. Se guarda en `uso.json`.
 - **Órdenes:** `apagar en 30 min`, `apagar a las 23:30`, `reiniciar`, `cancelar`, `suspender`, `bloquear`, `temporizador 10`, `modo ahorro`, `modo equilibrado`, `modo rendimiento`, `modo jugar` (o el tuyo), `quitar modo`, `volumen 30`, `silencio`, `tarea comprar pan` y `recuérdame llamar a Ana mañana a las 10`. Apagar o reiniciar en el momento pide un segundo Intro. Un apagado programado avisa un minuto antes, y no fuerza el cierre de programas con algo sin guardar.
-- **Portapapeles:** los últimos 150 textos y 30 imágenes. Intro lo pega donde estabas, Mayús + Intro solo lo copia, Ctrl + D lo fija para que no caduque y Mayús + Supr lo borra. Se guarda cifrado con tu cuenta de Windows en la carpeta `portapapeles`. No guarda lo que los programas marcan como privado ni lo que sale de gestores de contraseñas conocidos; lo que copie una extensión del navegador no se distingue de un texto normal. Se apaga en Aspecto.
+- **Portapapeles:** los últimos 150 textos y 30 imágenes. Intro lo pega donde estabas, Mayús + Intro solo lo copia, Ctrl + D lo fija para que no caduque y Mayús + Supr lo borra. Se guarda cifrado con tu cuenta de Windows en la carpeta `portapapeles`. No guarda lo que los programas marcan como privado ni lo que sale de gestores de contraseñas conocidos; lo que copie una extensión del navegador no se distingue de un texto normal. Se apaga en Ajustes > Teclado y portapapeles.
 - **Moverse:** flechas, Re Pág y Av Pág, o Ctrl + N y Ctrl + P. Intro abre; Esc borra lo escrito y, si no hay nada, cierra.
 - **Clic derecho** sobre un resultado, aquí y en el lanzador de la barra (también con la tecla de menú): abrir, ejecutar como administrador, fijar o quitar de la barra, abrir ubicación, copiar la ruta o el enlace, desinstalar (abre Ajustes) y cerrar una ventana. Solo salen las opciones que valen para cada cosa; las apps de la Tienda no tienen ubicación.
 - **Archivos:** busca por nombre en todos los discos internos, no por contenido. Se salta lo oculto, `AppData`, las carpetas de Windows y de programas, y las de dependencias como `node_modules`. De cada carpeta de primer nivel de un disco, salvo tu perfil, entran unos 150.000 nombres como mucho. Mayús + Intro lo enseña en su carpeta. La lista de nombres vive en memoria y se rehace al abrir el buscador si tiene más de 10 minutos.

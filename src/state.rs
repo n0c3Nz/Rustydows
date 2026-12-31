@@ -187,6 +187,8 @@ pub struct Cfg {
     pub ia_yolo: bool,
     /// En directo: actuar mientras aún se habla. 0 no, 1 con el modelo más rápido, 2 con el elegido.
     pub ia_vivo: u8,
+    /// De quién son los modelos: 0 Claude, 1 Ollama, con cuál y si no deja apagar el pensar. La clave va aparte, cifrada.
+    pub ia_fuente: u8, pub ia_ollama: String, pub ia_piensa: bool,
     /// Puesto de la isla de la llamada, que no va en `order`: una versión anterior no sabría leerla.
     pub call_pos: usize,
     pub layouts: Vec<Layout>, pub zone_of: HashMap<String, usize>, pub zone_gap: u8, pub zones_always: bool,
@@ -219,7 +221,7 @@ impl Cfg {
 }
 impl Default for Cfg {
     fn default() -> Self {
-        Cfg { accent: 0, opacity: 0.985, anim: 0, top: false, design: 0, looks: HashMap::new(), alt: 0, order: vec![Isl::Apps, Isl::Hub, Isl::Timer, Isl::Status, Isl::Clock], all_monitors: true, popups: true, bub: 0, win_key: true, win_panels: true, timer_min: 25, voice: true, ia: false, ia_libre: false, ia_turbo: false, ia_yolo: false, ia_vivo: 2, ia_modelo: crate::ia::MODEL.into(), call_pos: 2, layouts: crate::zones::defaults(), zone_of: HashMap::new(), zone_gap: 8, zones_always: false, zone_all: false, only_ours: true, tone: 0, hue: 0.62, glass: false, edge: 0, fx: [0; 4], melt: 1, frame: Ink::default(), fxink: Ink::default(), air: 0, air_amt: 0.5, airink: Ink::default(), wall: Wall::default(), pins: None, todos: vec![], events: vec![], spaces: vec![], modos: crate::modos::defaults(), modo: None, modo_last: 0, updates: true, upd_at: 0, ver: String::new(), modo_put: Default::default(), modo_before: Default::default(), clips: true, beat: 0, beat_amt: 0.5, beat_art: true }
+        Cfg { accent: 0, opacity: 0.985, anim: 0, top: false, design: 0, looks: HashMap::new(), alt: 0, order: vec![Isl::Apps, Isl::Hub, Isl::Timer, Isl::Status, Isl::Clock], all_monitors: true, popups: true, bub: 0, win_key: true, win_panels: true, timer_min: 25, voice: true, ia: false, ia_libre: false, ia_turbo: false, ia_yolo: false, ia_vivo: 2, ia_fuente: 0, ia_ollama: String::new(), ia_piensa: false, ia_modelo: crate::ia::MODEL.into(), call_pos: 2, layouts: crate::zones::defaults(), zone_of: HashMap::new(), zone_gap: 8, zones_always: false, zone_all: false, only_ours: true, tone: 0, hue: 0.62, glass: false, edge: 0, fx: [0; 4], melt: 1, frame: Ink::default(), fxink: Ink::default(), air: 0, air_amt: 0.5, airink: Ink::default(), wall: Wall::default(), pins: None, todos: vec![], events: vec![], spaces: vec![], modos: crate::modos::defaults(), modo: None, modo_last: 0, updates: true, upd_at: 0, ver: String::new(), modo_put: Default::default(), modo_before: Default::default(), clips: true, beat: 0, beat_amt: 0.5, beat_art: true }
     }
 }
 
@@ -310,7 +312,7 @@ impl Timer {
     pub fn active(&self) -> bool { self.end.is_some() || self.left + 0.5 < self.total as f64 }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum Field { Search, Todo, Cal, Note, Zone, Modo, Web, Cid, Sec, /** Mensaje para el chat de la llamada. */ Dm }
+pub enum Field { Search, Todo, Cal, Note, Zone, Modo, Web, Cid, Sec, /** Mensaje para el chat de la llamada. */ Dm, /** Ollama: modelo y clave. */ OlMod, OlKey }
 
 /// Campo de texto editable. `caret` y `anchor` son índices de byte.
 #[derive(Clone, Default, Debug)]
@@ -390,7 +392,7 @@ pub struct State {
     pub web_at: Option<(usize, usize)>, pub web_ed: Edit,
     pub gx_want: Option<String>,
     /// Llamada en marcha, la conexión con Discord y sus datos mientras se escriben; lo que se le está diciendo a la barra.
-    pub call: Option<crate::llamada::Call>, pub link: crate::discord::Link, pub cid_ed: Edit, pub sec_ed: Edit, pub dm_ed: Edit, pub chat: crate::llamada::Escribe, pub here: usize, pub voz: Option<crate::voz::Voz>,
+    pub call: Option<crate::llamada::Call>, pub link: crate::discord::Link, pub cid_ed: Edit, pub sec_ed: Edit, pub dm_ed: Edit, pub ol_mod_ed: Edit, pub ol_key_ed: Edit, /** Hay clave de Ollama guardada, cómo ha ido la prueba y cuál es. */ pub ol_key: bool, pub ol_test: crate::ollama::Prueba, pub ol_n: u32, /** Aspecto se ha abierto desde el panel que se estaba viendo. */ pub look_fam: bool, pub chat: crate::llamada::Escribe, pub here: usize, pub voz: Option<crate::voz::Voz>,
     /// Lo que está haciendo Claude.
     pub ia: Option<crate::ia::Charla>,
     /// Lo que más se abre; orden que espera confirmación; apagado programado.
@@ -415,10 +417,14 @@ impl State {
         State { cfg, ink: 0, look: 0, mode: 0, found: vec![], found_seq: 0, gx: None, gx_seq: 0, gx_dirty: false, gx_note: None, med: None, modo_ed: Edit::default(), web_at: None, web_ed: Edit::default(), gx_want: None, uso: Default::default(), sure: None, orders: vec![], off: None, clips: vec![], now: Now::default(), apps: vec![], active: 0, media: None, art_col: [0.35, 0.22, 0.16], levels: [0.2; 4], vol: 0.0, mus_vol: None, encargos: vec![], listas: vec![], mute: false, out_name: String::new(), sys: Sys::default(),
             timer: Timer { total: t, left: t as f64, end: None }, notifs: vec![], toast: None, osd: Osd::default(), search: Edit::default(), todo_ed: Edit::default(), cal_ed: Edit::default(), note_ed: Edit::default(),
             focus: None, results: vec![], sel: 0, all_apps: vec![], files: vec![], calc: String::new(), tape: vec![], cal_day: Date::default(), cal_month: Date::default(), notes: vec![], note_i: 0, saved: true,
-            ctx: None, call: None, link: Default::default(), cid_ed: Edit::default(), sec_ed: Edit::default(), dm_ed: Edit::default(), chat: Default::default(), here: 0, voz: None, ia: None, modo_open: false, upd: Default::default(), ask: None, menu_app: String::new(), tray: vec![], busy: None, autostart: false, screens: vec![], zone_to: None, aspect: 1.78, zed: None, zone_ed: Edit::default(), can_undo: false }
+            ctx: None, call: None, link: Default::default(), cid_ed: Edit::default(), sec_ed: Edit::default(), dm_ed: Edit::default(), ol_mod_ed: Edit::default(), ol_key_ed: Edit::default(), ol_key: false, ol_test: Default::default(), ol_n: 0, look_fam: false, chat: Default::default(), here: 0, voz: None, ia: None, modo_open: false, upd: Default::default(), ask: None, menu_app: String::new(), tray: vec![], busy: None, autostart: false, screens: vec![], zone_to: None, aspect: 1.78, zed: None, zone_ed: Edit::default(), can_undo: false }
     }
-    pub fn edit(&mut self, f: Field) -> &mut Edit { match f { Field::Dm => &mut self.dm_ed, Field::Cid => &mut self.cid_ed, Field::Sec => &mut self.sec_ed, Field::Search => &mut self.search, Field::Todo => &mut self.todo_ed, Field::Cal => &mut self.cal_ed, Field::Note => &mut self.note_ed, Field::Zone => &mut self.zone_ed, Field::Modo => &mut self.modo_ed, Field::Web => &mut self.web_ed } }
-    pub fn edit_ref(&self, f: Field) -> &Edit { match f { Field::Dm => &self.dm_ed, Field::Cid => &self.cid_ed, Field::Sec => &self.sec_ed, Field::Search => &self.search, Field::Todo => &self.todo_ed, Field::Cal => &self.cal_ed, Field::Note => &self.note_ed, Field::Zone => &self.zone_ed, Field::Modo => &self.modo_ed, Field::Web => &self.web_ed } }
+    /// Contesta Ollama: está elegido y no le falta nada.
+    pub fn ollama(&self) -> bool { self.cfg.ia_fuente == 1 && self.ol_key && !self.cfg.ia_ollama.is_empty() }
+    /// El modelo que se usa, con su marca delante si es de Ollama.
+    pub fn modelo(&self) -> String { if self.ollama() { format!("{}{}", crate::ollama::PRE, self.cfg.ia_ollama) } else { self.cfg.ia_modelo.clone() } }
+    pub fn edit(&mut self, f: Field) -> &mut Edit { match f { Field::OlMod => &mut self.ol_mod_ed, Field::OlKey => &mut self.ol_key_ed, Field::Dm => &mut self.dm_ed, Field::Cid => &mut self.cid_ed, Field::Sec => &mut self.sec_ed, Field::Search => &mut self.search, Field::Todo => &mut self.todo_ed, Field::Cal => &mut self.cal_ed, Field::Note => &mut self.note_ed, Field::Zone => &mut self.zone_ed, Field::Modo => &mut self.modo_ed, Field::Web => &mut self.web_ed } }
+    pub fn edit_ref(&self, f: Field) -> &Edit { match f { Field::OlMod => &self.ol_mod_ed, Field::OlKey => &self.ol_key_ed, Field::Dm => &self.dm_ed, Field::Cid => &self.cid_ed, Field::Sec => &self.sec_ed, Field::Search => &self.search, Field::Todo => &self.todo_ed, Field::Cal => &self.cal_ed, Field::Note => &self.note_ed, Field::Zone => &self.zone_ed, Field::Modo => &self.modo_ed, Field::Web => &self.web_ed } }
 
     pub fn run_search(&mut self) {
         let q = plain(self.search.text.trim());

@@ -39,25 +39,27 @@ segunda línea: la conclusión en una frase;
 una línea en blanco y el detalle, breve y ordenado, con líneas que empiecen por «- » cuando sea una lista;
 al final «Fuentes:» y las direcciones que has usado, una por línea.";
 
-fn tools() -> Value {
+fn tools(ol: bool) -> Value {
     let t = |n: &str, d: &str, p: Value, need: &[&str]| json!({ "name": n, "description": d, "inputSchema": { "type": "object", "properties": p, "required": need, "additionalProperties": false } });
-    json!([
+    let mut v = json!([
         t("pagina", "Abre una página en tu navegador y devuelve su texto y lo que se puede pulsar, numerado.", json!({ "direccion": { "type": "string", "description": "https://…" } }), &["direccion"]),
         t("seguir", "El siguiente trozo del texto de la página abierta.", json!({}), &[]),
         t("pulsar", "Pulsa algo de la página por su número y devuelve cómo queda.", json!({ "numero": { "type": "integer" } }), &["numero"]),
         t("escribir", "Escribe en un buscador o filtro y pulsa Intro, o elige una opción de una lista.", json!({ "numero": { "type": "integer" }, "texto": { "type": "string" } }), &["numero", "texto"]),
-    ])
+    ]);
+    if ol { v.as_array_mut().unwrap().insert(0, t("buscar", "Busca en internet y devuelve título, dirección y un trozo de cada página.", json!({ "texto": { "type": "string" } }), &["texto"])) }
+    v
 }
-fn answer(l: &str, nav: &mut Option<Navega>, n: &mut usize) -> Option<Value> {
+fn answer(l: &str, nav: &mut Option<Navega>, n: &mut usize, ol: bool) -> Option<Value> {
     let q: Value = serde_json::from_str(l).ok()?;
     let id = q.get("id").filter(|i| !i.is_null())?.clone();
     let r = match q["method"].as_str().unwrap_or("") {
         "initialize" => json!({ "protocolVersion": q["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": { "tools": {} }, "serverInfo": { "name": "rustydows", "version": crate::actualiza::VER } }),
         "ping" => json!({}),
-        "tools/list" => json!({ "tools": tools() }),
+        "tools/list" => json!({ "tools": tools(ol) }),
         "tools/call" => {
             *n += 1;
-            let r = if *n > STEPS { Err("Demasiados pasos: escribe ya la nota con lo que tengas".into()) } else { run(&q["params"], nav) };
+            let r = if *n > STEPS { Err("Demasiados pasos: escribe ya la nota con lo que tengas".into()) } else { run(&q["params"], nav, ol) };
             let (ok, t) = match r { Ok(t) => (true, t), Err(t) => (false, t) };
             json!({ "content": [{ "type": "text", "text": t }], "isError": !ok })
         }
@@ -65,9 +67,10 @@ fn answer(l: &str, nav: &mut Option<Navega>, n: &mut usize) -> Option<Value> {
     };
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": r }))
 }
-fn run(p: &Value, nav: &mut Option<Navega>) -> Result<String, String> {
+fn run(p: &Value, nav: &mut Option<Navega>, ol: bool) -> Result<String, String> {
     let a = &p["arguments"];
     let name = p["name"].as_str().unwrap_or("");
+    if ol && name == "buscar" { return crate::ollama::search(a["texto"].as_str().unwrap_or("")) }
     if name != "pagina" && nav.is_none() { return Err("Primero abre una página".into()) }
     if nav.is_none() { *nav = Some(Navega::new()?) }
     let w = nav.as_mut().unwrap();
@@ -85,6 +88,7 @@ fn step(name: &str, a: &Value) -> Option<String> {
     let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
     Some(match name.rsplit("__").next().unwrap_or("") {
         "WebSearch" => format!("Buscando «{}»", s("query")),
+        "buscar" => format!("Buscando «{}»", s("texto")),
         "WebFetch" => format!("Leyendo {}", host(&s("url"))),
         "pagina" => format!("Leyendo {}", host(&s("direccion"))),
         "seguir" => "Sigue leyendo".into(), "pulsar" => "Moviéndose por la página".into(),
@@ -113,19 +117,22 @@ fn work(id: u32, ask: &str, model: &str, halt: &Mutex<Option<Child>>, stop: &std
     use std::os::windows::process::CommandExt;
     let exe = ia::find().ok_or("Falta Claude Code. Instálalo desde claude.com/claude-code")?;
     let pipe = format!(r"\\.\pipe\rustydows-{}", windows::core::GUID::new().map(|g| format!("{g:?}")).map_err(|e| e.to_string())?);
-    let (mut nav, mut n) = (None, 0);
-    ia::listen(&pipe, move |l| answer(l, &mut nav, &mut n).map_or(String::new(), |v| v.to_string()))?;
+    let (mut nav, mut n, ol) = (None, 0, model.starts_with(crate::ollama::PRE));
+    ia::listen(&pipe, move |l| answer(l, &mut nav, &mut n, ol).map_or(String::new(), |v| v.to_string()))?;
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     let d = ia::place();
     let (conf, how) = (d.join(format!("encargo{id}.json")), d.join("encargos.txt"));
-    std::fs::write(&conf, json!({ "mcpServers": { "barra": { "type": "stdio", "command": me, "args": ["--manos", pipe] } } }).to_string()).and_then(|_| std::fs::write(&how, HOW)).map_err(|e| e.to_string())?;
-    // Sin un navegador que manejar, al menos puede leer páginas a su manera
-    let own = if crate::navega::find().is_some() { "WebSearch" } else { "WebSearch,WebFetch" };
+    let ol = model.strip_prefix(crate::ollama::PRE);
+    // La búsqueda de Claude es de Anthropic; con Ollama se usa la suya. Sin un navegador que manejar, al menos puede leer páginas a su manera
+    let own = match (crate::navega::find().is_some(), ol.is_some()) { (true, false) => "WebSearch", (true, true) => "", (false, false) => "WebSearch,WebFetch", (false, true) => "WebFetch" };
+    std::fs::write(&conf, json!({ "mcpServers": { "barra": { "type": "stdio", "command": me, "args": ["--manos", pipe] } } }).to_string()).and_then(|_| std::fs::write(&how, if ol.is_some() { HOW.replace("WebSearch", "«buscar»") } else { HOW.into() })).map_err(|e| e.to_string())?;
     let mut c = Command::new(exe);
-    c.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", model, "--effort", "medium", "--tools", own, "--strict-mcp-config", "--mcp-config"]).arg(&conf)
-        .args(["--setting-sources", "", "--allowedTools", &format!("{own},mcp__barra"), "--permission-mode", "dontAsk", "--system-prompt-file"]).arg(&how).args(["--no-session-persistence", "--disable-slash-commands"]);
+    c.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", ol.unwrap_or(model), "--effort", "medium", "--tools", own, "--strict-mcp-config", "--mcp-config"]).arg(&conf)
+        .args(["--setting-sources", "", "--allowedTools", &if own.is_empty() { "mcp__barra".to_string() } else { format!("{own},mcp__barra") }, "--permission-mode", "dontAsk", "--system-prompt-file"]).arg(&how).args(["--no-session-persistence", "--disable-slash-commands"]);
     ia::clean_env(&mut c);
+    if let Some(m) = ol { crate::ollama::env(&mut c, m)? }
     let mut child = c.current_dir(&d).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x0800_0000).spawn().map_err(|e| format!("Claude Code no arranca: {e}"))?;
+    ia::tie(&child);
     let (mut stdin, out) = (child.stdin.take().ok_or("")?, child.stdout.take().ok_or("")?);
     *halt.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
     if stop.load(std::sync::atomic::Ordering::Relaxed) { if let Some(c) = &mut *halt.lock().unwrap_or_else(|e| e.into_inner()) { let _ = c.kill(); } }
@@ -143,7 +150,7 @@ fn work(id: u32, ask: &str, model: &str, halt: &Mutex<Option<Child>>, stop: &std
             let Ok(v) = serde_json::from_str::<Value>(&l) else { continue };
             #[cfg(debug_assertions)] if std::env::var("RUSTY_IA_LOG").is_ok() { eprintln!("encargo< {}", l.chars().take(700).collect::<String>()) }
             if v["type"] == "assistant" { for b in v["message"]["content"].as_array().into_iter().flatten().filter(|b| b["type"] == "tool_use") { if let Some(t) = step(b["name"].as_str().unwrap_or(""), &b["input"]) { post(Msg::Encargo(id, Ev::Paso(t))) } } }
-            if v["type"] == "result" { let t = v["result"].as_str().unwrap_or("").trim(); got = Some(if v["is_error"] != true && v["subtype"] == "success" && !t.is_empty() { Ok(plain_text(t)) } else { Err(ia::why(t)) }); break }
+            if v["type"] == "result" { let t = v["result"].as_str().unwrap_or("").trim(); got = Some(if v["is_error"] != true && v["subtype"] == "success" && !t.is_empty() { Ok(plain_text(t)) } else { Err(if ol.is_some() { crate::ollama::why(t) } else { ia::why(t) }) }); break }
         } }
         let _ = tx.send(());
     });
@@ -214,11 +221,12 @@ mod tests {
     }
     #[test] fn tuberia() {
         let (mut nav, mut n) = (None, 0);
-        assert_eq!(answer(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#, &mut nav, &mut n).unwrap()["result"]["tools"].as_array().unwrap().len(), 4);
-        let r = answer(r#"{"id":2,"method":"tools/call","params":{"name":"pulsar","arguments":{"numero":1}}}"#, &mut nav, &mut n).unwrap();
+        assert_eq!(answer(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#, &mut nav, &mut n, false).unwrap()["result"]["tools"].as_array().unwrap().len(), 4);
+        assert_eq!(tools(true)[0]["name"], "buscar");
+        let r = answer(r#"{"id":2,"method":"tools/call","params":{"name":"pulsar","arguments":{"numero":1}}}"#, &mut nav, &mut n, false).unwrap();
         assert!(r["result"]["isError"] == true && nav.is_none());
         n = STEPS;
-        assert!(answer(r#"{"id":3,"method":"tools/call","params":{"name":"pagina","arguments":{"direccion":"https://a.es"}}}"#, &mut nav, &mut n).unwrap()["result"]["content"][0]["text"].as_str().unwrap().contains("Demasiados"));
-        assert!(answer(r#"{"method":"notifications/initialized"}"#, &mut nav, &mut n).is_none());
+        assert!(answer(r#"{"id":3,"method":"tools/call","params":{"name":"pagina","arguments":{"direccion":"https://a.es"}}}"#, &mut nav, &mut n, false).unwrap()["result"]["content"][0]["text"].as_str().unwrap().contains("Demasiados"));
+        assert!(answer(r#"{"method":"notifications/initialized"}"#, &mut nav, &mut n, false).is_none());
     }
 }

@@ -19,6 +19,8 @@ pub enum Msg {
     Ia(crate::ia::Ev), IaStop, /** Lo que ha puesto Spotify, o por qué no. */ Spoti(Result<String, String>),
     /// Un encargo da un paso o acaba.
     Encargo(u32, crate::encargos::Ev),
+    /// La prueba de Ollama: cuál era, cómo ha ido y si el modelo no deja apagar el pensar.
+    Ollama(u32, crate::ollama::Prueba, bool),
     /// Rutinas: las listas de Spotify, y lo que se ha averiguado de una recién aprendida (páginas de sus navegadores y lista que sonaba).
     Listas(Vec<(String, String)>), Learn(String, Vec<(usize, String)>, Option<(String, String)>),
     /// Volumen: tecla (subir, bajar o silencio) y el propio de Spotify (y si hay que enseñarlo).

@@ -25,7 +25,7 @@ pub fn size(p: P, st: &State) -> (f32, f32) {
         P::Ink => (380.0, 54.0 + 104.0 + 50.0 + 62.0 + if st.ink == 1 { 5.0 } else { 6.0 } * 56.0 + 6.0),
         P::InkW => (380.0, 54.0 + 212.0 + 3.0 * 56.0 + 6.0),
         P::Walls => (560.0, 660.0),
-        P::Update => crate::actualiza::size(st),
+        P::Update => crate::actualiza::size(st), P::Ajustes | P::AjBarra | P::AjVentanas | P::AjTeclas | P::AjClaude => crate::ajustes::size(p),
         P::Call => crate::llamada::size(st), P::CallLink => crate::llamada::link_size(st),
         P::Tray => { let n = st.tray.iter().filter(|t| t.shown()).count().max(1); (24.0 + 46.0 * n.min(6) as f32, 24.0 + 46.0 * n.div_ceil(6) as f32) }
         P::Notifs => (400.0, 76.0 + 76.0 * st.notifs.len().clamp(1, 5) as f32 + 142.0),
@@ -63,6 +63,7 @@ pub fn draw_as(u: &mut Ui, p: P, w: f32, h: f32, d: u8) {
     match p {
         P::Launcher => launcher(u, w, h), P::AppMenu => app_menu(u, w), P::Dash => { let m = crate::modos::below(u); dash(u, w); crate::modos::drop(u, m, w, h) } P::Music => music(u, w, h), P::Tools => tools(u, w), P::Calc => calculator(u, w),
         P::Update => crate::actualiza::panel(u, w, h),
+        P::Ajustes => crate::ajustes::menu(u, w), P::AjBarra => crate::ajustes::barra(u, w), P::AjVentanas => crate::ajustes::ventanas(u, w), P::AjTeclas => crate::ajustes::teclas(u, w), P::AjClaude => crate::ajustes::claude(u, w, h),
         P::Call => crate::llamada::panel(u, w, h), P::CallLink => crate::llamada::link_panel(u, w, h),
         P::Notes => notes(u, w, h), P::Spaces => spaces(u, w, h), P::Zones => zones(u, w, h), P::ZoneEdit => zone_edit(u, w, h), P::Goxlr => goxlr(u, w, h), P::Modos => crate::modos::list(u, w, h), P::ModoEdit => crate::modos::edit(u, w, h), P::ModoWeb => crate::modos::web(u, w, h), P::ModoAuto => crate::rutinas::panel(u, w, h), P::Encargos => crate::encargos::panel(u, w, h), P::Control => control(u, w, d), P::Look => look(u, w, h), P::Ink | P::InkW => ink(u, w, p == P::InkW), P::Walls => walls(u, w, h), P::Tray => tray(u), P::Notifs => notifs(u, w), P::Calendar => calendar(u, w, h),
     }
@@ -855,7 +856,7 @@ fn control(u: &mut Ui, w: f32, design: u8) {
 }
 fn foot(u: &mut Ui, y: f32, w: f32) {
     let hw = (w - 2.0 * PAD - 16.0) / 3.0;
-    for (k, (s, a)) in [("Aspecto", A::Open(P::Look)), ("Fondos", A::Open(P::Walls)), ("Ajustes", A::Settings)].into_iter().enumerate() { u.label_btn(r(PAD + k as f32 * (hw + 8.0), y, hw, 40.0), s, a) }
+    for (k, (s, a)) in [("Aspecto", A::Open(P::Look)), ("Fondos", A::Open(P::Walls)), ("Ajustes", A::Open(P::Ajustes))].into_iter().enumerate() { u.label_btn(r(PAD + k as f32 * (hw + 8.0), y, hw, 40.0), s, a) }
     // Busca al pulsarlo, sin esperar a la vuelta diaria
     let q = r(PAD, y + 48.0, w - 2.0 * PAD, 40.0);
     let found = u.st.upd.rel.as_ref().map(|l| format!("Actualizar a la {}", l.ver));
@@ -970,7 +971,7 @@ fn look(u: &mut Ui, w: f32, h: f32) {
     g.text(if c.wall.on == 0 { "El de Windows" } else { crate::walls::NAMES[(c.wall.on as usize - 1) % crate::walls::N] }, r(q.x, q.y, q.w - 40.0, 42.0), 13.0, 500, DIM, 2);
     g.icon(ic::CHEVRON_RIGHT, q.x + q.w - 22.0, q.cy(), 15.0, DIM);
     y += 47.0;
-    let title = |s: &str, y: f32| g.text(s, r(PAD + 8.0, y, 260.0, 22.0), 12.5, 600, DIM, 0);
+    let title = |s: &str, y: f32| titulo(g, s, y);
     title("Color", y);
     let q = r(PAD, y + 26.0, iw, 50.0);
     u.card(q);
@@ -1005,18 +1006,7 @@ fn look(u: &mut Ui, w: f32, h: f32) {
     u.thin_slider(r(q.x + 18.0, q.cy() - 2.5, iw - 86.0, 5.0), (c.opacity - 0.5) / 0.5, WHITE, A::Opacity);
     g.text(&format!("{:.0} %", c.opacity * 100.0), r(q.x, q.y, q.w - 16.0, q.h), 13.0, 600, WHITE, 2);
     y += 82.0;
-    let seg = |u: &mut Ui, name: &str, opts: &[(&str, A, bool)], y: f32| {
-        title(name, y);
-        let q = r(PAD, y + 26.0, iw, 40.0);
-        u.card(q);
-        let sw = (iw - 8.0) / opts.len() as f32;
-        for (k, (s, a, on)) in opts.iter().enumerate() {
-            let b = r(q.x + 4.0 + k as f32 * sw, q.y + 4.0, sw, 32.0);
-            let hv = u.hit(b, *a);
-            g.rect(b, 14.0, if *on { WHITE } else { wa(0.06 * hv) });
-            g.text(s, b, 13.0, 600, if *on { INK } else { WHITE }, 1);
-        }
-    };
+    let seg = |u: &mut Ui, name: &str, opts: &[(&str, A, bool)], y: f32| segs(u, name, opts, y, iw);
     seg(u, "Material", &[("Sólido", A::Glass(false), !c.glass), ("Cristal", A::Glass(true), c.glass)], y);
     y += 78.0;
     let e = |k: u8| (EDGES[k as usize], A::Edge(k), c.edge == k);
@@ -1047,72 +1037,28 @@ fn look(u: &mut Ui, w: f32, h: f32) {
     let e = |k: u8| (crate::melt::STYLES[k as usize], A::Melt(k), c.melt == k);
     seg(u, "Transición al cambiar de aspecto", &[e(0), e(1), e(2), e(3)], y);
     y += 78.0;
-    title("Efectos de las ventanas", y);
-    y += 26.0;
-    for k in 0..5u8 {
-        let all = k == 0;
-        let q = r(PAD, y, iw, 42.0);
-        u.card(q);
-        let v = c.fx[k.max(1) as usize - 1];
-        let same = c.fx.iter().all(|f| *f == c.fx[0]);
-        g.text(if all { "Todos" } else { crate::fx::ACTS[k as usize - 1] }, r(q.x + 16.0, q.y, 120.0, 42.0), 13.0, 600, WHITE, 0);
-        u.ghost(q.x + iw - 218.0, q.cy(), 15.0, ic::CHEVRON_LEFT, WHITE, if all { A::FxAll(0) } else { A::FxStep(k - 1, -1) });
-        g.text(if all && !same { "A tu gusto" } else { crate::fx::NAMES[v as usize % crate::fx::NAMES.len()] }, r(q.x + iw - 204.0, q.y, 130.0, 42.0), 13.0, 600, if v == 0 && (!all || same) { DIM } else { u.acc }, 1);
-        u.ghost(q.x + iw - 62.0, q.cy(), 15.0, ic::CHEVRON_RIGHT, WHITE, if all { A::FxAll(1) } else { A::FxStep(k - 1, 1) });
-        if !all && v != 0 { let h = u.hit(r(q.x + iw - 40.0, q.y + 6.0, 30.0, 30.0), A::FxTry(k - 1)); g.disc(q.x + iw - 25.0, q.cy(), 13.0, wa(0.08 + 0.12 * h)); g.poly(&[(q.x + iw - 28.0, q.cy() - 4.5), (q.x + iw - 20.0, q.cy()), (q.x + iw - 28.0, q.cy() + 4.5)], WHITE) }
-        y += 47.0;
-    }
-    ink_row(u, r(PAD, y, iw, 42.0), "Color de los efectos", &c.fxink, A::InkOpen(1)); y += 47.0;
-    y += 8.0;
-    let e = |k: u8| (["Carrusel", "Cinta", "Lista", "Windows"][k as usize], A::AltTab(k), c.alt == k);
-    seg(u, "Alt + Tab", &[e(0), e(1), e(2), e(3)], y);
-    y += 78.0;
-    seg(u, "Animación de la barra", &[("Elástica", A::Anim(0), c.anim == 0), ("Suave", A::Anim(1), c.anim == 1), ("Ninguna", A::Anim(2), c.anim == 2)], y);
-    y += 78.0;
-    seg(u, "Posición", &[("Abajo", A::Top(false), !c.top), ("Arriba", A::Top(true), c.top)], y);
-    y += 78.0;
-    let e = |k: u8| (["↖", "↗", "↙", "↘", "No"][k as usize], A::Bub([1, 0, 3, 2, 4][k as usize]), c.bub == [1, 0, 3, 2, 4][k as usize]);
-    seg(u, "Burbuja de avisos en los juegos", &[e(0), e(1), e(2), e(3), e(4)], y);
-    y += 78.0;
-    let mut opts = vec![("Avisos en la barra", c.popups, A::Popups), ("La tecla Windows abre el lanzador", c.win_key, A::WinKey), ("Win + N, A, S, Q, H, B y W abren Rustydows", c.win_panels, A::WinPanels), ("Hablarle con Win + J", c.voice, A::Voice), ("Lo que no entienda, pedírselo a Claude", c.ia, A::Ia), ("Guardar lo que copias en Win + Q", c.clips, A::Clips), ("Una barra en cada pantalla", c.all_monitors, A::Monitors), ("Abrir al iniciar Windows", st.autostart, A::Autostart)];
-    if c.ia { opts.insert(5, ("Modo libre: que Claude maneje el PC por ti", c.ia_libre, A::IaFree)) }
-    for (s, on, a) in opts {
-        // Con qué modelo, justo debajo de activar a Claude
-        if a == A::IaFree {
-            let m = crate::ia::MODELS.iter().position(|m| m.0 == c.ia_modelo);
-            let t = format!("Modelo de Claude · {}", m.map_or(c.ia_modelo.as_str(), |k| crate::ia::MODELS[k].2));
-            let o: Vec<(&str, A, bool)> = crate::ia::MODELS.iter().enumerate().map(|(k, x)| (x.1, A::IaModel(k as u8), m == Some(k))).collect();
-            seg(u, &t, &o, y);
-            y += 78.0;
-            let l = c.pide();
-            seg(u, ["Permisos · pregunta lo delicado", "Permisos · pregunta solo lo grave", "Permisos · no pregunta nada"][l as usize], &[("Normal", A::IaPide(0), l == 0), ("Turbo", A::IaPide(1), l == 1), ("YOLO", A::IaPide(2), l == 2)], y);
-            y += 78.0;
-            if c.voice {
-                seg(u, "Conversación: actúa mientras hablas", &[("No", A::IaVivo(0), c.ia_vivo == 0), ("Rápida", A::IaVivo(1), c.ia_vivo == 1), ("Con tu modelo", A::IaVivo(2), c.ia_vivo > 1)], y);
-                y += 78.0;
-            }
-        }
-        let q = r(PAD, y, iw, 42.0);
-        u.card(q);
-        g.text(s, r(q.x + 16.0, q.y, iw - 80.0, 42.0), 13.0, 600, WHITE, 0);
-        u.switch(q.x + iw - 54.0, q.cy(), on, a);
-        y += 47.0;
-    }
-    let q = r(PAD, y, iw, 42.0);
-    u.btn(q, 18.0, CARD, A::Open(P::Update));
-    g.text("Actualizaciones", r(q.x + 16.0, q.y, 200.0, 42.0), 13.0, 600, WHITE, 0);
-    match &st.upd.rel { Some(l) => g.text(&format!("Lista la {}", l.ver), r(q.x, q.y, q.w - 40.0, 42.0), 13.0, 600, u.acc, 2), None => g.text(&format!("Versión {}", crate::actualiza::VER), r(q.x, q.y, q.w - 40.0, 42.0), 13.0, 500, DIM, 2) }
-    g.icon(ic::CHEVRON_RIGHT, q.x + q.w - 22.0, q.cy(), 15.0, DIM);
-    y += 47.0;
-    let q = r(PAD, y + 2.0, iw, 40.0);
-    u.btn(q, 20.0, CARD, A::Quit);
-    g.text("Cerrar Rustydows y volver a la barra de Windows", q, 13.0, 600, RED, 1);
-    u.scroll_len(P::Look, area, q.y + q.h + 14.0 + dy - area.y);
+    u.scroll_len(P::Look, area, y + 2.0 + dy - area.y);
     u.scroll_end();
 }
 
+/// El nombre de lo que viene debajo.
+pub fn titulo(g: &Gfx, s: &str, y: f32) { g.text(s, r(PAD + 8.0, y, 320.0, 22.0), 12.5, 600, DIM, 0) }
+/// Opciones en una fila, con su nombre encima.
+pub fn segs(u: &mut Ui, name: &str, opts: &[(&str, A, bool)], y: f32, iw: f32) {
+    let g = u.g;
+    titulo(g, name, y);
+    let q = r(PAD, y + 26.0, iw, 40.0);
+    u.card(q);
+    let sw = (iw - 8.0) / opts.len() as f32;
+    for (k, (s, a, on)) in opts.iter().enumerate() {
+        let b = r(q.x + 4.0 + k as f32 * sw, q.y + 4.0, sw, 32.0);
+        let hv = u.hit(b, *a);
+        g.rect(b, 14.0, if *on { WHITE } else { wa(0.06 * hv) });
+        g.text(s, b, 13.0, 600, if *on { INK } else { WHITE }, 1);
+    }
+}
 /// Opciones en varias filas.
-fn chips(u: &mut Ui, q: R, cols: usize, opts: &[(&str, A, bool)]) {
+pub fn chips(u: &mut Ui, q: R, cols: usize, opts: &[(&str, A, bool)]) {
     let g = u.g;
     let q = r(q.x, q.y, q.w, 8.0 + 36.0 * opts.len().div_ceil(cols) as f32 - 4.0);
     u.card(q);
@@ -1124,7 +1070,7 @@ fn chips(u: &mut Ui, q: R, cols: usize, opts: &[(&str, A, bool)]) {
         g.text(s, b, 13.0, 600, if *on { INK } else { WHITE }, 1);
     }
 }
-fn ink_row(u: &mut Ui, q: R, s: &str, c: &Ink, a: A) {
+pub fn ink_row(u: &mut Ui, q: R, s: &str, c: &Ink, a: A) {
     let g = u.g;
     u.btn(q, 18.0, CARD, a);
     g.text(s, r(q.x + 16.0, q.y, q.w - 90.0, q.h), 13.0, 600, WHITE, 0);

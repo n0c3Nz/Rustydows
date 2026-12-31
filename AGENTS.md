@@ -62,7 +62,7 @@ Al terminar, dile que pulse **Windows + H** para ver los atajos y dónde está e
 | `rustydows.exe --restaurar` | Devuelve la barra de Windows si se quedó oculta |
 | `rustydows.exe --junto` | La abre sin ocultar la barra de Windows |
 
-Al actualizar se respeta si se abría o no al iniciar Windows. Desde la 1.1.0 la barra avisa sola de las versiones nuevas (Aspecto > Actualizaciones) y, antes de instalarlas, deja una copia de los ajustes en `%USERPROFILE%\Rustydows\copias`.
+Al actualizar se respeta si se abría o no al iniciar Windows. Desde la 1.1.0 la barra avisa sola de las versiones nuevas (Ajustes > Actualizaciones) y, antes de instalarlas, deja una copia de los ajustes en `%USERPROFILE%\Rustydows\copias`.
 
 ### Dónde deja cosas
 
@@ -106,6 +106,8 @@ La carpeta de ajustes es de la persona: no la borres sin preguntar.
 | `src/vida.rs` | Lo que se mueve en la isla: la onda, las palabras según llegan y el visto que se traza |
 | `src/spoti.rs` | Spotify, con el `spotify_cli.exe` que trae su app de la tienda |
 | `src/alterna.rs` | Alt + Tab propio: miniaturas de Windows sobre una ventana que no toma el foco; las teclas las toma `src/hook.rs` |
+| `src/ollama.rs` | Ollama como fuente de modelos: Claude Code apuntando a ollama.com, la clave cifrada, la prueba que mide lo que tarda y la búsqueda web de los encargos. En desarrollo, `RUSTY_OLLAMA` cambia la dirección |
+| `src/ajustes.rs` | El menú de Ajustes y sus secciones; Aspecto está en `src/panels.rs` |
 | `src/oreja.rs`, `src/consola.rs` | El dictado de Claude Code: una sesión interactiva en una consola sin ventana (ConPTY); lo dicho y el final llegan por hooks `mcp_tool` |
 | `src/directo.rs` | La conversación: actuar mientras se habla y dejarse corregir. Parte lo oído en órdenes, decide cuáles ya están claras y qué va a Claude. Sin ventanas ni hilos: se prueba con frases |
 | `src/gesto.rs` | Lo que se dice sobre la ventana de delante y la barra hace sin Claude: vídeo, página, pestañas y buscar. Solo frases y teclas; las manda `src/manos.rs` |

@@ -117,7 +117,7 @@ fn find(u: &mut Ui, w: f32, h: f32) {
         let (i, a, b) = match (st.mode, empty) {
             (3, true) => (ic::FOLDER, "Escribe parte del nombre", "Con varias palabras también cuenta la carpeta: facturas 2025"),
             (4, true) => (ic::GLOBE, "Escribe lo que buscas", "O una dirección, como wikipedia.org"),
-            (5, _) if !st.cfg.clips => (ic::CLIPBOARD_LIST, "No se está guardando lo que copias", "Se enciende en Aspecto, abajo del todo"),
+            (5, _) if !st.cfg.clips => (ic::CLIPBOARD_LIST, "No se está guardando lo que copias", "Se enciende en Ajustes > Teclado y portapapeles"),
             (5, true) => (ic::CLIPBOARD_LIST, "Aquí saldrá lo que copies", "Textos, enlaces e imágenes, solo en este PC"),
             (5, false) => (ic::CLIPBOARD_LIST, "No has copiado nada así", ""),
             (2, true) => (ic::APP_WINDOW, "No hay ventanas abiertas", ""),
@@ -215,7 +215,7 @@ pub fn groups(st: &State) -> [Vec<Group>; 3] {
     let mut drag: Vec<Line> = vec![];
     if c.only_ours { drag.push((&["Al borde de arriba"], "Llenar la pantalla")) }
     drag.extend_from_slice(&[(&["Sobre la barra"], "Elegir plantilla"), (if c.zones_always { &["Sin pulsar nada"] } else { &["Con Mayús"] }, "Ver las zonas")]);
-    let bar: Vec<Line> = vec![(&["Clic derecho"], "Aspecto, o menú de la app"), (&["Clic central"], "Otra ventana de la app"), (&["Pulsar 3 s"], "Mover la app de sitio")];
+    let bar: Vec<Line> = vec![(&["Clic derecho"], "Ajustes, o menú de la app"), (&["Clic central"], "Otra ventana de la app"), (&["Pulsar 3 s"], "Mover la app de sitio")];
     let find: Vec<Line> = vec![(&["Tab"], "Cambiar de sección"), (&["Ctrl", "Intro"], "Buscarlo en la web"), (&["Mayús", "Intro"], "Ver en su carpeta"), (&["yt", "wiki", "gh", "maps"], "Delante, elige la web"), (&["Clic derecho"], "Fijar, ubicación…")];
     let mut a: Vec<Group> = vec![]; if !open.is_empty() { a.push(("Abrir", open)) }
     a.push(("Herramientas", tools));
