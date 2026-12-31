@@ -12,7 +12,7 @@ Los pesos no van en el repositorio (cientos de MB). El modelo de partida es [`co
 
 ## Los pasos
 
-Se ejecutan desde esta carpeta.
+Se ejecutan desde esta carpeta. El 31 de diciembre de 2026 se repitieron desde cero, solo con lo que hay aquí y el modelo de partida, en la misma gráfica: `ensena2.py` y `ensena4.py` tardaron unos 3 minutos y medio cada uno, `exporta4.py` menos de uno, y salieron los mismos archivos byte a byte. En otra gráfica pueden variar un poco.
 
 | Orden | Qué hace |
 |---|---|
@@ -36,6 +36,14 @@ $env:RUSTY_LAYA = '<carpeta>'; cargo test de_verdad -- --ignored --nocapture
 - `examen.txt`: 79 frases que nunca se usan para enseñar. No las metas en `gen/`.
 - `ordenes.py`: las 20 clases. Su orden tiene que ser el mismo que `CLASES` en `src/laya.rs`.
 - `filas.json`: quince frases con sus tiempos en 69 grabaciones de Claude; sale en el informe de [docs/VOZ.md](../../docs/VOZ.md#laya).
+
+## Las sumas de la que está en uso
+
+| Archivo | SHA-256 |
+|---|---|
+| `ensenada4.pt` | `3e42f0b10560ee0711b0db43fe504f8fccc13728905892a3cc412180201ecc23` |
+| `laya.onnx` | `ab27317986d7efe8f36aaafca49910984f86427529a04166de37801525104f6c` |
+| `laya.bin` | `3e2702cc86f1981f630d79a1e93474b095cbd3933a402767979871dfae903fe2` |
 
 ## Lo aprendido
 
