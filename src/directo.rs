@@ -26,12 +26,16 @@ pub struct Vivo {
     last: Option<(usize, Hecho)>, who: Option<Quien>,
     /// Desde aquí se encarga Claude: lo suyo puede llevar dentro palabras que parecen órdenes.
     pub claude: bool,
+    /// Dónde empieza lo suyo.
+    cede: usize,
     /// Ha cambiado algo de lo que ya se había hecho.
     pub odd: bool,
 }
 /// Silencio que basta para dar por acabada una orden que se puede retocar, y para pasarle algo a Claude (ms).
 pub const YA: u64 = 180;
 pub const PASA: u64 = 450;
+/// Y si se ha quedado a medias: «llévate…», «ponlo en la…».
+const MEDIAS: u64 = 1200;
 /// Cerrar deja tiempo a un «no».
 const CIERRA: u64 = 700;
 /// El texto libre, solo cuando ya se ha callado.
@@ -156,6 +160,20 @@ impl Vivo {
     /// Cuántas palabras se han atendido ya.
     pub fn used(&self) -> usize { self.used }
     pub fn acted(&self) -> bool { self.last.is_some() }
+    /// Lo que falta pasa a ser de Claude.
+    pub fn toma(&mut self) { self.claude = true; self.cede = self.used }
+    /// Todo lo que no ha hecho la barra, aunque ya se le haya pasado a Claude: con una pausa por medio sigue siendo la misma frase.
+    pub fn suyo(&self) -> &[String] { let k = if self.claude { self.cede.min(self.used) } else { self.used }; &self.toks[k.min(self.toks.len())..] }
+    /// Lo que falta no se sostiene solo: un verbo sin nada detrás, o acaba en «al», «la», «otro»…
+    fn medias(&self) -> bool {
+        let w: Vec<String> = self.toks[self.used.min(self.toks.len())..].iter().map(|w| norm(w)).filter(|w| !fill(w) || w == "a").collect();
+        match &w[..] {
+            [] => false,
+            // «Tradúcelo» ya dice qué
+            [x] => !["lo", "la", "los", "las"].iter().any(|e| x.len() > 5 && x.ends_with(e)),
+            [.., x] => matches!(x.as_str(), "a" | "al" | "de" | "del" | "el" | "la" | "los" | "las" | "un" | "una" | "en" | "con" | "por" | "para" | "otro" | "otra" | "mi" | "que"),
+        }
+    }
     /// Palabras con miga que la barra aún no ha entendido.
     pub fn loose(&self) -> usize { self.toks[self.used.min(self.toks.len())..].iter().filter(|w| { let w = norm(w); !fill(&w) && !no(&w) }).count() }
     /// Llega el texto entero otra vez, quizá con palabras de antes cambiadas.
@@ -170,7 +188,7 @@ impl Vivo {
         }
     }
     /// La barra no ha podido con lo último: que lo haga Claude.
-    pub fn devuelve(&mut self) { if let Some((k, _)) = self.last.take() { self.used = k; self.done.truncate(k); self.claude = true } }
+    pub fn devuelve(&mut self) { if let Some((k, _)) = self.last.take() { self.used = k; self.done.truncate(k); self.toma() } }
     fn eat(&mut self, to: usize) { self.used = to.min(self.toks.len()); self.done = self.toks[..self.used].to_vec() }
     /// Dónde puede acabar una orden, contando desde lo que falta. El último es el final de lo dicho.
     fn cuts(&self) -> Vec<usize> {
@@ -208,7 +226,7 @@ impl Vivo {
             }
             if self.used != from { continue }
             // Nada claro todavía: se espera a que siga o se calle, y entonces es cosa de Claude
-            if end || quiet >= PASA && !self.toks[from..].iter().all(|w| { let w = norm(w); no(&w) || fill(&w) }) { self.claude = true; continue }
+            if end || quiet >= if self.medias() { MEDIAS } else { PASA } && !self.toks[from..].iter().all(|w| { let w = norm(w); no(&w) || fill(&w) }) { self.toma(); continue }
             return None
         }
     }
@@ -341,6 +359,17 @@ mod tests {
     }
     #[test] fn para_claude() {
         assert_eq!(run(&["abre Spotify y", "abre Spotify y busca vuelos a Roma|", "abre Spotify y busca vuelos a Roma para mayo|"]), ["abre Spotify", "claude: busca vuelos a Roma", "claude: para mayo"]);
+        // Una pausa a media frase no la parte en dos
+        let mut v = Vivo::default();
+        for (t, q) in [("Llévate,", 494), ("Llévate, Claude, al", 600)] { v.hear(t); assert!(v.next(&sample(), q, false).is_none(), "{t}"); }
+        v.hear("Llévate, Claude, al otro monitor.");
+        assert_eq!(v.next(&sample(), 460, false).map(|t| show(&t)).unwrap(), "claude: Llévate, Claude, al otro monitor.");
+        v.hear("Llévate, Claude, al otro monitor. Que molesta");
+        assert_eq!(v.suyo().join(" "), "Llévate, Claude, al otro monitor. Que molesta");
+        // Lo que ya ha hecho la barra no vuelve a contar
+        let mut v = Vivo::default();
+        for t in ["abre Spotify y", "abre Spotify y llévate el correo", "abre Spotify y llévate el correo al lado"] { v.hear(t); while v.next(&sample(), 500, false).is_some() {} }
+        assert_eq!(v.suyo().join(" "), "llévate el correo al lado");
         // Dentro de un texto, lo que parece una orden no lo es
         assert_eq!(run(&["escríbele a Ana que", "escríbele a Ana que venga y abre Discord"]), ["claude: escríbele a Ana que venga y abre Discord"]);
     }

@@ -2664,7 +2664,7 @@ impl App {
         let Some(d) = &mut self.dir else { return };
         if d.busy || d.v.toks().is_empty() { return }
         // Si al final ha cambiado algo de lo ya hecho, que lo repase él
-        if d.end && d.v.odd { d.v.claude = true }
+        if d.end && d.v.odd { d.v.toma() }
         let (n, quiet) = (d.v.loose(), d.quiet().0);
         let part = d.v.clausula();
         let k = part.unwrap_or(d.v.toks().len());
@@ -2699,7 +2699,7 @@ impl App {
             s += &format!("{} {all}", if !d.left.is_empty() && !d.off { "[Corrige]" } else if first { "[Dice]" } else { "[Dice, en vez de lo anterior]" });
             if !d.left.is_empty() && !d.off { s += &format!("\n[Se había quedado a medias] {}", d.left.join("; ")) }
             #[cfg(debug_assertions)] eprintln!("directo, a claude a los {quiet} ms: {s}");
-            if let Some(c) = &mut self.st.ia { c.say.clear() }
+            if let Some(c) = &mut self.st.ia { c.say.clear(); c.ask = up(&all) }
             ia::send(ia::Cmd::Dice(self.ia_n, model, s))
         }
         // Ya ha empezado con otra cosa, o hace rato que se ha callado: esta está completa, y lo que siga es otra
@@ -2710,20 +2710,22 @@ impl App {
     fn read(&mut self) {
         let on = self.laya_on();
         let Some(d) = &mut self.dir else { return };
-        if !on || d.sola || d.busy || d.brake || d.end || !d.left.is_empty() || !crate::carril::merece(d.v.toks()) || directo::corrige(d.v.toks()) || d.v.loose() < 2 { return }
-        let now = d.v.now();
+        if !on || d.sola || d.busy || d.brake || d.end || !d.left.is_empty() || !crate::carril::merece(d.v.toks()) || directo::corrige(d.v.toks()) { return }
+        let (now, mio) = (d.v.now(), d.v.suyo().join(" "));
+        if directo::flat(&mio).split(' ').count() < 2 { return }
         // Lo que sabe la barra ya lo hace ella, y lo de la ventana de delante es de quien pueda mirarla
-        if crate::manos::on() && crate::manos::about_here(&d.v.said()) || d.voc.parse(&d.v.rest()).is_some_and(|v| directo::sola(&v)) { return }
-        if now != d.leido { d.leido = now.clone(); crate::laya::send(crate::laya::Cmd::Lee(d.frase, now.clone(), d.v.rest())) }
+        if crate::manos::on() && crate::manos::about_here(&d.v.said()) || d.voc.parse(&mio).is_some_and(|v| directo::sola(&v)) { return }
+        if now != d.leido { d.leido = now.clone(); crate::laya::send(crate::laya::Cmd::Lee(d.frase, now.clone(), mio.clone())) }
         let Some((_, k)) = d.entiende.clone().filter(|e| e.0 == now) else { return };
         if self.wait.is_some() || self.ia_tx.is_some() || !self.queue.is_empty() || self.st.ia.as_ref().is_some_and(|c| c.q.is_some()) { return }
         let Some(d) = &self.dir else { return };
         if !d.todo.is_empty() { return }
         let open = |q: &habla::Quien| self.app_of(q).is_some_and(|a| !a.wins.is_empty());
-        let Some(h) = crate::laya::haz(k, &d.v.rest(), &d.voc, open) else { return };
+        let Some(h) = crate::laya::haz(k, &mio, &d.voc, open) else { return };
         let h = if crate::laya::CLASES[k] == "otra" { self.other(h) } else { h };
         let done = d.gone.iter().any(|g| crate::carril::hecho(&g.0, &h, &now));
         #[cfg(debug_assertions)] eprintln!("laya hace a los {} ms de la última palabra: {h:?}{}", d.quiet().0, if done { " (ya estaba)" } else { "" });
+        crate::laya::nota(format!("laya: {}, {}", crate::laya::CLASES[k], if done { "ya estaba" } else { "hecho" }));
         if let Some(d) = &mut self.dir { d.sola = true }
         if done { return }
         self.live_open();
@@ -3140,6 +3142,7 @@ impl App {
             }
             ia::Ev::Laya(f, now, k, p) => {
                 #[cfg(debug_assertions)] eprintln!("laya {f}: {} {p:.3} · {now}", crate::laya::CLASES[k]);
+                crate::laya::nota(format!("laya: {} {p:.3}", crate::laya::CLASES[k]));
                 let Some(d) = self.dir.as_mut().filter(|d| d.frase == f && p >= crate::laya::SEGURA) else { return };
                 d.entiende = Some((now, k));
                 return self.direct()

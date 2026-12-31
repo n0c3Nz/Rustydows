@@ -34,6 +34,9 @@ pub enum Cmd {
     Lee(u32, String, String),
     Cierra,
 }
+/// Para el diagnóstico del dictado: lo último que ha entendido, sin lo dicho.
+pub static NOTA: Mutex<String> = Mutex::new(String::new());
+pub fn nota(t: String) { if let Ok(mut n) = NOTA.lock() { *n = t } }
 static TX: OnceLock<Mutex<Sender<Cmd>>> = OnceLock::new();
 pub fn send(c: Cmd) {
     // Sin haberla usado no hay nada que cerrar
@@ -81,7 +84,7 @@ fn run(r: Receiver<Cmd>) {
         match c {
             Cmd::Cierra => m = None,
             _ if off => {}
-            Cmd::Abre => { at = Instant::now(); if m.is_none() { m = Casa::new(); off = m.is_none() } }
+            Cmd::Abre => { nota("laya: abierta, sin leer nada".into()); at = Instant::now(); if m.is_none() { m = Casa::new(); off = m.is_none() } }
             Cmd::Lee(f, now, t) => {
                 at = Instant::now();
                 let line = [now, t].map(|s| s.replace(['\t', '\n', '\r'], " ")).join("\t");

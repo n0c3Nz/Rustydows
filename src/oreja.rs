@@ -157,7 +157,7 @@ fn wrong(t: &str) -> Option<&'static str> {
 fn note(what: &str, text: &str) {
     #[cfg(debug_assertions)] eprintln!("oreja: {what}\n{text}");
     if cfg!(test) { return }
-    let f = crate::state::dir().join("oido.txt"); if f.exists() { let _ = std::fs::write(f, format!("{what}\n{}\n{text}", MEASURE.lock().map(|m| m.clone()).unwrap_or_default())); }
+    let f = crate::state::dir().join("oido.txt"); if f.exists() { let _ = std::fs::write(f, format!("{what}\n{}\n{}\n{text}", MEASURE.lock().map(|m| m.clone()).unwrap_or_default(), crate::laya::NOTA.lock().map(|m| m.clone()).unwrap_or_default())); }
 }
 /// Cómo ha llegado el sonido la última vez: solo números y el nombre del micro, nunca lo dicho.
 static MEASURE: Mutex<String> = Mutex::new(String::new());
