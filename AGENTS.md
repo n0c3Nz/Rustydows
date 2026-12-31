@@ -108,6 +108,7 @@ La carpeta de ajustes es de la persona: no la borres sin preguntar.
 | `src/alterna.rs` | Alt + Tab propio: miniaturas de Windows sobre una ventana que no toma el foco; las teclas las toma `src/hook.rs` |
 | `src/oreja.rs`, `src/consola.rs` | El dictado de Claude Code: una sesión interactiva en una consola sin ventana (ConPTY); lo dicho y el final llegan por hooks `mcp_tool` |
 | `src/directo.rs` | La conversación: actuar mientras se habla y dejarse corregir. Parte lo oído en órdenes, decide cuáles ya están claras y qué va a Claude. Sin ventanas ni hilos: se prueba con frases |
+| `src/gesto.rs` | Lo que se dice sobre la ventana de delante y la barra hace sin Claude: vídeo, página, pestañas y buscar. Solo frases y teclas; las manda `src/manos.rs` |
 | `src/llamada.rs`, `src/discord.rs` | La isla de la llamada y la conexión con Discord |
 | `src/actualiza.rs` | Buscar, descargar y comprobar versiones nuevas |
 

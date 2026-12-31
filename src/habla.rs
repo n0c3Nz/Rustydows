@@ -16,7 +16,7 @@ pub struct Como { pub tile: bool, pub layout: Option<usize>, pub at: Option<Dond
 
 /// Lo que se puede nombrar: cada cosa con sus formas de decirla.
 #[derive(Default)]
-pub struct Voc { modos: Vec<Vec<String>>, layouts: Vec<Vec<String>>, walls: Vec<Vec<String>>, apps: Vec<(Vec<String>, Quien)>, screens: Vec<(String, bool)>, here: usize, put: Option<usize>, now: Now, raw: Vec<crate::modos::Modo> }
+pub struct Voc { modos: Vec<Vec<String>>, layouts: Vec<Vec<String>>, walls: Vec<Vec<String>>, apps: Vec<(Vec<String>, Quien)>, screens: Vec<(String, bool)>, here: usize, put: Option<usize>, now: Now, raw: Vec<crate::modos::Modo>, /** En conversación y con el modo libre: también lo que se hace en la ventana de delante. */ pub manos: bool, /** En conversación: nadie dice cuándo ha acabado. */ pub charla: bool }
 
 /// Paneles que se abren por su nombre.
 const PANELS: [(&str, P); 14] = [("calendario", P::Calendar), ("panel del día", P::Dash), ("notas", P::Notes), ("avisos", P::Notifs), ("notificaciones", P::Notifs), ("centro de control", P::Control), ("herramientas", P::Tools), ("aspecto", P::Look), ("fondos", P::Walls), ("plantillas", P::Zones), ("modos", P::Modos), ("actualizaciones", P::Update), ("la llamada", P::Call), ("conexión con discord", P::CallLink)];
@@ -137,12 +137,13 @@ impl Voc {
         rest.sort_by(|a, b| st.uso.score(&b.launch, day).total_cmp(&st.uso.score(&a.launch, day)));
         for e in rest.into_iter().take(260) { add(&e.name, Quien { name: e.name.clone(), icon: e.icon.clone(), launch: e.launch.clone(), ..Default::default() }) }
         let c = &st.cfg;
-        Voc { modos: c.modos.iter().map(|m| says(&m.name)).collect(), layouts: c.layouts.iter().map(|l| says(&l.name)).collect(), walls: crate::walls::NAMES.iter().map(|n| says(n)).collect(), apps, screens: st.screens.iter().map(|s| (s.n.clone(), s.main)).collect(), here, put: c.modo, now: st.now, raw: c.modos.clone() }
+        Voc { modos: c.modos.iter().map(|m| says(&m.name)).collect(), layouts: c.layouts.iter().map(|l| says(&l.name)).collect(), walls: crate::walls::NAMES.iter().map(|n| says(n)).collect(), apps, screens: st.screens.iter().map(|s| (s.n.clone(), s.main)).collect(), here, put: c.modo, now: st.now, raw: c.modos.clone(), manos: false, charla: false }
     }
     /// Entiende una frase entera, con una o varias órdenes.
     pub fn parse(&self, text: &str) -> Option<Vec<Orden>> {
         // Lo que apunta texto libre se queda con sus mayúsculas y sus «y»
         if let Some(o) = ordenes::parse(text, self.now, &self.raw, self.put) { return Some(vec![o]) }
+        if self.manos { if let Some((q, e)) = crate::gesto::busca(text) { return Some(vec![Orden::Busca(q, e)]) } }
         let w = words(text);
         let w: Vec<&str> = w.iter().map(|s| s.as_str()).collect();
         let mut t = &w[..];
@@ -169,10 +170,10 @@ impl Voc {
             "ensordeceme" | "silencia discord" | "mutea discord" | "silencia la llamada" => return Some(Sordo(true)),
             "activa discord" | "desmutea discord" | "quita el silencio de discord" | "activa la llamada" => return Some(Sordo(false)),
             "cuelga" | "cuelga la llamada" | "sal de la llamada" | "salte de la llamada" => return Some(Cuelga),
-            "pausa" | "pausa la musica" | "para la musica" | "pausa el video" => return Some(Suena(0)),
-            "sigue" | "reanuda" | "pon musica" | "pon la musica" | "reanuda la musica" | "dale al play" => return Some(Suena(1)),
-            "siguiente" | "siguiente cancion" | "pasa la cancion" | "pasa de cancion" | "otra cancion" => return Some(Suena(2)),
-            "anterior" | "cancion anterior" | "pon la anterior" | "vuelve a la anterior" => return Some(Suena(3)),
+            "pausa" | "pausa la musica" | "para la musica" | "pausa el video" | "para el video" | "pausalo" | "pon pausa" | "dale a pausa" => return Some(Suena(0)),
+            "sigue" | "reanuda" | "pon musica" | "pon la musica" | "reanuda la musica" | "dale al play" | "sigue el video" | "sigue con el video" | "reanuda el video" | "quita la pausa" => return Some(Suena(1)),
+            "siguiente" | "siguiente cancion" | "pasa la cancion" | "pasa de cancion" | "otra cancion" | "siguiente video" | "video siguiente" | "pon el siguiente video" | "pon el video siguiente" | "pasa al siguiente video" | "pasa de video" => return Some(Suena(2)),
+            "anterior" | "cancion anterior" | "pon la anterior" | "vuelve a la anterior" | "video anterior" | "pon el video anterior" | "vuelve al video anterior" => return Some(Suena(3)),
             "minimiza todo" | "minimizalo todo" | "ensename el escritorio" | "muestra el escritorio" | "escritorio" => return Some(Escritorio),
             "deshaz" | "deshacer" | "dejalo como estaba" | "deja las ventanas como estaban" => return Some(Deshacer),
             "ordena las ventanas" | "organiza las ventanas" | "todo en mosaico" | "ponlo todo en mosaico" => return Some(Mosaico(None)),
@@ -180,6 +181,7 @@ impl Voc {
             "cancela" | "cancelalo" => return Some(Cancelar),
             _ => {}
         }
+        if self.manos { if let Some(g) = crate::gesto::Gesto::parse(t) { return Some(Mano(g)) } }
         if let Some(p) = crate::spoti::Pide::parse(t) { return Some(Spoti(p)) }
         let mut c = Cur(t);
         if c.any(&["sube", "subele", "aumenta"]) { return self.volume(c, 1) }
@@ -239,6 +241,8 @@ impl Voc {
                 if c.any(&["maximizado", "maximizada", "en grande"]) { h.max = true; continue }
                 if c.any(&["con la plantilla", "en la plantilla", "con plantilla", "plantilla"]) { h.layout = Some(c.name(&self.layouts)?); continue }
                 if let Some(p) = self.place(c) { h.at = Some(p); continue }
+                // «en la otra pantalla a la derecha»
+                if h.at.is_some() { if let Some(z) = [(&["a la izquierda", "en la izquierda", "en la mitad izquierda"][..], [0.0, 0.0, 0.5, 1.0]), (&["a la derecha", "en la derecha", "en la mitad derecha"][..], [0.5, 0.0, 0.5, 1.0]), (&["arriba"][..], [0.0, 0.0, 1.0, 0.5]), (&["abajo"][..], [0.0, 0.5, 1.0, 0.5])].into_iter().find(|z| c.any(z.0)) { h.zone = Some(z.1); continue } }
             }
             let back = c.0;
             while c.any(&["y", "el", "la", "tambien"]) {}

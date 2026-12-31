@@ -34,6 +34,8 @@ pub const YA: u64 = 180;
 pub const PASA: u64 = 450;
 /// Cerrar deja tiempo a un «no».
 const CIERRA: u64 = 700;
+/// El texto libre, solo cuando ya se ha callado.
+const BUSCA: u64 = 600;
 
 /// Lo dicho sin comas ni mayúsculas, para saber si ha cambiado algo de verdad.
 pub fn flat(t: &str) -> String { t.split_whitespace().map(norm).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ") }
@@ -43,7 +45,11 @@ fn verb(w: &str) -> bool { matches!(w, "abre" | "abreme" | "cierra" | "cierrame"
 fn no(w: &str) -> bool { matches!(w, "no" | "mejor" | "perdon" | "perdona" | "digo" | "espera") }
 fn fill(w: &str) -> bool { matches!(w, "" | "eh" | "em" | "mmm" | "pues" | "bueno" | "vale" | "venga" | "a" | "ver" | "oye" | "y" | "luego" | "despues" | "tambien" | "ya" | "gracias" | "porfa" | "por" | "favor" | "ahora" | "entonces") }
 /// Se puede hacer sin esperar al final: no pregunta nada, no lleva texto libre y se arregla repitiéndola.
-fn live(o: &Orden) -> bool { matches!(o, Orden::Abrir(..) | Orden::Panel(_) | Orden::Volumen(_) | Orden::Silencio(_) | Orden::Sube(_) | Orden::VolApp(..) | Orden::Calla(..) | Orden::Suena(_) | Orden::Modo(_) | Orden::Plantilla(..) | Orden::Mosaico(_) | Orden::Fondo(_) | Orden::Micro(_) | Orden::Sordo(_)) }
+fn live(o: &Orden) -> bool { matches!(o, Orden::Abrir(..) | Orden::Panel(_) | Orden::Volumen(_) | Orden::Silencio(_) | Orden::Sube(_) | Orden::VolApp(..) | Orden::Calla(..) | Orden::Suena(_) | Orden::Modo(_) | Orden::Plantilla(..) | Orden::Mosaico(_) | Orden::Fondo(_) | Orden::Micro(_) | Orden::Sordo(_)) || matches!(o, Orden::Mano(g) if !g.closes()) }
+/// En conversación, lo que lleva texto libre o no se retoca: en cuanto se queda callado un momento.
+fn calm(o: &Orden) -> bool { matches!(o, Orden::Busca(..) | Orden::Tarea(_) | Orden::Evento(_) | Orden::Tempo(_) | Orden::ParaTempo | Orden::Energia(_) | Orden::Escritorio | Orden::Deshacer | Orden::Spoti(_) | Orden::SinModo) }
+/// La barra lo hará ella sola en cuanto se calle: Claude no hace falta.
+pub fn sola(v: &[Orden]) -> bool { !v.is_empty() && v.iter().all(|o| live(o) || calm(o) || matches!(o, Orden::Cerrar(_) | Orden::Mano(_))) }
 /// Repetirla con más palabras deja lo mismo que haberla dicho entera de una vez.
 fn again(o: &Orden) -> bool { matches!(o, Orden::Abrir(..) | Orden::Volumen(_) | Orden::VolApp(_, None, _) | Orden::Plantilla(..) | Orden::Mosaico(_) | Orden::Panel(_)) }
 /// «a la izquierda», «en la mitad derecha», «en grande». Devuelve también si iba con un verbo.
@@ -114,7 +120,7 @@ pub fn adios(w: &[String]) -> bool {
 }
 /// Un «vale» o un «genial»: no pide nada.
 pub fn vale(w: &[String]) -> bool { bare(w).iter().all(|w| fill(w) || matches!(w.as_str(), "perfecto" | "genial" | "ok" | "okay" | "bien" | "guay" | "muy" | "eso" | "es" | "asi" | "si" | "exacto" | "claro" | "ahi" | "mola" | "hala" | "jaja" | "claude" | "esta")) }
-fn manda(w: &str) -> bool { verb(w) || matches!(w, "haz" | "hazme" | "hazlo" | "crea" | "creame" | "ejecuta" | "lanza" | "conecta" | "conectate" | "conectalo" | "conectala" | "entra" | "ve" | "vete" | "pulsa" | "pulsale" | "dale" | "descarga" | "descargame" | "reproduce" | "cambia" | "cambiale" | "borra" | "borralo" | "guarda" | "guardalo" | "copia" | "copialo" | "pega" | "pegalo" | "selecciona" | "ensename" | "muestrame" | "cuentame" | "resume" | "resumeme" | "traduce" | "traducelo" | "lee" | "leeme" | "apaga" | "enciende" | "vuelve" | "arrastra" | "arrastralo" | "junta" | "juntalos" | "ordena" | "compara" | "mira" | "comprueba" | "instala" | "arranca" | "escucha" | "llama" | "rellena" | "marca" | "sigue" | "termina" | "agranda" | "deja" | "dejalo" | "trae" | "traeme" | "abrelo" | "abrela" | "abrelos" | "cierralo" | "cierrala" | "ponle" | "ponerlo" | "metelo" | "mete" | "saca" | "tradúceme") }
+pub fn manda(w: &str) -> bool { verb(w) || matches!(w, "haz" | "hazme" | "hazlo" | "crea" | "creame" | "ejecuta" | "lanza" | "conecta" | "conectate" | "conectalo" | "conectala" | "entra" | "ve" | "vete" | "pulsa" | "pulsale" | "dale" | "descarga" | "descargame" | "reproduce" | "cambia" | "cambiale" | "borra" | "borralo" | "guarda" | "guardalo" | "copia" | "copialo" | "pega" | "pegalo" | "selecciona" | "ensename" | "muestrame" | "cuentame" | "resume" | "resumeme" | "traduce" | "traducelo" | "lee" | "leeme" | "apaga" | "enciende" | "vuelve" | "arrastra" | "arrastralo" | "junta" | "juntalos" | "ordena" | "compara" | "mira" | "comprueba" | "instala" | "arranca" | "escucha" | "llama" | "rellena" | "marca" | "sigue" | "termina" | "agranda" | "deja" | "dejalo" | "trae" | "traeme" | "abrelo" | "abrela" | "abrelos" | "cierralo" | "cierrala" | "ponle" | "ponerlo" | "metelo" | "mete" | "saca" | "tradúceme") }
 /// Lleva un texto libre: lo que venga detrás puede ser parte de él, aunque parezca una orden.
 fn libre(w: &str) -> bool { ["escrib", "dile", "diles", "decirle", "manda", "envia", "respond", "contest", "apunt", "anot", "record", "recuerd", "avis", "pregunt", "nota", "mensaj", "correo", "tarea", "busca"].iter().any(|k| w.starts_with(k)) }
 impl Vivo {
@@ -163,6 +169,8 @@ impl Vivo {
             _ => { self.odd = true; self.used = self.used.min(self.toks.len()); self.done = self.toks[..self.used].to_vec() }
         }
     }
+    /// La barra no ha podido con lo último: que lo haga Claude.
+    pub fn devuelve(&mut self) { if let Some((k, _)) = self.last.take() { self.used = k; self.done.truncate(k); self.claude = true } }
     fn eat(&mut self, to: usize) { self.used = to.min(self.toks.len()); self.done = self.toks[..self.used].to_vec() }
     /// Dónde puede acabar una orden, contando desde lo que falta. El último es el final de lo dicho.
     fn cuts(&self) -> Vec<usize> {
@@ -191,7 +199,7 @@ impl Vivo {
                 let Some((t, new)) = self.read(voc, from, cut, &w) else { continue };
                 let v = match &t { Some(Toca::Haz(v, _)) => v.as_slice(), _ => &[] };
                 // Cerrar algo pide oír lo que viene detrás, por si es un «no»; lo que no se retoca, el final
-                let ok = end || if v.iter().all(live) { closed || quiet >= YA } else if v.iter().all(|o| live(o) || matches!(o, Orden::Cerrar(_))) { if closed { !no(&norm(&self.toks[cut])) } else { quiet >= CIERRA } } else { false };
+                let ok = end || if voc.charla && v.iter().any(calm) && sola(v) { !closed && quiet >= BUSCA } else if voc.manos && !closed && matches!(&w[..], [x] if x == "siguiente" || x == "anterior") { quiet >= PASA } else if v.iter().all(live) { closed || quiet >= YA } else if v.iter().all(|o| live(o) || matches!(o, Orden::Cerrar(_)) || matches!(o, Orden::Mano(_))) { if closed { !no(&norm(&self.toks[cut])) } else { quiet >= CIERRA } } else { false };
                 if !ok { return None }
                 if let Some((_, h)) = &new { if let Some(q) = named(h) { self.who = Some(q) } }
                 self.last = new;
@@ -216,7 +224,7 @@ impl Vivo {
         let fix = w[..n].iter().any(|w| no(w));
         let rest = self.toks[from + n..cut].join(" ");
         if let Some((q, l, act)) = side(&w[n..], voc) { if let Some(q) = q.filter(|_| act || fix).or_else(|| self.who.clone().filter(|_| w[n..].len() < 9)) { return put(q, l) } }
-        if let Some(v) = voc.parse(&rest) { return Some(orders(v, fix, from)) }
+        if let Some(v) = voc.parse(&rest).filter(|v| cut == self.toks.len() || !v.iter().any(|o| matches!(o, Orden::Busca(..)))) { return Some(orders(v, fix, from)) }
         let Some((at, was)) = &self.last else { return None };
         let was = match was { Hecho::Ordenes(v) => v, Hecho::Lado(_, l) => return voc.quien(&rest).filter(|_| fix).map(|q| (Some(Toca::Cambia(q.clone(), *l)), Some((from, Hecho::Lado(q, *l))))) };
         if fix {
@@ -232,7 +240,7 @@ impl Vivo {
             return None
         }
         // «abre Spotify» … «en la otra pantalla»: es la misma orden, más larga
-        if *at < from { if let Some(v) = voc.parse(&self.toks[*at..cut].join(" ")).filter(|v| v.iter().all(again)) { return Some(orders(v, false, *at)) } }
+        if *at < from { if let Some(v) = voc.parse(&self.toks[*at..cut].join(" ")).filter(|v| v == was || v.iter().all(again)) { return Some(orders(v, false, *at)) } }
         None
     }
 }
@@ -272,6 +280,24 @@ mod tests {
         assert_eq!(run(&["abre spotify|", "Abre Spotify,|", "Abre Spotify."]), ["abre Spotify"]);
         assert_eq!(run(&["abre Spotify|", "abre Spotify y Discord en mosaico|"]), ["abre Spotify", "abre Spotify+Discord mosaico"]);
         assert_eq!(run(&["volumen al veinte|", "volumen al veinte no|", "volumen al veinte no al treinta|"]), ["Volumen(20)", "Volumen(30)"]);
+    }
+    #[test] fn delante() {
+        // Lo que se hace en la ventana de delante, solo en conversación con el modo libre
+        let go = |parts: &[(&str, u64)]| { let (mut voc, mut v, mut out) = (sample(), Vivo::default(), vec![]); voc.manos = true; voc.charla = true; for (t, q) in parts { v.hear(t); while let Some(t) = v.next(&voc, *q, false) { out.push(show(&t)) } } out };
+        assert_eq!(go(&[("baja", 200), ("baja la página", 200)]), ["Mano(Rueda(7))"]);
+        assert_eq!(go(&[("siguiente", 200), ("siguiente pestaña", 200)]), ["Mano(Pestana(2))"]);
+        assert_eq!(go(&[("siguiente", 460), ("siguiente vídeo", 200)]), ["Suena(2)"]);
+        assert_eq!(go(&[("cierra la pestaña", 300)]), Vec::<String>::new());
+        assert_eq!(go(&[("cierra la pestaña", 700)]), ["Mano(Pestana(1))"]);
+        assert_eq!(go(&[("minimiza", 300), ("minimiza esta ventana", 200)]), ["Mano(Ventana(1))"]);
+        assert_eq!(go(&[("busca recetas", 300), ("busca recetas de lentejas en YouTube", 620)]), ["Busca(\"recetas de lentejas\", \"youtube\")"]);
+        assert_eq!(go(&[("recuérdame llamar a Ana mañana a las cinco", 300)]), Vec::<String>::new());
+        assert_eq!(go(&[("recuérdame llamar a Ana mañana a las cinco", 620)]), ["Evento(\"llamar a Ana mañana a las cinco\")"]);
+        assert_eq!(go(&[("pon un temporizador de diez minutos", 620)]), ["Tempo(600)"]);
+        assert_eq!(go(&[("abre Discord en la otra pantalla", 200), ("abre Discord en la otra pantalla a la derecha", 200)]), ["abre Discord en otra", "Discord der"]);
+        assert_eq!(go(&[("pon Discord en la otra pantalla a la derecha", 200)]), ["abre Discord en otra", "Discord der"]);
+        assert_eq!(go(&[("apaga el pc en una hora", 1000)]), Vec::<String>::new());
+        assert!(!run(&["baja la página|"]).iter().any(|s| s.contains("Mano")));
     }
     #[test] fn con_calma() {
         // Cerrar espera a lo que viene detrás

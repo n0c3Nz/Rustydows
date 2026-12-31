@@ -22,6 +22,7 @@ pub enum Orden {
     /// Varias seguidas.
     Varias(Vec<Orden>),
     Tarea(String), Evento(String),
+    /** Teclas y gestos en lo que haya delante. */ Mano(crate::gesto::Gesto), /** Buscar algo: qué y dónde. */ Busca(String, &'static str),
 }
 use Orden::*;
 
@@ -163,6 +164,8 @@ impl Orden {
             Recuerda(n) => ("modo7", format!("Recordar esto como «{n}»"), "Las ventanas a la vista, el GoXLR y la lista que suena".into()),
             Cuando(k, h, _, v, c, _) => ("reloj", format!("{} se pone solo", st.cfg.modos.get(*k).map_or("", |m| &m.name)), [h.map(|h| format!("a las {}", hhmm(h))), (!v.is_empty()).then(|| format!("al abrir {}", join(v))), (*c == Some(true)).then(|| "al entrar en una llamada".into())].into_iter().flatten().collect::<Vec<_>>().join(", ")),
             SinModo => ("o_x", "Quitar el modo".into(), "Todo vuelve a como estaba".into()),
+            Mano(g) => { let (i, t) = g.show(); (i, t, String::new()) }
+            Busca(q, e) => ("web", format!("Buscar «{q}»"), match *e { "google" => "Google", "youtube" => "YouTube", "wikipedia" => "Wikipedia", _ => "Google Maps" }.into()),
             Tarea(t) => ("o_todo", t.clone(), "Añadir a las tareas".into()),
             Evento(t) => { let p = parse_event(t, n); ("campana", p.title.clone(), format!("Recordatorio · {}{}", p.date.unwrap_or(n.date).largo(), p.time.map_or(String::new(), |h| format!(" a las {}", hhmm(h))))) }
         }

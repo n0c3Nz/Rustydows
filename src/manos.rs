@@ -167,7 +167,7 @@ pub fn about_here(ask: &str) -> bool {
     let p = plain(ask);
     let has = |v: &[&str]| p.split(|c: char| !c.is_alphanumeric()).any(|w| v.contains(&w));
     if has(&["terminal", "consola", "bash", "powershell", "cmd", "comando", "wsl", "kali"]) || has(&["volumen", "brillo", "recuerdame", "recordatorio", "temporizador", "alarma"]) { return false }
-    has(&["pulsa", "pulsale", "pincha", "clic", "click", "marca", "marcame", "desmarca", "escribe", "escribeme", "escribele", "rellena", "rellename", "selecciona", "baja", "bajame", "responde", "respondele", "contesta", "contestale", "envia", "enviale", "enviaselo", "manda", "mandale", "lee", "leeme", "resume", "resumeme", "traduce", "traduceme", "aqui"])
+    has(&["pulsa", "pulsale", "pincha", "clic", "click", "marca", "marcame", "desmarca", "escribe", "escribeme", "escribele", "rellena", "rellename", "selecciona", "baja", "bajame", "responde", "respondele", "contesta", "contestale", "envia", "enviale", "enviaselo", "manda", "mandale", "dale", "video", "videos", "pagina", "pestana", "boton", "enlace", "casilla", "formulario", "comentarios", "suscribete", "primero", "segundo", "tercero", "ultimo", "lee", "leeme", "resume", "resumeme", "traduce", "traduceme", "aqui"])
     || ["esta pagina", "esta ventana", "esta web", "esta pestana", "esta app", "esta aplicacion", "este video", "este texto", "este correo", "este documento", "este mensaje", "este articulo", "en pantalla", "que pone", "que estoy viendo", "tengo delante", "tengo abiert"].iter().any(|k| p.contains(k))
 }
 /// Lo que hay en la ventana de delante, o nada si tarda o no es de las que se tocan sin preguntar.
@@ -185,6 +185,8 @@ fn put(p: Msj) {
 #[derive(PartialEq, Debug)]
 enum Trato { Libre, Pregunta, No(&'static str) }
 fn exe_name(w: isize) -> String { let mut pid = 0; unsafe { GetWindowThreadProcessId(shell::h(w), Some(&mut pid)); } if pid == std::process::id() { return "\0".into() } shell::pid_exe(pid).rsplit('\\').next().unwrap_or("").to_lowercase().trim_end_matches(".exe").into() }
+/// ¿Es de un navegador esa ventana?
+pub fn is_web(w: isize) -> bool { browser(&exe_name(w)) }
 fn browser(e: &str) -> bool { ["opera", "chrome", "msedge", "firefox", "brave", "vivaldi", "arc", "zen", "librewolf", "waterfox", "chromium", "floorp", "thorium", "browser"].contains(&e) }
 /// Donde se lee lo que escriben otros.
 fn mail(e: &str) -> bool { ["discord", "slack", "teams", "ms-teams", "outlook", "olk", "hxoutlook", "thunderbird", "whatsapp", "telegram", "signal", "element", "zoom", "applicationframehost", "acrobat", "acrord32", "winword"].iter().any(|k| e.starts_with(k)) }
@@ -861,6 +863,16 @@ impl Manos {
         self.front(p)?;
         let last = *k.last().unwrap_or(&0);
         let el = self.focused().ok();
+        // En una página, una letra suelta es un atajo; con el cursor en una casilla se quedaría escrita
+        if k.len() == 1 && (0x30..=0x5A).contains(&last) && browser(&exe_name(self.w)) {
+            let ty = |s: &Self| s.focused().ok().and_then(|e| unsafe { e.CurrentControlType() }.ok());
+            let mut t = ty(self);
+            // El navegador no cuenta lo que hay dentro de la página hasta que se le pregunta, y tarda un poco
+            let t0 = Instant::now();
+            #[cfg(test)] println!("   foco: {:?}", t.map(|t| t.0));
+            while !t.is_some_and(|t| matches!(t, UIA_DocumentControlTypeId | UIA_EditControlTypeId | UIA_ComboBoxControlTypeId | UIA_ButtonControlTypeId | UIA_HyperlinkControlTypeId | UIA_SliderControlTypeId)) && t0.elapsed().as_millis() < 500 { let _ = self.look(""); nap(40); t = ty(self); #[cfg(test)] println!("   foco a los {} ms: {:?}", t0.elapsed().as_millis(), t.map(|t| t.0)); }
+            if t.is_none_or(|t| matches!(t, UIA_EditControlTypeId | UIA_ComboBoxControlTypeId)) { return Err("El cursor está en una casilla y la letra se escribiría ahí: pulsa el botón con «pulsar»".into()) }
+        }
         if !p.sure {
             let app = self.app();
             let q = format!("¿Pulso {name} en {app}?");
@@ -1227,6 +1239,37 @@ mod tests {
         shell::front(front);
         let _ = c.kill();
         println!("{}", std::fs::read_to_string(&log).unwrap());
+    }).join().unwrap() }
+    /// Lo que la barra hace sola en una página: teclas de verdad en un navegador con perfil vacío. Quita el foco unos segundos. `RUSTY_NAV`, `RUSTY_PAG` y `RUSTY_TMP`, como abajo.
+    #[test] #[ignore] fn gestos() { std::thread::spawn(|| unsafe {
+        use crate::gesto::Gesto::*;
+        let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let v = |k: &str| std::env::var(k).unwrap();
+        let front = GetForegroundWindow().0 as isize;
+        crate::ia::begin(7);
+        let mut m = Manos::new().unwrap();
+        for hash in ["", "#i"] {
+            let mut c = std::process::Command::new(v("RUSTY_NAV")).args([format!("--user-data-dir={}{}", v("RUSTY_TMP"), hash.len()), "--no-first-run".into(), "--no-default-browser-check".into(), "--disable-sync".into(), "--window-size=900,600".into(), "--window-position=-1850,640".into(), format!("{}{hash}", v("RUSTY_PAG"))]).spawn().unwrap();
+            let t0 = Instant::now();
+            let mut w = 0;
+            while w == 0 && t0.elapsed().as_secs() < 12 { nap(100); w = shell::windows().into_iter().find(|w| shell::title(*w).starts_with("Prueba - YouTube")).unwrap_or(0) }
+            if w == 0 { println!("no se ha abierto"); let _ = c.kill(); continue }
+            nap(1200);
+            for g in if hash.is_empty() { vec![Entera(true), Subs, Salta(2), Rueda(3), Tope(true), Recarga] } else { vec![Entera(true)] } {
+                aim(w);
+                let op = match g { Rueda(n) => Op::Rueda(None, n > 0, n.unsigned_abs()), _ => { let (k, n) = g.keys(&shell::title(w)).unwrap(); let (v, t) = combo(k).unwrap(); Op::Tecla(v, t, n) } };
+                let (tx, _r) = channel();
+                let t = Instant::now();
+                let f = match m.go(&mut Pide { op, sure: false, turn: 7, k: 0, tx }) { Fin::Bien(_) => "BIEN".into(), Fin::Mal(t) => format!("MAL {t}"), Fin::Duda(t) | Fin::Todas(t) => format!("PREGUNTA {t}") };
+                let ms = t.elapsed().as_millis();
+                nap(350);
+                println!("── {g:?} {ms} ms: {f} | {}", shell::title(w));
+            }
+            let _ = PostMessageW(Some(shell::h(w)), WM_CLOSE, WPARAM(0), LPARAM(0)); nap(600);
+            let _ = c.kill();
+        }
+        shell::front(front);
     }).join().unwrap() }
     /// Con un navegador de verdad en un escritorio aparte, que no se ve ni quita el teclado. `RUSTY_NAV`: navegador, `RUSTY_PAG`: página, `RUSTY_TMP`: perfil vacío.
     #[test] #[ignore] fn navegador() { std::thread::spawn(|| unsafe {

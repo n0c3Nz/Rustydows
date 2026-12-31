@@ -175,7 +175,7 @@ Una flecha de color va a cada sitio que toca y lo enmarca, y la isla apunta cada
 - **Ejecuta órdenes sin abrir ventanas:** «haz un whoami», «qué programas gastan más memoria», «un hola mundo en bash». Corren por dentro, desde tu carpeta personal, y la isla enseña las últimas líneas de lo que sacan. Usa PowerShell, cmd, Git Bash o tu Linux de WSL. Se cortan a los 25 segundos o al pulsar `Esc`; para algo largo o interactivo, pídele que abra una terminal. Lo que escriben también va a Anthropic.
 - **Que pregunte o no** depende de la orden, con ventana o sin ella. Las que solo miran (`whoami`, `dir`, `git status`…) no se preguntan. Las corrientes, como crear un script y ejecutarlo, se preguntan una vez: «Sí a todo» vale hasta que acabe el encargo. Las que borran, instalan, usan internet, tocan el sistema, los permisos o las claves se preguntan siempre, y te dice por qué. También pregunta si la terminal es de administrador, está conectada a otro equipo o tiene otro programa abierto.
 - **No toca nunca** contraseñas, gestores de contraseñas, los permisos de administrador ni la Seguridad de Windows.
-- **Lo que ve sale de tu PC:** el texto o una foto de la ventana que está usando va a Anthropic con tu cuenta, igual que lo que le pides. No mira las demás ventanas. Si lo que pides es sobre lo que tienes delante («pulsa», «escribe», «resume», «esta página», «aquí»…), esa ventana se manda ya con la petición, para ir más rápido.
+- **Lo que ve sale de tu PC:** el texto o una foto de la ventana que está usando va a Anthropic con tu cuenta, igual que lo que le pides. No mira las demás ventanas. Si lo que pides es sobre lo que tienes delante («pulsa», «escribe», «resume», «este vídeo», «esta página», «aquí»…), esa ventana se manda ya con la petición, para ir más rápido. En una conversación la barra la mira en cuanto empiezas a hablar, pero solo la manda en ese caso.
 - **Vigílalo.** Reconoce los botones delicados por su nombre, así que uno con un nombre raro se le puede pasar. Y una página puede llevar texto pensado para engañarle. Úsalo delante del PC y no con el banco.
 - **Escribe solo donde toca:** en una ventana que haya abierto o mirado para esa petición. Los textos los pega de una vez y deja el portapapeles como estaba.
 - **Arrastra con el clic:** mover archivos o tarjetas, deslizadores, seleccionar un trozo de texto, dibujar o recortar. Para esto sí usa tu ratón un par de segundos; si lo mueves, suelta y se para. Soltar algo en la papelera cuenta como borrar.
@@ -196,10 +196,20 @@ Con Claude activado viene encendida; se cambia en Aspecto > «Conversación: act
 
 Mientras el micro está abierto se transcribe todo lo que oiga, también a quien tengas al lado. Claude ignora lo que no parece ir con él, pero ya le ha llegado.
 
-Lo claro (abrir, colocar, volumen, modos, plantillas) lo hace la barra sola. Lo demás lo hace Claude, que va por delante: recibe la frase según la dices y la barra retiene lo que pida hasta que haces una pausa. Lo que no tiene vuelta atrás (apagar el PC, colgar, escribir en una app) espera a que acabes la frase.
+Lo claro lo hace la barra sola, en unas dos décimas (lo que lleva texto libre, algo más de medio segundo): abrir, colocar, volumen, música, modos, plantillas, recordatorios, tareas y temporizadores. Con el modo libre, también esto en la ventana que tengas delante:
 
-- **Rápida** usa Haiku 5.5 y suele empezar en menos de un segundo. Es también la que más se puede equivocar en lo ambiguo.
-- **Con tu modelo** usa el que hayas elegido. Sonnet 5.6 ronda el segundo; los Opus, uno o dos más.
+| Di | Hace |
+|---|---|
+| «pantalla completa», «quita la pantalla completa», «adelanta 30 segundos», «siguiente vídeo», «pausa el vídeo», «pon los subtítulos» | El vídeo, en YouTube y otras páginas conocidas |
+| «baja un poco la página», «ve al final de la página», «vuelve atrás», «recarga la página» | La página |
+| «abre una pestaña nueva», «cierra la pestaña», «siguiente pestaña», «reabre la pestaña cerrada» | Las pestañas |
+| «minimiza esta ventana», «maximiza la ventana», «cierra esta ventana» | La ventana |
+| «busca recetas de pan en YouTube» | Busca en Google, YouTube, Wikipedia o Maps |
+
+Si algo de eso no le sale, se lo pasa a Claude. Lo demás lo hace Claude, que va por delante: recibe la frase según la dices y la barra retiene lo que pida hasta que haces una pausa. Lo que no tiene vuelta atrás (apagar el PC, colgar, escribir en una app) espera a que acabes la frase.
+
+- **Rápida** usa Haiku 5.5, que suele empezar algo más de un segundo después de tu última palabra. Es también la que más se puede equivocar en lo ambiguo.
+- **Con tu modelo** usa el que hayas elegido. En nuestras pruebas, Sonnet 5.6 tarda alrededor de 1,4 segundos en empezar y Opus 5.6, 1,6.
 
 Cada frase son varias peticiones a Claude, así que gasta más de tu plan. Deja además otro Claude Code preparado, que ocupa unos 150 MB de memoria.
 
