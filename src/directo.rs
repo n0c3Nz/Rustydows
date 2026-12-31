@@ -61,6 +61,16 @@ fn side(w: &[String], voc: &Voc) -> Option<(Option<Quien>, Lado, bool)> {
     if t.is_empty() { return Some((None, l, act)) }
     Some((Some(voc.quien(&t.join(" "))?), l, act))
 }
+/// Qué palabras de las dichas sabe ya la barra lo que son: verbos, apps, modos, lados… Solo sirve para enseñarlo.
+pub fn known(w: &[&str], voc: &Voc) -> Vec<bool> {
+    let n: Vec<String> = w.iter().map(|w| norm(w)).collect();
+    let mut v: Vec<bool> = n.iter().map(|w| verb(w) || matches!(w.as_str(), "haz" | "hazme" | "ejecuta" | "lanza" | "crea" | "cuenta" | "mira" | "recuerdame" | "avisame" | "apuntame" | "traduce" | "resume" | "explicame" | "lee" | "izquierda" | "derecha" | "arriba" | "abajo" | "centro" | "pantalla" | "volumen" | "musica" | "mosaico" | "terminal") || w.chars().any(|c| c.is_ascii_digit())).collect();
+    for k in 0..n.len() { for l in (1..=3.min(n.len() - k)).rev() {
+        if fill(&n[k]) || fill(&n[k + l - 1]) || matches!(n[k].as_str(), "el" | "la" | "los" | "las" | "un" | "una" | "de" | "en" | "que") { continue }
+        if voc.sabe(&w[k..k + l].iter().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric())).collect::<Vec<_>>().join(" ")) { v[k..k + l].fill(true); break }
+    } }
+    v
+}
 impl Vivo {
     /// Todo lo que se ha oído hasta ahora.
     pub fn said(&self) -> String { self.toks.join(" ") }
@@ -68,6 +78,8 @@ impl Vivo {
     pub fn rest(&self) -> String { self.toks[self.used.min(self.toks.len())..].join(" ") }
     /// Ya no queda nada que merezca la pena.
     pub fn empty(&self) -> bool { self.toks[self.used.min(self.toks.len())..].iter().all(|w| fill(&norm(w))) }
+    /// Cuántas palabras se han atendido ya.
+    pub fn used(&self) -> usize { self.used }
     pub fn acted(&self) -> bool { self.last.is_some() }
     /// Palabras con miga que la barra aún no ha entendido.
     pub fn loose(&self) -> usize { self.toks[self.used.min(self.toks.len())..].iter().filter(|w| { let w = norm(w); !fill(&w) && !no(&w) }).count() }

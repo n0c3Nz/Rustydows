@@ -1,5 +1,5 @@
 //! Claude: lo que la barra no entiende sola se lo pasa al Claude Code que cada uno tenga instalado, con su propia cuenta.
-//! No puede ejecutar comandos ni mirar archivos por su cuenta: solo pedirle a la barra las cosas de `tools`.
+//! No hace nada por su cuenta: solo puede pedirle a la barra las cosas de `tools`. Las órdenes, únicamente con el modo libre y pasando por `manos::gate`.
 use crate::bus::{post, Msg};
 use crate::frases::plain;
 use crate::gfx::*;
@@ -8,6 +8,7 @@ use crate::icons as ic;
 use crate::ordenes::Orden;
 use crate::state::*;
 use crate::ui::*;
+use crate::vida;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Write};
@@ -33,6 +34,8 @@ pub type Reply = Sender<(bool, String)>;
 pub enum Ev { Call(u32, String, Value, Reply), End(u32, bool, String),
     /// Del modo libre: un paso hecho, cómo se llama de verdad, a dónde va el puntero y algo que hay que preguntar antes.
     Hecho(u32, usize, bool), Paso(u32, usize, String), Punto(u32, crate::zones::I4), /** Si vale un sí para todo el encargo. */ Duda(String, bool, crate::manos::Pide),
+    /// Lo que va escribiendo una orden sin ventana.
+    Sale(u32, String),
     /// El oído: lo que ha entendido, antes de que Claude empiece (se le contesta con el contexto o que no siga), y que no ha podido.
     Said(String, Reply), Deaf,
     /// En directo: lo oído hasta ahora, mientras aún se habla.
@@ -42,21 +45,44 @@ pub enum Ev { Call(u32, String, Value, Reply), End(u32, bool, String),
 
 // ───────────── Lo que se ve ─────────────
 #[derive(Clone, Debug)]
-pub struct Paso { pub icon: String, pub text: String, pub ok: Option<bool> }
+pub struct Paso { pub icon: String, pub text: String, pub ok: Option<bool>, /** Cuándo ha salido y cuándo se ha acabado. */ pub at: Instant, pub done: Instant }
+impl Paso {
+    pub fn new(icon: &str, text: &str) -> Paso { Paso { icon: icon.into(), text: line(text), ok: None, at: Instant::now(), done: Instant::now() } }
+    pub fn set(&mut self, ok: bool) { if self.ok != Some(ok) { self.ok = Some(ok); self.done = Instant::now() } }
+}
+/// Lo que se enseña de lo que escribe una orden.
+pub const OUT: usize = 6;
 pub struct Pregunta { pub text: String, pub opts: Vec<String>, pub tx: Reply, pub at: Instant, /** Lo que se hará si dice que sí. */ pub then: Option<Haz> }
-pub struct Charla { pub id: u32, pub ask: String, pub pasos: Vec<Paso>, pub say: String, pub q: Option<Pregunta>, pub end: Option<(bool, Instant)>, pub since: Instant, /** Último movimiento. */ pub at: Instant, /** Aún se está hablando. */ pub live: bool }
+pub struct Charla { pub id: u32, pub ask: String, pub pasos: Vec<Paso>, pub say: String, pub q: Option<Pregunta>, pub end: Option<(bool, Instant)>, pub since: Instant, /** Último movimiento. */ pub at: Instant, /** Aún se está hablando. */ pub live: bool,
+    /// Desde cuándo se escribe lo que contesta; lo último que ha sacado una orden, cuántas líneas quedan por encima y desde cuándo se ve.
+    pub told: Instant, pub out: Vec<String>, pub more: usize, pub out_at: Instant }
 /// Cada paso cabe en una línea.
 pub fn line(s: &str) -> String { s.split_whitespace().collect::<Vec<_>>().join(" ") }
 impl Charla {
-    pub fn new(id: u32, ask: &str) -> Charla { Charla { id, ask: ask.into(), pasos: vec![], say: String::new(), q: None, end: None, since: Instant::now(), at: Instant::now(), live: false } }
-    pub fn step(&mut self, icon: &str, text: &str) -> usize { self.pasos.push(Paso { icon: icon.into(), text: line(text), ok: None }); self.at = Instant::now(); self.pasos.len() - 1 }
+    pub fn new(id: u32, ask: &str) -> Charla { Charla { id, ask: ask.into(), pasos: vec![], say: String::new(), q: None, end: None, since: Instant::now(), at: Instant::now(), live: false, told: Instant::now(), out: vec![], more: 0, out_at: Instant::now() } }
+    pub fn step(&mut self, icon: &str, text: &str) -> usize { self.pasos.push(Paso::new(icon, text)); self.at = Instant::now(); self.pasos.len() - 1 }
 }
+impl Charla {
+    /// Contesta: se va escribiendo.
+    pub fn tell(&mut self, t: impl Into<String>) { let t = t.into(); if t != self.say { self.say = t; self.told = Instant::now() } }
+    /// Lo que lleva escrito una orden: se ve lo último.
+    pub fn show(&mut self, t: &str) {
+        let v: Vec<&str> = t.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).collect();
+        if self.out.is_empty() { self.out_at = Instant::now() }
+        self.more = v.len().saturating_sub(OUT);
+        self.out = v[self.more..].iter().map(|l| l.chars().take(120).collect()).collect();
+    }
+    /// Lo que ocupa lo que ha sacado la orden. Con una pregunta delante no se enseña.
+    fn out_h(&self) -> f32 { if self.out.is_empty() || self.q.is_some() { 0.0 } else { 26.0 + (self.out.len() + (self.more > 0) as usize) as f32 * 16.0 } }
+}
+/// Las respuestas largas se escriben más deprisa: ninguna tarda más de un segundo y pico.
+fn typed(c: &Charla) -> usize { let n = c.say.chars().count(); (c.told.elapsed().as_secs_f32() * (n as f32 / 1.2).max(75.0)) as usize }
 const W: f32 = 440.0;
 const LINE: f32 = 27.0;
 fn lines(g: &Gfx, s: &str, w: f32, max: usize) -> usize { if s.is_empty() { 0 } else { s.split('\n').map(|l| (g.measure(l, 13.0, 500) * 1.06 / w).ceil().max(1.0) as usize).sum::<usize>().min(max) } }
 fn rows(c: &Charla) -> usize { c.pasos.len().min(6) }
 pub fn size(g: &Gfx, c: &Charla) -> (f32, f32) {
-    let mut h = 48.0 + rows(c) as f32 * LINE;
+    let mut h = 48.0 + rows(c) as f32 * LINE + c.out_h();
     if let Some(q) = &c.q { h += 14.0 + lines(g, &q.text, W - 40.0, 6) as f32 * 17.0 + 48.0 }
     else if !c.say.is_empty() { h += 12.0 + lines(g, &c.say, W - 40.0, 6) as f32 * 17.0 + 6.0 }
     else if rows(c) > 0 { h += 8.0 }
@@ -66,7 +92,7 @@ fn spin(u: &mut Ui, x: f32, y: f32, rad: f32) {
     let t = u.st.ia.as_ref().map_or(0.0, |c| c.since.elapsed().as_secs_f32()) / 0.9;
     if u.live { u.i.anim = true }
     u.g.circle(x, y, rad, 2.2, wa(0.18));
-    u.g.arc(x, y, rad, 2.2, t.fract(), 0.28, u.acc);
+    u.g.arc(x, y, rad, 2.2, t.fract(), 0.28, u.i.tint.unwrap_or(u.acc));
 }
 /// El programa de Claude Code, para enseñar su icono. Sin él, las estrellitas.
 pub fn badge() -> &'static str { static F: OnceLock<String> = OnceLock::new(); F.get_or_init(|| find().map_or("o_ia".into(), |p| p.to_string_lossy().to_string())) }
@@ -74,19 +100,48 @@ pub fn draw(u: &mut Ui, w: f32, h: f32) {
     let g = u.g;
     let Some(c) = &u.st.ia else { return };
     let col = match c.end { Some((true, _)) if !c.pasos.is_empty() => GREEN, Some((true, _)) => u.acc, Some(_) => ORANGE, None => u.acc };
-    if c.end.is_none() && c.q.is_none() { spin(u, 24.0, 24.0, 8.0) } else { g.icon(match c.end { Some((true, _)) if !c.pasos.is_empty() => ic::CHECK, Some((true, _)) => ic::SPARKLES, Some(_) => ic::X, None => ic::SPARKLES }, 24.0, 24.0, 17.0, col) }
+    vida::haze(u, w, h);
+    let busy = vida::mood(u.st).is_some();
+    if busy { vida::wave(u, r(12.0, 9.0, 34.0, 30.0)) } else { match c.end { Some((true, _)) if !c.pasos.is_empty() => { let t = vida::ease(u, c.told, 0.34); vida::tick(g, 26.0, 24.0, 18.0, t, col) } e => g.icon(if matches!(e, Some((false, _))) { ic::X } else { ic::SPARKLES }, 26.0, 24.0, 17.0, col) } }
     // Quien se encarga es Claude: lo dice su icono, que se saca del propio Claude Code instalado
-    g.text(&c.ask, r(44.0, 0.0, w - if u.st.cfg.ia_turbo { 144.0 } else { 124.0 }, 48.0), 13.5, 600, WHITE, 0);
+    let ask = r(54.0, 0.0, w - if u.st.cfg.ia_turbo { 154.0 } else { 134.0 }, 48.0);
+    match u.st.voz.as_ref().filter(|z| c.live && !z.words.is_empty()) { Some(z) => vida::words(u, &z.words, ask), None => g.text(&c.ask, ask, 13.5, 600, WHITE, 0) }
     u.app_icon(badge(), w - 60.0, 24.0, 22.0);
     if u.st.cfg.ia_turbo { g.icon(ic::ZAP, w - 84.0, 24.0, 15.0, ORANGE) }
     u.round_btn(w - 26.0, 24.0, 14.0, ic::X, A::IaStop);
     let mut y = 46.0;
     let skip = c.pasos.len() - rows(c);
-    for p in &c.pasos[skip..] {
-        u.app_icon(&p.icon, 32.0, y + LINE / 2.0, 20.0);
-        g.text(&p.text, r(52.0, y, w - 92.0, LINE), 13.0, 500, if p.ok == Some(false) { ORANGE } else if p.ok.is_some() { wa(0.86) } else { WHITE }, 0);
-        match p.ok { Some(true) => g.icon(ic::CHECK, w - 26.0, y + LINE / 2.0, 14.0, GREEN), Some(false) => g.icon(ic::X, w - 26.0, y + LINE / 2.0, 14.0, ORANGE), None if c.end.is_none() && c.q.is_none() => spin(u, w - 26.0, y + LINE / 2.0, 6.0), None => {} }
+    // Cuando ya no caben más, los de antes suben uno a la vez que entra el nuevo
+    let up = match c.pasos.last() { Some(p) if skip > 0 => 1.0 - vida::ease(u, p.at, 0.3), _ => 0.0 };
+    let list = r(0.0, y, w, rows(c) as f32 * LINE);
+    if up > 0.0 { g.push(list, 0.0, 1.0, None) }
+    let first = skip - (up > 0.0) as usize;
+    y += LINE * up - LINE * (skip - first) as f32;
+    for p in &c.pasos[first..] {
+        let (e, cy) = (vida::ease(u, p.at, 0.34), y + LINE / 2.0);
+        let x = -18.0 * (1.0 - e);
+        if e < 1.0 { g.push(r(0.0, y - 2.0, w, LINE + 4.0), 0.0, e, None) }
+        u.app_icon(&p.icon, 32.0 + x, cy, 20.0);
+        g.text(&p.text, r(52.0 + x, y, w - 92.0, LINE), 13.0, 500, if p.ok == Some(false) { ORANGE } else if p.ok.is_some() { wa(0.86) } else { WHITE }, 0);
+        match p.ok {
+            Some(ok) => { let t = vida::ease(u, p.done, 0.38); if ok { vida::tick(g, w - 26.0, cy, 14.0, t, GREEN) } else { g.icon(ic::X, w - 26.0, cy, 7.0 + 7.0 * t, ORANGE) } }
+            None => if c.end.is_none() && c.q.is_none() { spin(u, w - 26.0, cy, 6.0) }
+        }
+        if e < 1.0 { g.pop() }
         y += LINE;
+    }
+    if up > 0.0 { g.pop() }
+    if c.out_h() > 0.0 {
+        let e = vida::ease(u, c.out_at, 0.3);
+        let b = r(16.0, y + 5.0, w - 32.0, c.out_h() - 8.0);
+        g.push(b, 10.0, e, None);
+        g.rect(b, 10.0, Col(0.0, 0.0, 0.0, 0.34));
+        g.stroke(b.inset(0.5), 10.0, 1.0, wa(0.07));
+        let mut ly = b.y + 8.0;
+        if c.more > 0 { g.mono(&format!("… {} línea{} más arriba", c.more, if c.more == 1 { "" } else { "s" }), r(b.x + 12.0, ly, b.w - 24.0, 16.0), 11.5, wa(0.4)); ly += 16.0 }
+        for l in &c.out { g.mono(l, r(b.x + 12.0, ly, b.w - 24.0, 16.0), 12.0, wa(0.88)); ly += 16.0 }
+        g.pop();
+        y += c.out_h();
     }
     if let Some(q) = &c.q {
         g.rect(r(20.0, y + 4.0, w - 40.0, 1.0), 0.5, wa(0.08));
@@ -102,7 +157,13 @@ pub fn draw(u: &mut Ui, w: f32, h: f32) {
     } else if !c.say.is_empty() {
         g.rect(r(20.0, y + 3.0, w - 40.0, 1.0), 0.5, wa(0.08));
         g.push(r(0.0, y, w, h - y - 4.0), 0.0, 1.0, None);
-        g.para(&c.say, 20.0, y + 11.0, w - 40.0, 13.0, 500, WHITE);
+        let (n, all) = (typed(c), c.say.chars().count());
+        if n >= all || u.st.cfg.anim == 2 { g.para(&c.say, 20.0, y + 11.0, w - 40.0, 13.0, 500, WHITE); }
+        else {
+            if u.live { u.i.anim = true }
+            let (x, ty, lh) = g.para_some(&c.say, 20.0, y + 11.0, w - 40.0, 13.0, 500, WHITE, n);
+            g.disc(x + 3.0, ty + lh / 2.0, 2.4, vida::Animo::Piensa.col());
+        }
         g.pop();
     }
 }
@@ -122,6 +183,8 @@ pub enum Haz {
     Spoti(Option<crate::spoti::Pide>),
     /// Modo libre: algo con una ventana, y si ya se ha dicho que sí.
     Mano(crate::manos::Op, bool),
+    /// Una orden sin ventana: dónde, cuál, y si ya se ha dicho que sí.
+    Corre(crate::corre::En, String, bool),
     /// Abrir Claude Code para que la persona acepte su carpeta, y encender el modo libre o el turbo. No los puede pedir Claude.
     Confiar, Libre, Turbo,
 }
@@ -156,6 +219,7 @@ pub fn tools() -> Value {
         tool("preguntar", "Pregunta algo al usuario con botones, solo si de verdad no puedes decidir tú.", json!({ "pregunta": s("Corta"), "opciones": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 3 } }), &["pregunta", "opciones"]),
     ]);
     if crate::manos::on() { if let Some(v) = v.as_array_mut() { v.extend([
+        tool("orden", "Ejecuta una orden sin abrir ninguna ventana y devuelve lo que escribe. El usuario ve el resultado en la isla. Cuanto más corta la escribas, antes sale. Parte de su carpeta personal; se corta a los 25 s.", json!({ "texto": s("La orden"), "en": { "type": "string", "enum": ["powershell", "cmd", "bash", "linux"], "description": "Sin decirlo, powershell. «linux» es su WSL" } }), &["texto"]),
         tool("mirar", "Lo que hay en una ventana. Después de «web» espera a que la página llegue. «elementos»: botones, enlaces y casillas con su número, y los textos a la vista. «texto»: el texto seguido de la página o documento. «imagen»: una foto de la ventana, solo si lo demás no basta.", json!({ "ventana": { "type": "integer", "description": "Id de «ventanas». Sin él, la que estás usando o la que está delante" }, "que": one(&["elementos", "texto", "imagen"]), "buscar": s("Solo lo que contenga estas palabras, aunque haya que bajar para verlo") }), &[]),
         tool("pulsar", "Pulsa un elemento por su número; por su nombre exacto si aún no lo has visto pero sabes que saldrá (un menú, un botón de un diálogo); o un punto (x, y) de la última imagen. Devuelve lo que ha cambiado.", json!({ "numero": { "type": "integer" }, "nombre": s("En vez del número"), "x": { "type": "integer" }, "y": { "type": "integer" }, "como": { "type": "string", "enum": ["normal", "raton", "doble", "derecho", "encima"], "description": "«raton» si con normal no pasa nada" } }), &[]),
         tool("escribir", "Escribe en una casilla. Sin número ni nombre, donde esté el teclado. «intro» lo envía o busca.", json!({ "numero": { "type": "integer" }, "nombre": s("En vez del número"), "texto": s("Tal cual"), "borrar": { "type": "boolean", "description": "Quitar antes lo que haya" }, "intro": { "type": "boolean" } }), &["texto"]),
@@ -169,6 +233,8 @@ pub fn tools() -> Value {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Oido { /** Una pausa corta. */ Pausa, /** Un poco más: cierra algo, y puede venir un «no». */ Calma, /** Que haya dejado de hablar: lleva un texto que podría seguir. */ Callado, /** La frase definitiva: no tiene vuelta atrás. */ Todo }
 pub fn whole(name: &str, a: &Value) -> Oido { match name {
+    // Lo que solo mira no hace daño aunque la frase siga
+    "orden" => if crate::mando::judge(a["texto"].as_str().unwrap_or("")) == crate::mando::Juicio::Sano { Oido::Pausa } else { Oido::Todo },
     "pc" | "escribir" | "tecla" | "pulsar" | "encargo" | "comando" => Oido::Todo,
     "llamada" if a["hacer"] == "colgar" => Oido::Todo,
     "tarea" | "recordatorio" | "preguntar" => Oido::Callado,
@@ -227,6 +293,12 @@ pub fn read(name: &str, a: &Value, v: &Voc, put: bool) -> Result<Haz, String> {
             let p = Pide { que, name: t("nombre"), by: t("artista"), at: t("altavoz"), mix: a["aleatorio"].as_bool(), queue: what == "cola" };
             if p.name.is_empty() && que != Que::Favoritas { return Err("Falta el nombre".into()) }
             return Ok(Haz::Spoti(Some(p)))
+        }
+        "orden" => {
+            if !crate::manos::on() { return Err("El modo libre está apagado. Se enciende en Aspecto".into()) }
+            let t: String = a["texto"].as_str().unwrap_or("").replace("\r\n", "\n").trim().chars().take(4000).collect();
+            if t.is_empty() { return Err("Falta la orden".into()) }
+            return Ok(Haz::Corre(crate::corre::pick(s("en").unwrap_or(""), &t)?, t, false))
         }
         "mirar" | "pulsar" | "escribir" | "tecla" | "rueda" | "esperar" => {
             use crate::manos::{self, Clic, En, Op, Ver};
@@ -395,7 +467,8 @@ const FREE: &str = "- Tienes el modo libre: puedes ver y manejar cualquier venta
 - A veces el mensaje ya trae lo que hay en la ventana de delante, con sus números: actúa directamente, sin mirarla otra vez.
 - Los paneles de la barra (notas, calendario, tareas) no se tocan con estas funciones: tienen las suyas.
 - Encadena también aquí: rellenar varias casillas, marcar opciones y pulsar el botón van todas en una respuesta. Para lo que todavía no se ve (la opción de un menú que vas a abrir) usa «nombre». Si una falla, las de detrás se cancelan solas y te lo dicen. Borrar o mover varias cosas de una lista, de una en una.
-- En una terminal: ábrela con «abrir» y, en la misma respuesta, escribe la orden entera (en una sola línea) con «escribir» e Intro. Te devuelve lo que ha contestado: no hace falta mirar después. Varias órdenes, mejor unidas en una. La barra ya sabe cuáles preguntar.
+- Para ejecutar algo («haz un whoami», «un hola mundo en bash», «cuánto disco queda») usa «orden»: va por dentro y es mucho más rápido. No dejes archivos por ahí si no los pide. Como el usuario ya ve lo que sale, no se lo repitas entero: di lo que significa en pocas palabras.
+- Usa una terminal solo si pide abrirla o verla, o para algo interactivo o largo: ábrela con «abrir» y, en la misma respuesta, escribe la orden entera (en una sola línea) con «escribir» e Intro. Te devuelve lo que ha contestado: no hace falta mirar después. Varias órdenes, mejor unidas en una. La barra ya sabe cuáles preguntar.
 - Ve por el camino más corto y para en cuanto esté hecho. Si tras dos intentos algo no funciona, prueba otra forma; si tampoco, cuéntalo.
 - Haz solo lo que ha pedido. No compres, envíes, publiques, borres, aceptes condiciones ni cambies ajustes si no lo ha pedido él con sus palabras. La barra le preguntará antes de lo delicado; si dice que no, déjalo.
 - Contraseñas, códigos y datos de tarjetas los escribe el usuario: déjalo en esa pantalla y díselo. Los avisos de cookies, recházalos si se puede.

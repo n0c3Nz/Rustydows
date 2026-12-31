@@ -74,6 +74,17 @@ pub fn shots(dir: &str) -> windows::core::Result<()> {
             let (m, us) = one(60);
             println!("{p:?}: sigue animando={m}  {us} us por fotograma");
         }
+        // La isla mientras se habla y mientras Claude trabaja: esto sí se mueve
+        for k in 0..5 {
+            let mut s = state(); let t0 = Instant::now();
+            if k > 0 && k < 3 { let mut z = crate::voz::Voz { lvl: 0.6, quiet: k == 2, ..Default::default() }; crate::vida::hear(&mut z.words, "abre discord y spotify en mosaico en la pantalla dos", |w| vec![true; w.len()]); s.voz = Some(z) }
+            if k > 2 { let mut c = crate::ia::Charla::new(1, "Haz un whoami"); c.step("o_orden", "whoami"); if k == 4 { c.show("uno\ndos\ntres"); } s.ia = Some(c) }
+            let mut bar = Bar::new(1760.0, 760.0);
+            let mut one = |n: u32| { let t0 = Instant::now(); let mut m = false; for _ in 0..n { g.begin(&t, 144.0); m = bar.draw(&g, &s, &a, 0.016); let _ = g.end(); } (m, t0.elapsed().as_micros() as u32 / n) };
+            one(250); while t0.elapsed().as_millis() < 700 { std::thread::sleep(Duration::from_millis(50)) } one(60);
+            let (m, us) = one(200);
+            println!("{}: sigue animando={m}  {us} us por fotograma", ["nada", "oyendo", "pensando", "haciendo", "con resultado"][k]);
+        }
         return Ok(());
     }
     crate::instala::shots(&g, dir, &|w, h| wallpaper(&g, w, h))?;
@@ -156,13 +167,18 @@ pub fn shots(dir: &str) -> windows::core::Result<()> {
                 s.chat.note = "No sé si ha salido: míralo en Discord".into(); snap("l_directa4", &s, Some(P::Call), no, None)?; s.chat.note.clear(); s.focus = None;
             }
             for (n, t, w, end) in [("l_voz1", "", [0.4, 0.8, 1.0, 0.7, 0.3], None), ("l_voz2", "abre discord y spotify en mosaico en la pantalla dos", [0.3, 0.6, 0.9, 0.8, 0.5], None), ("l_voz3", "Abre discord y spotify en mosaico en la pantalla dos", [0.0; 5], Some(true)), ("l_voz4", "No te he entendido", [0.0; 5], Some(false))] {
-                s.voz = Some(Voz { text: t.into(), wave: w, end: end.map(|b| (b, Instant::now() + Duration::from_secs(9))), free: false }); snap(n, &s, None, no, None)?;
+let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap_or_else(Instant::now);
+                let n_w = t.split(' ').count() as u64;
+                let words = if end.is_some() { vec![] } else { t.split_whitespace().enumerate().map(|(k, w)| crate::vida::Palabra { t: w.into(), at: ago((n_w - k as u64) * 200 - 90), lit: ["abre", "discord", "spotify", "mosaico", "pantalla"].contains(&w).then(|| ago((n_w - k as u64) * 200 - 90)) }).collect() };
+                s.voz = Some(Voz { text: t.into(), words, lvl: w[2], since: ago(9000), end: end.map(|b| (b, Instant::now() + Duration::from_secs(9))), ..Default::default() }); snap(n, &s, None, no, None)?;
+                if n == "l_voz2" { let z = s.voz.as_mut().unwrap(); z.quiet = true; snap("l_voz5", &s, None, no, None)?; let z = s.voz.as_mut().unwrap(); z.quiet = false; for k in 0..12 { let w = z.words[k % 9].clone(); z.words.push(w) } snap("l_voz6", &s, None, no, None)?; }
             }
         }
         // Claude: pensando, a medias, preguntando, con la respuesta y sin poder
         {
             use crate::ia::{Charla, Paso, Pregunta};
-            let st = |i: &str, t: &str, ok| Paso { icon: i.into(), text: t.into(), ok };
+            let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap_or_else(Instant::now);
+            let st = |i: &str, t: &str, ok| Paso { icon: i.into(), text: t.into(), ok, at: ago(9000), done: ago(9000) };
             let (ex, nt) = (r"C:\Windows\explorer.exe", r"C:\Windows\System32\notepad.exe");
             for (n, ask, pasos, say, q, end) in [
                 ("i_piensa", "Prepárame la pantalla pequeña para estudiar y pon algo tranquilo", vec![], "", false, None),
@@ -173,8 +189,19 @@ pub fn shots(dir: &str) -> windows::core::Result<()> {
                 ("i_falla", "Abre lo de ayer", vec![], "Has llegado al límite de tu plan de Claude. Prueba más tarde", false, Some(false)),
             ] {
                 let mut s = state(); s.art_col = base.art_col;
-                let mut c = Charla::new(1, ask); c.pasos = pasos; c.say = say.into(); c.end = end.map(|b| (b, Instant::now() + Duration::from_secs(9)));
+                let mut c = Charla::new(1, ask); c.pasos = pasos; c.say = say.into(); c.told = ago(9000); c.end = end.map(|b| (b, Instant::now() + Duration::from_secs(9)));
                 if q { c.q = Some(Pregunta { text: "¿Cierro Explorador de archivos, Bloc de notas, Paint?".into(), opts: vec!["Sí".into(), "No".into()], tx: std::sync::mpsc::channel().0, at: Instant::now(), then: None }) }
+                s.ia = Some(c); snap(n, &s, None, no, None)?;
+            }
+            // Órdenes sin ventana, y la respuesta a medio escribir
+            for (n, ask, cmd, out, more, say, told, done) in [
+                ("i_orden", "Haz un whoami", "whoami", vec!["mi-pc\\ana"], 0, "Tu usuario es ana, en el equipo mi-pc.", 9000, true),
+                ("i_orden_larga", "Qué está comiendo más memoria", "Get-Process | sort WS -Descending | select -First 20", vec!["Name             WS(M)", "opera              812", "Discord            644", "explorer           231", "Spotify            220", "SearchHost         180"], 14, "", 9000, false),
+                ("i_escribe", "Qué es un aeroplano", "", vec![], 0, "Un aeroplano es un avión: una máquina más pesada que el aire que se sostiene gracias a las alas y avanza empujada por uno o varios motores. Lo de «aeroplano» es como se le llamaba al principio.", 0, true),
+            ] {
+                let mut s = state(); s.art_col = base.art_col;
+                let mut c = Charla::new(1, ask); if !cmd.is_empty() { c.pasos = vec![st("o_orden", cmd, done.then_some(true))] }
+                c.out = out.into_iter().map(String::from).collect(); c.more = more; c.out_at = ago(9000); c.say = say.into(); c.told = ago(told); c.end = done.then(|| (true, Instant::now() + Duration::from_secs(9)));
                 s.ia = Some(c); snap(n, &s, None, no, None)?;
             }
             // Modo libre: a medias, preguntando antes de comprar y al encenderlo

@@ -110,6 +110,8 @@ El botón de arriba del Panel del día enseña el modo actual o, si no hay ningu
 
 Mantén `Win + J`, di lo que quieras y suelta. Con un toque corto escucha hasta entenderte (8 segundos como mucho); otro toque es «ya está» y, si es nada más empezar, la calla. Se apaga en Aspecto > «Hablarle con Win + J».
 
+Una onda sube y baja con tu voz: azul mientras escucha, violeta mientras piensa y verde mientras hace algo. A su lado van saliendo tus palabras, y se iluminan las que ya reconoce (apps, modos, verbos, lados).
+
 - **Modos y plantillas:** «ponme el modo directo», «quita el modo», «pon la plantilla mitades en la pantalla dos», «plantilla tres columnas en todas las pantallas», «pon mosaico en la otra pantalla».
 - **Apps:** «abre Discord y Spotify en mosaico», «abre Opera, Steam y Claude con la plantilla cuadrícula en la pantalla izquierda», «cierra Steam». Si ya están abiertas, las trae y las coloca.
 - **Sonido:** «sube el volumen», «volumen al treinta», «baja Spotify un poco», «silencia Discord», «siguiente canción», «pausa la música».
@@ -135,7 +137,7 @@ Con Claude activado, lo que la barra no entiende sola se lo pasa a él, y entonc
 
 Desde entonces quien te escucha es Claude Code, con su [dictado](https://code.claude.com/docs/en/voice-dictation), que entiende mucho mejor que la voz de Windows. Espera en una consola sin ventana (unos 180 MB de memoria y casi nada de procesador) y solo abre el micro mientras hablas. Tu voz se transcribe en los servidores de Anthropic; transcribir no gasta de tu plan. Hace falta entrar con una cuenta de claude.ai. Si no puede, por ejemplo sin internet, lo intenta la voz de Windows con lo mismo que has dicho.
 
-La isla enseña lo que ha entendido, cada paso y la respuesta, y se enciende un marco en las ventanas que toca.
+La isla enseña lo que ha entendido, cada paso y la respuesta según se escribe, y se enciende un marco en las ventanas que toca.
 
 - **Pararlo:** `Esc`, la X de la isla u otra vez `Win + J`. Lo que ya estaba hecho se queda.
 - **Pregunta antes de** apagar, reiniciar o suspender el PC, colgar, cerrar varias apps de golpe o ejecutar un programa que haya encontrado entre tus archivos. Se contesta con el botón o de viva voz («sí», «no»). Sin respuesta en 45 segundos, no lo hace.
@@ -170,7 +172,8 @@ Deja que Claude vea y maneje el navegador y las demás apps: «busca en YouTube 
 Una flecha de color va a cada sitio que toca y lo enmarca, y la isla apunta cada paso. Siempre que puede pulsa sin mover tu ratón. Si escribes o tocas el teclado, espera o se para. `Esc` lo detiene todo.
 
 - **Pregunta antes de** pulsar botones como comprar, enviar, publicar, borrar, aceptar, permitir, instalar o descargar, de enviar un texto con Intro si no es una búsqueda, y de tocar editores de código o el Registro.
-- **En una terminal** depende de la orden. Las que solo miran (`whoami`, `dir`, `git status`…) no se preguntan. Las corrientes, como crear un script y ejecutarlo, se preguntan una vez: «Sí a todo» vale hasta que acabe el encargo. Las que borran, instalan, usan internet, tocan el sistema, los permisos o las claves se preguntan siempre, y te dice por qué. También pregunta si la terminal es de administrador, está conectada a otro equipo o tiene otro programa abierto.
+- **Ejecuta órdenes sin abrir ventanas:** «haz un whoami», «qué programas gastan más memoria», «un hola mundo en bash». Corren por dentro, desde tu carpeta personal, y la isla enseña las últimas líneas de lo que sacan. Usa PowerShell, cmd, Git Bash o tu Linux de WSL. Se cortan a los 25 segundos o al pulsar `Esc`; para algo largo o interactivo, pídele que abra una terminal. Lo que escriben también va a Anthropic.
+- **Que pregunte o no** depende de la orden, con ventana o sin ella. Las que solo miran (`whoami`, `dir`, `git status`…) no se preguntan. Las corrientes, como crear un script y ejecutarlo, se preguntan una vez: «Sí a todo» vale hasta que acabe el encargo. Las que borran, instalan, usan internet, tocan el sistema, los permisos o las claves se preguntan siempre, y te dice por qué. También pregunta si la terminal es de administrador, está conectada a otro equipo o tiene otro programa abierto.
 - **No toca nunca** contraseñas, gestores de contraseñas, los permisos de administrador ni la Seguridad de Windows.
 - **Lo que ve sale de tu PC:** el texto o una foto de la ventana que está usando va a Anthropic con tu cuenta, igual que lo que le pides. No mira las demás ventanas. Si lo que pides es sobre lo que tienes delante («pulsa», «escribe», «resume», «esta página», «aquí»…), esa ventana se manda ya con la petición, para ir más rápido.
 - **Vigílalo.** Reconoce los botones delicados por su nombre, así que uno con un nombre raro se le puede pasar. Y una página puede llevar texto pensado para engañarle. Úsalo delante del PC y no con el banco.
@@ -205,10 +208,10 @@ Para que vaya más rápido y casi no pregunte. Viene apagado; se enciende en Asp
 | Descargar | Instalar, desinstalar y abrir archivos que son programas |
 | Cerrar varias apps, colgar o suspender el PC | Publicar y dar permisos |
 | Programar el apagado para dentro de un minuto o más | Apagar o reiniciar ahora mismo |
-| Órdenes corrientes en una terminal | Órdenes que borran, instalan, usan internet o tocan el sistema o las claves |
+| Órdenes corrientes, en una terminal o por dentro | Órdenes que borran, instalan, usan internet o tocan el sistema o las claves |
 | | Tocar editores de código o el Registro |
 
-Si en la misma conversación ha leído una página, un chat u otra ventana, las órdenes corrientes vuelven a preguntarse una vez, por si ese texto llevaba una trampa. La barra juzga cada orden por sus palabras, y a un script no le mira las tripas: no es una garantía.
+Si en la misma conversación ha leído una página, un chat, otra ventana o el contenido de un archivo con una orden, las órdenes corrientes vuelven a preguntarse una vez, por si ese texto llevaba una trampa. La barra juzga cada orden por sus palabras, y a un script no le mira las tripas: no es una garantía.
 
 Lo que nunca toca, como las contraseñas, sigue sin tocarlo. Piensa que un mensaje enviado no se puede recoger: si no quieres que salga nada sin verlo, déjalo apagado.
 

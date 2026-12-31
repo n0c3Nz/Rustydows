@@ -98,6 +98,8 @@ impl Voc {
             if v.len() == 1 { Some(v[0].clone()) } else { None }
         })
     }
+    /// ¿Es el nombre de algo de aquí?
+    pub fn sabe(&self, s: &str) -> bool { Self::only(s, |c| self.app(c)).is_some() || self.modo(s).is_some() || self.plantilla(s).is_some() || self.fondo(s).is_some() || panel_of(s).is_some() }
     pub fn like(&self, s: &str) -> Vec<String> { let q = plain(s); let w: Vec<&str> = q.split_whitespace().filter(|w| w.len() > 2).collect(); self.apps.iter().filter(|a| { let n = plain(&a.1.name); w.iter().any(|w| n.contains(w)) }).map(|a| a.1.name.clone()).take(6).collect() }
     pub fn plantilla(&self, s: &str) -> Option<usize> { Self::only(s, |c| { c.any(&["plantilla"]); c.name(&self.layouts) }) }
     pub fn modo(&self, s: &str) -> Option<usize> { Self::only(s, |c| { c.any(&["modo"]); c.name(&self.modos) }) }

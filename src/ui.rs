@@ -145,7 +145,7 @@ pub struct FieldBox { pub f: Field, pub q: R, pub x: f32, pub y: f32, pub w: f32
 
 /// Interacción de una barra: zonas pulsables del último fotograma y animaciones de hover.
 #[derive(Default)]
-pub struct Inter { pub hits: Vec<(R, A)>, pub hover: HashMap<A, f32>, pub mouse: (f32, f32), pub fields: Vec<FieldBox>, pub scroll: HashMap<P, (f32, f32, f32)>, pub dt: f32, pub anim: bool, pub blink: bool, pub maxa: usize, pub tip: Option<(String, f32)>, pub peek: Option<(usize, f32)>, pub canvas: R, /** Por dónde va el carrusel de diseños. */ pub slide: f32,
+pub struct Inter { pub hits: Vec<(R, A)>, pub hover: HashMap<A, f32>, pub mouse: (f32, f32), pub fields: Vec<FieldBox>, pub scroll: HashMap<P, (f32, f32, f32)>, pub dt: f32, pub anim: bool, pub blink: bool, pub maxa: usize, /** Claude y la voz: fuerza, avance y color de la onda, y lo que se han corrido las palabras. */ pub amp: f32, pub turn: f32, pub tint: Option<Col>, pub run: f32, pub tip: Option<(String, f32)>, pub peek: Option<(usize, f32)>, pub canvas: R, /** Por dónde va el carrusel de diseños. */ pub slide: f32,
     /// App que se mantiene pulsada, y desde cuándo; app levantada y dónde está su centro; huecos mientras se recolocan.
     pub hold: Option<(String, Instant)>, pub lift: Option<(String, f32)>, pub slots: HashMap<String, Spring> }
 
@@ -224,7 +224,7 @@ impl<'a> Ui<'a> {
     pub fn app_icon(&self, key: &str, cx: f32, cy: f32, size: f32) {
         let q = r(cx - size / 2.0, cy - size / 2.0, size, size);
         let own: Option<(&'static [&'static str], Col)> = match key { "calc" => Some((ic::CALCULATOR, WHITE)), "web" => Some((ic::GLOBE, WHITE)), "ajustes" => Some((ic::SETTINGS, WHITE)), "reloj" => Some((ic::TIMER, ORANGE)), "campana" => Some((ic::BELL, self.acc)), "archivo" => Some((ic::FILE_TEXT, WHITE)), "" => Some((ic::APP_WINDOW, DIM)),
-            "o_power" => Some((ic::POWER, RED)), "o_again" => Some((ic::REFRESH_CW, ORANGE)), "o_x" => Some((ic::X, WHITE)), "o_grid" => Some((ic::LAYOUT_PANEL_TOP, WHITE)), "o_open" => Some((ic::APP_WINDOW, WHITE)), "o_mic" => Some((ic::MIC, WHITE)), "o_ia" => Some((ic::SPARKLES, self.acc)), "o_ojo" => Some((ic::EYE, WHITE)), "o_dedo" => Some((ic::POINTER, WHITE)), "o_tecla" => Some((ic::TECLADO, WHITE)), "o_nota" => Some((ic::NOTA, GREEN)), "o_call" => Some((ic::PHONE, GREEN)), "o_down" => Some((ic::ARROW_DOWN, GREEN)), "o_moon" => Some((ic::MOON, WHITE)), "o_lock" => Some((ic::LOCK, WHITE)), "o_leaf" => Some((ic::LEAF, GREEN)), "o_vol" => Some((ic::VOLUME_2, WHITE)), "o_mute" => Some((ic::VOLUME_X, WHITE)), "o_todo" => Some((ic::LIST_CHECKS, GREEN)), "o_nota2" => Some((ic::STICKY_NOTE, ORANGE)), "c_text" => Some((ic::FILE_TEXT, WHITE)), "c_link" => Some((ic::LINK, self.acc)), "c_image" => Some((ic::IMAGE, WHITE)), _ => None };
+            "o_power" => Some((ic::POWER, RED)), "o_again" => Some((ic::REFRESH_CW, ORANGE)), "o_x" => Some((ic::X, WHITE)), "o_grid" => Some((ic::LAYOUT_PANEL_TOP, WHITE)), "o_open" => Some((ic::APP_WINDOW, WHITE)), "o_mic" => Some((ic::MIC, WHITE)), "o_ia" => Some((ic::SPARKLES, self.acc)), "o_ojo" => Some((ic::EYE, WHITE)), "o_orden" => Some((ic::TERMINAL, WHITE)), "o_dedo" => Some((ic::POINTER, WHITE)), "o_tecla" => Some((ic::TECLADO, WHITE)), "o_nota" => Some((ic::NOTA, GREEN)), "o_call" => Some((ic::PHONE, GREEN)), "o_down" => Some((ic::ARROW_DOWN, GREEN)), "o_moon" => Some((ic::MOON, WHITE)), "o_lock" => Some((ic::LOCK, WHITE)), "o_leaf" => Some((ic::LEAF, GREEN)), "o_vol" => Some((ic::VOLUME_2, WHITE)), "o_mute" => Some((ic::VOLUME_X, WHITE)), "o_todo" => Some((ic::LIST_CHECKS, GREEN)), "o_nota2" => Some((ic::STICKY_NOTE, ORANGE)), "c_text" => Some((ic::FILE_TEXT, WHITE)), "c_link" => Some((ic::LINK, self.acc)), "c_image" => Some((ic::IMAGE, WHITE)), _ => None };
         let own = own.or_else(|| Some((crate::modos::ICONS[key.strip_prefix("modo")?.parse::<usize>().ok()? % 8], WHITE)));
         if let Some((i, c)) = own { self.g.rect(q, size * 0.28, wa(0.10)); return self.g.icon(i, cx, cy, size * 0.55, c) }
         match self.a.icons.get(key) {
@@ -340,7 +340,7 @@ impl Bar {
         match v {
             V::Panel(p) => { let (w, h) = panels::size(p, st); (w, h.min(maxh)) }
             V::Osd => (272.0, BAR),
-            V::Voz => (94.0 + g.measure(voz_text(st), 13.5, 600).clamp(120.0, 620.0), BAR),
+            V::Voz => (voz_w(g, st), BAR),
             V::Ia => st.ia.as_ref().map_or((272.0, BAR), |c| crate::ia::size(g, c)),
             V::Zones => (12.0 + st.cfg.layouts.len() as f32 * (mini_w(st) + 8.0), 104.0),
             V::Busy => (g.measure(st.busy.as_deref().unwrap_or(""), 13.5, 600) + 60.0, BAR),
@@ -435,7 +435,8 @@ impl Bar {
             let (view, prev, t, id, tw, th) = (i.view, i.prev, i.t, i.id, i.w.to, i.h.to);
             let layer = |v: V, vw: f32, vh: f32, op: f32, fade: Option<(f32, f32)>, live: bool, inter: &mut Inter| {
                 let ox = q.x + (q.w - vw) / 2.0;
-                let oy = if st.cfg.top { q.y } else { q.y + q.h - vh };
+                // Lo de Claude crece hacia abajo: su cabecera va pegada al borde que se mueve
+                let oy = if st.cfg.top || v == V::Ia { q.y } else { q.y + q.h - vh };
                 g.push(q, rad, op, fade);
                 g.shift(ox, oy);
                 let mut u = Ui { g, st, a, i: inter, ox, oy, live, acc, clip: None, d: 0 };
@@ -594,7 +595,9 @@ pub fn battery(g: &Gfx, x: f32, cy: f32, pct: u8, charging: bool) {
     g.rect(r(x + 26.5, cy - 2.5, 2.0, 5.0), 1.0, wa(0.32));
 }
 
-fn voz_text(st: &State) -> &str { match &st.voz { Some(v) if !v.text.is_empty() => &v.text, _ => "Te escucho…" } }
+/// Lo que se dice cuando no hay palabras que enseñar.
+fn voz_text(st: &State) -> &str { match &st.voz { Some(v) if v.end.is_some() => &v.text, Some(v) if v.quiet => "Entendiendo…", _ => "Te escucho…" } }
+fn voz_w(g: &Gfx, st: &State) -> f32 { match &st.voz { Some(v) if v.end.is_none() && !v.words.is_empty() => crate::vida::words_w(g, &v.words).clamp(60.0, 620.0) + 94.0, Some(v) if v.end.is_some() => g.measure(&v.text, 13.5, 600).clamp(60.0, 620.0) + 60.0, _ => g.measure(voz_text(st), 13.5, 600) + 94.0 } }
 fn pill(u: &mut Ui, id: Isl, v: V, w: f32) {
     let g = u.g;
     let st = u.st;
@@ -610,12 +613,15 @@ fn pill(u: &mut Ui, id: Isl, v: V, w: f32) {
         }
         V::Voz => {
             let Some(z) = &st.voz else { return };
-            let c0 = match z.end { Some((true, _)) => GREEN, Some(_) => ORANGE, None => u.acc };
-            let e = z.wave.iter().fold(0.0f32, |a, b| a.max(*b));
-            if z.end.is_none() { g.disc(22.0, c, 12.0 + 6.0 * e, c0.a(0.16)) }
-            g.icon(match z.end { Some((true, _)) => ic::CHECK, Some(_) => ic::X, None => ic::MIC }, 22.0, c, 16.0, c0);
-            g.text(voz_text(st), r(42.0, 0.0, w - 82.0, BAR), 13.5, 600, if z.text.is_empty() && z.end.is_none() { DIM } else { WHITE }, 0);
-            if z.end.is_none() { for (k, v) in z.wave.iter().enumerate() { let h = 3.0 + 15.0 * v; g.rect(r(w - 32.0 + k as f32 * 4.5, c - h / 2.0, 2.5, h), 1.25, c0) } }
+            if let Some((ok, _)) = z.end {
+                let t = crate::vida::ease(u, u.st.voz.as_ref().map_or_else(Instant::now, |z| z.since), 0.32);
+                if ok { crate::vida::tick(g, 24.0, c, 17.0, t, GREEN) } else { g.icon(ic::X, 24.0, c, 10.0 + 6.0 * t, ORANGE) }
+                return g.text(&z.text, r(44.0, 0.0, w - 58.0, BAR), 13.5, 600, WHITE, 0)
+            }
+            crate::vida::haze(u, w, BAR);
+            crate::vida::wave(u, r(14.0, 5.0, 54.0, BAR - 10.0));
+            let q = r(78.0, 0.0, w - 94.0, BAR);
+            if z.words.is_empty() { g.text(voz_text(st), q, 13.5, 600, DIM, 0) } else { crate::vida::words(u, &z.words, q) }
             return
         }
         V::Busy => { g.circle(24.0, c, 7.0, 2.4, wa(0.25)); g.arc(24.0, c, 7.0, 2.4, 0.0, 0.3, u.acc); return g.text(st.busy.as_deref().unwrap_or(""), r(42.0, 0.0, w - 48.0, BAR), 13.5, 600, WHITE, 0) }

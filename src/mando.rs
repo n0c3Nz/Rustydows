@@ -33,7 +33,9 @@ const AL_EMPEZAR: [(&str, &[&str]); 4] = [
 /// Sitios que no son para trastear.
 const SITIOS: [&str; 34] = [".ssh", ".aws", ".azure", ".kube", ".gnupg", ".netrc", ".npmrc", ".env", ".claude", ".gitconfig", ".git-credentials", ".bashrc", ".bash_profile", ".zshrc", ".profile", "$profile", "profile.ps1", "credential", "contraseña", "password", "passwd", "secret", "login data", "cookies", "startup", "currentversion", "hklm", "hkcu", "hkey_", "system32", "drivers/etc", "/etc/", "rustydows", "microsoft/protect"];
 /// Solo enseñan algo.
-const MIRAN: [&str; 45] = ["whoami", "echo", "write-output", "write-host", "printf", "pwd", "gl", "get-location", "ls", "dir", "gci", "get-childitem", "cd", "chdir", "sl", "set-location", "cls", "clear", "clear-host", "ver", "uname", "ping", "tree", "where", "which", "get-command", "gcm", "get-process", "gps", "ps", "tasklist", "systeminfo", "uptime", "df", "du", "free", "cal", "man", "help", "get-help", "get-date", "id", "groups", "vol", "wc"];
+const MIRAN: [&str; 52] = ["whoami", "echo", "write-output", "write-host", "printf", "pwd", "gl", "get-location", "ls", "dir", "gci", "get-childitem", "cd", "chdir", "sl", "set-location", "cls", "clear", "clear-host", "ver", "uname", "ping", "tree", "where", "which", "get-command", "gcm", "get-process", "gps", "ps", "tasklist", "systeminfo", "uptime", "df", "du", "free", "cal", "man", "help", "get-help", "get-date", "id", "groups", "vol", "wc", "get-service", "get-psdrive", "get-volume", "get-computerinfo", "get-netipaddress", "get-hotfix", "lscpu"];
+/// Ordenan o recortan lo que les llega. Con un archivo o un sitio donde guardar ya no son solo eso.
+const FILTRAN: [&str; 19] = ["sort", "sort-object", "select", "select-object", "measure", "measure-object", "group", "group-object", "ft", "format-table", "fl", "format-list", "out-string", "head", "tail", "uniq", "grep", "findstr", "select-string"];
 
 fn base(w: &str) -> &str { let w = w.rsplit(['/', '\\']).next().unwrap_or(w); [".exe", ".cmd", ".com", ".bat"].iter().find_map(|e| w.strip_suffix(e)).unwrap_or(w) }
 /// Cada palabra, y si ocupa el sitio de la orden.
@@ -63,6 +65,7 @@ fn harmless(t: &str) -> bool {
         // Un programa del sitio donde se esté podría llamarse como uno de los de siempre
         if w[0].contains(['/', '\\', '"', '\'']) { return false }
         MIRAN.contains(&first)
+        || (FILTRAN.contains(&first) && !w[1..].iter().any(|a| a.contains(['.', '/', '\\', ':', '"']) || a.starts_with("-o") || a.starts_with("--")))
         || (w.len() == 2 && ["--version", "-v", "-version", "--help"].contains(&w[1]))
         || match first { "hostname" => w.len() == 1, "date" | "time" => w.len() > 1 && (w[1] == "/t" || w[1].starts_with('+')) || w.len() == 1, "ipconfig" => w[1..].iter().all(|a| *a == "/all"), "git" => w.get(1).is_some_and(|a| ["status", "log", "diff", "show"].contains(a) || (["branch", "remote"].contains(a) && w.len() == 2)) && !w.iter().any(|a| a.starts_with("--output") || a.starts_with("--ext")), _ => false }
     }) && any
@@ -123,8 +126,12 @@ mod tests {
     #[test] fn inofensivas() {
         for s in ["whoami", "WhoAmI", "whoami /all", "echo hola mundo", "echo \"rm -rf\"", "dir", "ls -la", "pwd; ls", "cd Documents && dir", "git status", "git log --oneline", "node --version", "python -V", "ipconfig", "date", "Get-Date", "hostname", "ping 8.8.8.8", "get-process | wc -l"] { assert_eq!(judge(s), Sano, "{s}") }
     }
+    #[test] fn filtros() {
+        for c in ["Get-ChildItem | Format-Table Name", "Get-Process | sort WS -Descending | select -First 8", "ps aux | grep ssh | head -5", "tasklist | findstr opera"] { assert_eq!(judge(c), Sano, "{c}") }
+        for c in ["dir | sort /o x", "dir | sort -o x", "sort lista.txt", "Get-Process | Sort-Object { x }", "dir | select x | tee y"] { assert_ne!(judge(c), Sano, "{c}") }
+    }
     #[test] fn corrientes() {
-        for s in ["echo 'echo hola' > hello.sh", "printf '#!/bin/bash\\necho \"Hello, world!\"\\n' > hello.sh", "chmod +x hello.sh && ./hello.sh", "bash hello.sh", "bash -c \"echo hola\"", "cat > hello.sh <<'EOF'\n#!/bin/bash\necho \"Hello, world!\"\nEOF", "python -c \"print('Hola'.format())\"", "python hola.py", "mkdir prueba", "echo $HOME", "echo %USERNAME%", "$PSVersionTable", "node hola.js", "cargo build", "npm run dev", "git commit -m \"arreglo\"", "Set-Content hola.txt 'hola' -Encoding utf8", "gcc hola.c -o hola", "Get-ChildItem | Format-Table Name", ".\\hola.exe", "wsl ls", "echo \"look at the net\" > a.txt", "for i in 1 2 3; do echo $i; done"] { assert_eq!(judge(s), Normal, "{s}") }
+        for s in ["echo 'echo hola' > hello.sh", "printf '#!/bin/bash\\necho \"Hello, world!\"\\n' > hello.sh", "chmod +x hello.sh && ./hello.sh", "bash hello.sh", "bash -c \"echo hola\"", "cat > hello.sh <<'EOF'\n#!/bin/bash\necho \"Hello, world!\"\nEOF", "python -c \"print('Hola'.format())\"", "python hola.py", "mkdir prueba", "echo $HOME", "echo %USERNAME%", "$PSVersionTable", "node hola.js", "cargo build", "npm run dev", "git commit -m \"arreglo\"", "Set-Content hola.txt 'hola' -Encoding utf8", "gcc hola.c -o hola", ".\\hola.exe", "wsl ls", "echo \"look at the net\" > a.txt", "for i in 1 2 3; do echo $i; done"] { assert_eq!(judge(s), Normal, "{s}") }
     }
     #[test] fn serias() {
         for s in ["rm -rf ~", "del *.txt", "Remove-Item x", "C:\\Windows\\System32\\cmd.exe /c rd /s x", "find . -delete", "find . | xargs rm", "python -c \"import shutil; shutil.rmtree('x')\"", "python -c \"import os; os.remove('x')\"", "[IO.File]::Delete('x')", "cmd /c \"del x\"", "format d:", "Clear-RecycleBin -Force", "robocopy a b /MIR",

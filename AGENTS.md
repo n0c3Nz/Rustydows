@@ -101,6 +101,9 @@ La carpeta de ajustes es de la persona: no la borres sin preguntar.
 | `src/encargos.rs`, `src/navega.rs` | Encargos: un Claude aparte por cada uno, con un navegador sin ventana y sin sesiones manejado por una tubería (CDP). Solo páginas públicas (`public`) |
 | `src/burbuja.rs` | Los avisos en una esquina mientras un juego tapa la barra |
 | `src/manos.rs` | El modo libre: ver una ventana (UI Automation, texto o foto) y pulsar, escribir y desplazar. Los frenos (`deal`, botones delicados, contraseñas) viven aquí, no en las instrucciones a Claude |
+| `src/mando.rs` | Si una orden de terminal es inofensiva, corriente o seria |
+| `src/corre.rs` | Las órdenes sin ventana: en qué se ejecutan, el tiempo máximo y lo que sacan |
+| `src/vida.rs` | Lo que se mueve en la isla: la onda, las palabras según llegan y el visto que se traza |
 | `src/spoti.rs` | Spotify, con el `spotify_cli.exe` que trae su app de la tienda |
 | `src/alterna.rs` | Alt + Tab propio: miniaturas de Windows sobre una ventana que no toma el foco; las teclas las toma `src/hook.rs` |
 | `src/oreja.rs`, `src/consola.rs` | El dictado de Claude Code: una sesión interactiva en una consola sin ventana (ConPTY); lo dicho y el final llegan por hooks `mcp_tool` |

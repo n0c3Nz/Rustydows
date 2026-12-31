@@ -93,8 +93,8 @@ struct Melting { old: Look, t0: Option<Instant>, style: u8, by: Vec<Option<(Melt
 struct Press { b: usize, x: f32, y: f32, hit: Option<(R, A)>, isl: Option<(Isl, f32)>, moved: bool }
 
 /// Lo que se explica antes de encender el modo libre.
-pub const TURBO_AVISO: &str = "Claude irá más deprisa y casi no preguntará: enviará mensajes, aceptará avisos, descargará y cerrará apps sin confirmarlo. Seguirá preguntando antes de pagar, borrar, publicar, instalar, dar permisos o apagar el PC. En una terminal dará órdenes corrientes sin preguntar, pero no las que borran, instalan, usan internet o tocan el sistema. Escape lo para todo. ¿Lo enciendo?";
-pub const LIBRE_AVISO: &str = "Claude podrá ver la ventana que use y manejarla con el ratón y el teclado, con tus sesiones abiertas. Lo que vea va a Anthropic con tu cuenta. Antes de enviar, comprar, borrar o dar permisos te preguntará, y Escape lo para todo. Vigílalo: una página puede intentar engañarle. ¿Lo enciendo?";
+pub const TURBO_AVISO: &str = "Claude irá más deprisa y casi no preguntará: enviará mensajes, aceptará avisos, descargará y cerrará apps sin confirmarlo. Seguirá preguntando antes de pagar, borrar, publicar, instalar, dar permisos o apagar el PC. Ejecutará órdenes corrientes sin preguntar, pero no las que borran, instalan, usan internet o tocan el sistema. Escape lo para todo. ¿Lo enciendo?";
+pub const LIBRE_AVISO: &str = "Claude podrá ver la ventana que use, manejarla con el ratón y el teclado y ejecutar órdenes, con tus sesiones abiertas. Lo que vea va a Anthropic con tu cuenta. Antes de enviar, comprar, borrar o dar permisos preguntará, y Escape lo para todo. Vigílalo: una página puede intentar engañarle. ¿Lo enciendo?";
 
 const HUSHED: &str = "callado.json";
 pub struct App {
@@ -2272,7 +2272,8 @@ impl App {
         self.ear = ia && oreja::ready() && self.st.ia.is_none();
         if ia { crate::manos::prepare() }
         self.dir = None;
-        oreja::LIVE.store(self.ear && self.st.cfg.ia_vivo > 0, Relaxed);
+        // Aunque no se vaya actuando, lo que se dice se ve según se dice
+        oreja::LIVE.store(self.ear, Relaxed);
         if self.ear && self.st.cfg.ia_vivo > 0 {
             let t = self.ia_ctx() + "\n\n[Preparado] Va a decir una petición nueva. Contesta «Listo».";
             ia::send(ia::Cmd::Prepara(self.live_model(), t));
@@ -2307,16 +2308,16 @@ impl App {
         if matches!(e, voz::Ev::Off | voz::Ev::Fail(_) | voz::Ev::Nothing) { if let Some(d) = &mut self.dir { if d.v.said().is_empty() { self.dir = None } else { d.end = true; self.st.voz = None; self.hush(false); return self.dirty() } } }
         let Some(z) = &mut self.st.voz else { return };
         if z.end.is_some() { return }
-        let close = |s: &mut Self, ok: bool, t: String, ms: u64| { if let Some(z) = &mut s.st.voz { z.text = t; z.wave = [0.0; 5]; z.end = Some((ok, Instant::now() + Duration::from_millis(ms))) } s.hush(false); unsafe { SetTimer(Some(s.main), T_VOZ, ms as u32 + 20, None); } };
+        let close = |s: &mut Self, ok: bool, t: String, ms: u64| { if let Some(z) = &mut s.st.voz { z.text = t; z.since = Instant::now(); z.end = Some((ok, Instant::now() + Duration::from_millis(ms))) } s.hush(false); unsafe { SetTimer(Some(s.main), T_VOZ, ms as u32 + 20, None); } };
         match e {
-            voz::Ev::Level(v) => { let m = [0.55, 0.85, 1.0, 0.8, 0.5]; let t = unsafe { GetTickCount64() } as f32 / 90.0; for (k, w) in z.wave.iter_mut().enumerate() { let to = (v * 1.4).min(1.0) * m[k] * (0.7 + 0.3 * (t + k as f32 * 1.9).sin()); *w += (to - *w) * 0.6 } }
-            voz::Ev::Heard(t) => z.text = t,
+            voz::Ev::Level(v) => z.lvl = v,
+            voz::Ev::Heard(t) => { if let Some(v) = &self.voc { crate::vida::hear(&mut z.words, &t, |w| directo::known(w, v)) } z.text = t }
             // Si no se ve ninguna isla se avisa con un sonido
             voz::Ev::Nothing if self.bars.iter().all(|b| !b.bar.up()) => { unsafe { let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK); } close(self, false, "No te he entendido".into(), 1700) }
             voz::Ev::Nothing => { let t = self.st.cfg.modos.first().map_or("No te he entendido".into(), |m| format!("No te he entendido. Prueba «modo {}»", m.name.to_lowercase())); close(self, false, t, 2600) }
             voz::Ev::Fail(t) => close(self, false, t, 3500),
             voz::Ev::Libre(..) => {}
-            voz::Ev::Quiet => { if self.dir.as_ref().is_none_or(|d| d.v.said().is_empty()) { z.text = "Entendiendo…".into() } z.wave = [0.12; 5]; if self.ear { oreja::send(oreja::Cmd::Sent) } }
+            voz::Ev::Quiet => { z.quiet = true; if self.ear { oreja::send(oreja::Cmd::Sent) } }
             voz::Ev::Off => { self.st.voz = None; self.hush(false) }
             voz::Ev::Done(t, c) => {
                 let v = self.voc.as_ref().and_then(|v| v.parse(&t)).unwrap_or_default();
@@ -2437,7 +2438,7 @@ impl App {
         if !d.mine || !d.held.is_empty() || d.at.elapsed().as_millis() < 450 || directo::flat(&d.v.said()) != d.sent { return }
         let Some(t) = d.eco.take() else { return };
         #[cfg(debug_assertions)] eprintln!("claude contesta a los {} ms de la última palabra: {t}", d.at.elapsed().as_millis());
-        if let Some(c) = &mut self.st.ia { c.say = t }
+        if let Some(c) = &mut self.st.ia { c.tell(t) }
         self.dirty()
     }
     /// Hace lo que ha pedido Claude cuando ya se ha oído bastante.
@@ -2477,7 +2478,7 @@ impl App {
                 self.refresh_windows();
                 match self.app_of(&q).and_then(|a| a.wins.first()).map(|w| w.0) {
                     Some(w) => { self.did(format!("{} colocado", q.name)); self.ia_do(ia::Haz::Ventana(w, 3, None, z), nobody()) }
-                    None => if let Some(c) = &mut self.st.ia { let k = c.step(&q.icon, &format!("{} no tiene ventana abierta", q.name)); c.pasos[k].ok = Some(false) }
+                    None => if let Some(c) = &mut self.st.ia { let k = c.step(&q.icon, &format!("{} no tiene ventana abierta", q.name)); c.pasos[k].set(false) }
                 }
             }
             Cambia(q, z) => { if let Some(d) = &mut self.dir { d.todo.push_front(Pon(q.clone(), z)); d.todo.push_front(Haz(vec![Orden::Abrir(vec![q], Default::default())], true)) } }
@@ -2501,12 +2502,12 @@ impl App {
         if !alone(&o) { return self.queue.push_back(o) }
         let (icon, text, _) = o.show(&self.st);
         let k = self.st.ia.as_mut().map(|c| c.step(icon, &text));
-        #[cfg(debug_assertions)] if std::env::var("RUSTY_SECO").is_ok() { if let (Some(c), Some(k)) = (&mut self.st.ia, k) { c.pasos[k].ok = Some(true) } return self.dirty() }
+        #[cfg(debug_assertions)] if std::env::var("RUSTY_SECO").is_ok() { if let (Some(c), Some(k)) = (&mut self.st.ia, k) { c.pasos[k].set(true) } return self.dirty() }
         let was = self.st.toast.take();
         self.obey(o);
         self.st.osd.until = None;
         let (ok, _) = verdict(std::mem::replace(&mut self.st.toast, was));
-        if let (Some(c), Some(k)) = (&mut self.st.ia, k) { c.pasos[k].ok = Some(ok) }
+        if let (Some(c), Some(k)) = (&mut self.st.ia, k) { c.pasos[k].set(ok) }
         self.dirty()
     }
     /// «No, mejor…»: cierra las ventanas que se acababan de abrir por error; las que ya estaban se quedan.
@@ -2591,22 +2592,28 @@ impl App {
         hook::ESC.store(true, Relaxed);
         self.dirty()
     }
+    /// Las palabras según llegan. En directo cuentan como entendidas también las que ya se han cumplido.
+    fn show_words(&mut self, t: &str) {
+        let Some(z) = self.st.voz.as_mut().filter(|z| z.end.is_none()) else { return };
+        let did = self.dir.as_ref().map_or(0, |d| d.v.used());
+        crate::vida::hear(&mut z.words, t, |w| { let mut v = self.voc.as_ref().map_or(vec![], |x| directo::known(w, x)); for (k, v) in v.iter_mut().enumerate() { *v |= k < did } v })
+    }
     fn ia(&mut self, e: ia::Ev) {
         let mine = |s: &Self, n: u32| s.st.ia.as_ref().is_some_and(|c| c.id == n && c.end.is_none());
         match e {
             ia::Ev::Said(t, tx) => return self.ia_said_ear(t, tx),
             // No ha podido: se intenta con el reconocedor de Windows y lo mismo que ya se ha oído
-            ia::Ev::Part(t) => if let Some(d) = self.dir.as_mut().filter(|d| !d.end) {
+            ia::Ev::Part(t) => { self.show_words(&t); if let Some(d) = self.dir.as_mut().filter(|d| !d.end) {
                 #[cfg(debug_assertions)] eprintln!("directo: «{t}»");
                 d.v.hear(&t); d.at = Instant::now();
                 if directo::flat(&t) != d.sent { d.more() }
                 // Lo más reciente es lo que interesa ver
                 let tail = |max: usize| { let n = t.chars().count(); if n <= max { return t.clone() } let s: String = t.chars().skip(n - max).collect(); format!("…{}", s.split_once(' ').map_or("", |s| s.1)) };
                 let s = tail(44);
-                if let Some(c) = self.st.ia.as_mut().filter(|c| c.live) { c.ask = tail(32); c.at = Instant::now() }
+                if let Some(c) = self.st.ia.as_mut().filter(|c| c.live) { c.ask = t.clone(); c.at = Instant::now() }
                 if let Some(z) = self.st.voz.as_mut().filter(|z| z.end.is_none()) { z.text = s }
-                self.direct()
-            },
+                return self.direct()
+            } }
             ia::Ev::Deaf if self.dir.as_ref().is_some_and(|d| !d.v.said().is_empty()) => { self.ear = false; self.st.voz = None; self.hush(false); if let Some(d) = &mut self.dir { d.end = true } }
             ia::Ev::Deaf => if self.ear { self.ear = false; voz::send(voz::Cmd::Again) },
             ia::Ev::Call(n, name, args, tx) if mine(self, n) => {
@@ -2621,16 +2628,18 @@ impl App {
                 self.call(name, args, tx)
             }
             ia::Ev::Eco(n, t) if mine(self, n) => { if let Some(d) = &mut self.dir { d.eco = Some(t) } return self.direct() }
-            ia::Ev::Hecho(n, k, ok) if mine(self, n) => if let Some(c) = &mut self.st.ia { c.at = Instant::now(); if let Some(p) = c.pasos.get_mut(k) { p.ok = Some(ok) } },
+            ia::Ev::Hecho(n, k, ok) if mine(self, n) => if let Some(c) = &mut self.st.ia { c.at = Instant::now(); if let Some(p) = c.pasos.get_mut(k) { p.set(ok) } },
             ia::Ev::Paso(n, k, t) if mine(self, n) => if let Some(p) = self.st.ia.as_mut().and_then(|c| c.pasos.get_mut(k)) { p.text = ia::line(&t) },
+            ia::Ev::Sale(n, t) if mine(self, n) => if let Some(c) = &mut self.st.ia { c.at = Instant::now(); c.show(&t) },
             ia::Ev::Punto(n, q) if mine(self, n) => self.finger(q),
             // Hay que preguntarlo: el paso se apuntará cuando se haga
             ia::Ev::Duda(t, all, p) if mine(self, p.turn) => { if let Some(c) = &mut self.st.ia { c.pasos.truncate(p.k) } self.ia_q(t, if all { vec!["Sí".into(), ia::TODO.into(), "No".into()] } else { vec!["Sí".into(), "No".into()] }, p.tx, Some(ia::Haz::Mano(p.op, true))) }
             ia::Ev::End(n, ok, t) if mine(self, n) => {
                 if let Some(d) = &mut self.dedo { d.leave() }
-                let ms = (2600 + t.chars().count() as u64 * 60).clamp(3600, 14000);
+                // Tiempo para leerlo, y también lo que haya sacado una orden
+                let ms = (3200 + t.chars().count() as u64 * 60).clamp(4200, 14000) + self.st.ia.as_ref().map_or(0, |c| c.out.len() as u64 * 900);
                 #[cfg(debug_assertions)] eprintln!("claude acaba {ok} en {} ms: {t}", self.st.ia.as_ref().map_or(0, |c| c.since.elapsed().as_millis()));
-                if let Some(c) = &mut self.st.ia { c.say = t; c.q = None; c.end = Some((ok, Instant::now() + Duration::from_millis(ms))) }
+                if let Some(c) = &mut self.st.ia { c.tell(t); c.q = None; c.end = Some((ok, Instant::now() + Duration::from_millis(ms))) }
                 self.ia_tx = None;
                 hook::ESC.store(false, Relaxed);
                 self.unseen()
@@ -2646,6 +2655,10 @@ impl App {
         let voc = habla::Voc::new(&self.st, self.spot());
         match ia::read(&name, &args, &voc, self.st.cfg.modo.is_some()) {
             Err(e) => { let _ = tx.send((false, e)); }
+            Ok(ia::Haz::Corre(e, t, false)) => match crate::manos::gate(&t, self.ia_n) {
+                Some((q, all)) => self.ia_q(q, if all { vec!["Sí".into(), ia::TODO.into(), "No".into()] } else { vec!["Sí".into(), "No".into()] }, tx, Some(ia::Haz::Corre(e, t, true))),
+                None => self.ia_do(ia::Haz::Corre(e, t, true), tx),
+            },
             Ok(h) => match ia::sure(&h, self.st.cfg.ia_turbo) { Some(q) => self.ia_q(q, vec!["Sí".into(), "No".into()], tx, Some(h)), None => self.ia_do(h, tx) },
         }
     }
@@ -2656,31 +2669,31 @@ impl App {
         let Some(q) = self.st.ia.as_mut().and_then(|c| { c.at = Instant::now(); c.q.take() }) else { return };
         if q.then == Some(ia::Haz::Confiar) {
             if k == 0 { oreja::ask_trust() }
-            if let Some(c) = &mut self.st.ia { c.say = if k == 0 { "Cuando lo aceptes y cierres esa ventana, vuelve a pulsar Win + J" } else { "Vale. Te sigo escuchando con la voz de Windows" }.into(); c.end = Some((true, Instant::now() + Duration::from_secs(if k == 0 { 20 } else { 4 }))) }
+            if let Some(c) = &mut self.st.ia { c.tell(if k == 0 { "Cuando lo aceptes y cierres esa ventana, vuelve a pulsar Win + J" } else { "Vale. Te sigo escuchando con la voz de Windows" }); c.end = Some((true, Instant::now() + Duration::from_secs(if k == 0 { 20 } else { 4 }))) }
             hook::ESC.store(false, Relaxed);
             return self.dirty()
         }
         if q.then == Some(ia::Haz::Libre) {
             hook::ESC.store(false, Relaxed);
             if k == 0 { self.free(true) }
-            if let Some(c) = &mut self.st.ia { c.say = if k == 0 { "Encendido. Prueba con «busca en YouTube cómo hacer pan y pon el primer vídeo»" } else { "Vale, sigue apagado" }.into(); c.end = Some((true, Instant::now() + Duration::from_secs(if k == 0 { 9 } else { 3 }))) }
+            if let Some(c) = &mut self.st.ia { c.tell(if k == 0 { "Encendido. Prueba con «busca en YouTube cómo hacer pan y pon el primer vídeo»" } else { "Vale, sigue apagado" }); c.end = Some((true, Instant::now() + Duration::from_secs(if k == 0 { 9 } else { 3 }))) }
             return self.dirty()
         }
         if q.then == Some(ia::Haz::Turbo) {
             hook::ESC.store(false, Relaxed);
             if k == 0 { self.turbo(true) }
-            if let Some(c) = &mut self.st.ia { c.say = if k == 0 { "Encendido. Verás un rayo junto al icono de Claude" } else { "Vale, sigue apagado" }.into(); c.end = Some((true, Instant::now() + Duration::from_secs(if k == 0 { 6 } else { 3 }))) }
+            if let Some(c) = &mut self.st.ia { c.tell(if k == 0 { "Encendido. Verás un rayo junto al icono de Claude" } else { "Vale, sigue apagado" }); c.end = Some((true, Instant::now() + Duration::from_secs(if k == 0 { 6 } else { 3 }))) }
             return self.dirty()
         }
         let all = q.then.is_some() && q.opts.get(k).is_some_and(|o| o == ia::TODO);
-        if all { crate::manos::all(self.ia_n) }
+        if all { if matches!(q.then, Some(ia::Haz::Corre(..))) { crate::manos::all_orders(self.ia_n) } else { crate::manos::all(self.ia_n) } }
         let k = if all { 0 } else { k };
         // Lo que venía encadenado detrás contaba con esto
         if q.then.is_some() && k != 0 { crate::manos::fail() }
         match (q.then, q.opts.get(k)) {
             (Some(h), _) if k == 0 => self.ia_do(h, q.tx),
-            (Some(_), _) => { if let Some(c) = &mut self.st.ia { let n = c.step("o_x", &format!("{} No", q.text)); c.pasos[n].ok = Some(false) } let _ = q.tx.send((true, "El usuario ha dicho que no. No lo hagas ni vuelvas a pedirlo".into())); }
-            (None, Some(o)) => { if let Some(c) = &mut self.st.ia { let n = c.step("o_ia", o); c.pasos[n].ok = Some(true) } let _ = q.tx.send((true, format!("Ha elegido: {o}"))); }
+            (Some(_), _) => { if let Some(c) = &mut self.st.ia { let n = c.step("o_x", &format!("{} No", q.text)); c.pasos[n].set(false) } let _ = q.tx.send((true, "El usuario ha dicho que no. No lo hagas ni vuelvas a pedirlo".into())); }
+            (None, Some(o)) => { if let Some(c) = &mut self.st.ia { let n = c.step("o_ia", o); c.pasos[n].set(true) } let _ = q.tx.send((true, format!("Ha elegido: {o}"))); }
             _ => {}
         }
         self.dirty()
@@ -2693,7 +2706,7 @@ impl App {
         // Para lo delicado hace falta un sí sin ningún no
         if q.then.is_some() { let yes = !has("no") && ["si", "vale", "dale", "claro", "hazlo", "adelante"].iter().any(|w| has(w)); let all = q.opts.iter().position(|o| o == ia::TODO).filter(|_| has("todo")); return self.ia_opt(if !yes { q.opts.len() - 1 } else { all.unwrap_or(0) }) }
         let hit = q.opts.iter().position(|o| { let o = crate::frases::plain(o); v.iter().any(|s| s.contains(&o)) });
-        match hit { Some(k) => self.ia_opt(k), None => { if let Some(c) = &mut self.st.ia { c.at = Instant::now(); if let Some(q) = c.q.take() { let n = c.step("o_mic", &said[0]); c.pasos[n].ok = Some(true); let _ = q.tx.send((true, format!("Ha contestado de viva voz: {}", said.join(" / ")))); } } } }
+        match hit { Some(k) => self.ia_opt(k), None => { if let Some(c) = &mut self.st.ia { c.at = Instant::now(); if let Some(q) = c.q.take() { let n = c.step("o_mic", &said[0]); c.pasos[n].set(true); let _ = q.tx.send((true, format!("Ha contestado de viva voz: {}", said.join(" / ")))); } } } }
     }
     fn ia_do(&mut self, h: ia::Haz, tx: ia::Reply) {
         use ia::Haz;
@@ -2706,11 +2719,12 @@ impl App {
                 Haz::Ventana(w, ..) => self.st.apps.iter().any(|a| fake(&a.name) && a.wins.iter().any(|x| x.0 == *w)),
                 Haz::Orden(Orden::Abrir(q, _) | Orden::Cerrar(q)) => q.iter().all(|q| fake(&q.name)),
                 Haz::Orden(Orden::Tarea(..)) => true,
+                Haz::Corre(_, t, _) => crate::mando::judge(t) == crate::mando::Juicio::Sano,
                 _ => false,
             }
         } {
             eprintln!("EN SECO: {h:?}");
-            if let Some(c) = &mut self.st.ia { let k = c.step("o_ia", &format!("{h:?}").chars().take(60).collect::<String>()); c.pasos[k].ok = Some(true) }
+            if let Some(c) = &mut self.st.ia { let k = c.step("o_ia", &format!("{h:?}").chars().take(60).collect::<String>()); c.pasos[k].set(true) }
             let _ = tx.send((true, "Hecho".into()));
             return self.dirty()
         }
@@ -2718,6 +2732,12 @@ impl App {
         let (k, ok, t) = match h {
             Haz::Preguntar(q, o) => return self.ia_q(q, o, tx, None),
             Haz::Confiar | Haz::Libre | Haz::Turbo => return,
+            Haz::Corre(e, t, _) => {
+                let k = step(self, "o_orden", &t);
+                if let Some(c) = &mut self.st.ia { c.out.clear() }
+                crate::corre::go(e, t, self.ia_n, k, tx);
+                return self.dirty()
+            }
             Haz::Mano(op, sure) => {
                 let (icon, text) = op.show();
                 let k = step(self, icon, &text);
@@ -2782,7 +2802,7 @@ impl App {
             Haz::Archivo(p) => { let n = p.rsplit('\\').next().unwrap_or(&p).to_string(); let k = step(self, "archivo", &format!("Abrir {n}")); if std::path::Path::new(&p).exists() { shell::open(&p); (k, true, "Abierto".into()) } else { (k, false, "Ya no está".into()) } }
             Haz::Archivos(n, c) => {
                 let k = step(self, "archivo", &match (n.is_empty(), c.is_empty()) { (true, _) => format!("Mirando {c}"), (_, true) => format!("Buscando «{n}»"), _ => format!("Buscando «{n}» en {c}") });
-                if let Some(c) = &mut self.st.ia { c.pasos[k].ok = Some(true) }
+                if let Some(c) = &mut self.st.ia { c.pasos[k].set(true) }
                 self.dirty();
                 return ia::files(n, c, tx)
             }
@@ -2820,7 +2840,7 @@ impl App {
                 (k, ok, t)
             }
         };
-        if let Some(c) = &mut self.st.ia { if let Some(p) = c.pasos.get_mut(k) { p.ok = Some(ok) } c.at = Instant::now() }
+        if let Some(c) = &mut self.st.ia { if let Some(p) = c.pasos.get_mut(k) { p.set(ok) } c.at = Instant::now() }
         let _ = tx.send((ok, t));
         self.dirty()
     }
@@ -2829,7 +2849,7 @@ impl App {
         if self.wait.is_some() || !self.queue.is_empty() { return }
         let Some((tx, k)) = self.ia_tx.take() else { return };
         let (ok, t) = verdict(self.st.toast.take_if(|t| t.kind == ToastKind::Info));
-        if let Some(c) = &mut self.st.ia { c.at = Instant::now(); if let Some(p) = c.pasos.get_mut(k) { p.ok = Some(ok) } }
+        if let Some(c) = &mut self.st.ia { c.at = Instant::now(); if let Some(p) = c.pasos.get_mut(k) { p.set(ok) } }
         let _ = tx.send((ok, t));
         self.dirty()
     }
@@ -2841,7 +2861,7 @@ impl App {
             ia::send(ia::Cmd::Stop); oreja::send(oreja::Cmd::Stop);
             ia::begin(0);
             if let Some(d) = &mut self.dedo { d.leave() }
-            c.q = None; c.say = "Parado. Lo que ya estaba hecho se queda".into(); c.end = Some((false, Instant::now() + Duration::from_millis(2200)));
+            c.q = None; c.tell("Parado. Lo que ya estaba hecho se queda"); c.end = Some((false, Instant::now() + Duration::from_millis(2200)));
             if self.ia_tx.take().is_some() { self.queue.clear() }
             hook::ESC.store(false, Relaxed)
         }
@@ -2852,7 +2872,7 @@ impl App {
         let t = Instant::now();
         if let Some((_, e)) = c.end { if t > e { self.st.ia = None; return true } return false }
         if c.q.as_ref().is_some_and(|q| q.at.elapsed().as_secs() > 45) { if let Some(q) = c.q.take() { let _ = q.tx.send((false, "No ha contestado: no lo hagas".into())); } c.at = t; return true }
-        if c.q.is_none() && self.wait.is_none() && c.at.elapsed().as_secs() > 60 { self.ia_stop(); if let Some(c) = &mut self.st.ia { c.say = "Claude tarda demasiado. Prueba otra vez".into() } return true }
+        if c.q.is_none() && self.wait.is_none() && c.at.elapsed().as_secs() > 60 { self.ia_stop(); if let Some(c) = &mut self.st.ia { c.tell("Claude tarda demasiado. Prueba otra vez") } return true }
         false
     }
 

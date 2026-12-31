@@ -19,8 +19,9 @@ pub enum Ev { Level(f32), Heard(String), Done(String, f32), Nothing, Fail(String
     /// No es ninguna orden: lo que parece que ha dicho (una o dos versiones) y lo más parecido a una orden, con su seguridad.
     Libre(Vec<String>, String, f32) }
 /// Lo que se ve en la isla mientras se habla.
-#[derive(Clone, Debug, Default)]
-pub struct Voz { pub text: String, pub wave: [f32; 5], pub end: Option<(bool, Instant)>, pub free: bool }
+#[derive(Clone, Debug)]
+pub struct Voz { pub text: String, /** Lo oído hasta ahora, palabra a palabra. */ pub words: Vec<crate::vida::Palabra>, /** Lo fuerte que suena, de 0 a 1. */ pub lvl: f32, /** Ya se ha dejado de hablar. */ pub quiet: bool, pub end: Option<(bool, Instant)>, /** Cuándo ha empezado lo que se ve. */ pub since: Instant, pub free: bool }
+impl Default for Voz { fn default() -> Self { Voz { text: String::new(), words: vec![], lvl: 0.0, quiet: false, end: None, since: Instant::now(), free: false } } }
 /// Por debajo de esto no se hace caso; para lo que abre, cierra, cuelga o apaga, hay que oírlo más claro.
 pub const SURE: f32 = 0.42;
 pub const SURER: f32 = 0.57;

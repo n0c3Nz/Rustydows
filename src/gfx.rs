@@ -144,6 +144,16 @@ impl Gfx {
         let _ = s.Close();
         self.dc.DrawGeometry(&g, self.br(c), w, None);
     } }
+    /// Línea con las puntas y las esquinas redondeadas.
+    pub fn curve(&self, pts: &[(f32, f32)], w: f32, c: Col) { unsafe {
+        let (Ok(g), true) = (self.fac.CreatePathGeometry(), pts.len() > 1) else { return };
+        let Ok(s) = g.Open() else { return };
+        s.BeginFigure(Vector2 { X: pts[0].0, Y: pts[0].1 }, D2D1_FIGURE_BEGIN_HOLLOW);
+        for p in &pts[1..] { s.AddLine(Vector2 { X: p.0, Y: p.1 }) }
+        s.EndFigure(D2D1_FIGURE_END_OPEN);
+        let _ = s.Close();
+        self.dc.DrawGeometry(&g, self.br(c), w, &self.round);
+    } }
     /// Triángulo de reproducción y formas macizas de los controles multimedia.
     pub fn poly(&self, pts: &[(f32, f32)], c: Col) { unsafe {
         let Ok(g) = self.fac.CreatePathGeometry() else { return };
@@ -169,7 +179,7 @@ impl Gfx {
         self.dc.SetTransform(&old);
     } }
 
-    /// flags: bits 0-1 alineación (0 izq, 1 centro, 2 dcha), bit 2 = varias líneas.
+    /// flags: bits 0-1 alineación (0 izq, 1 centro, 2 dcha), bit 2 = varias líneas, bit 4 = letra de terminal.
     fn layout(&self, s: &str, size: f32, weight: i32, flags: u8, w: f32) -> Option<(IDWriteTextLayout, f32, f32)> { unsafe {
         let key = (s.to_string(), (size * 8.0) as u32, weight, flags, (w * 2.0) as i32);
         let mut ls = self.layouts.borrow_mut();
@@ -178,7 +188,8 @@ impl Gfx {
         let mut fs = self.formats.borrow_mut();
         let fk = (key.1, weight, flags);
         if !fs.contains_key(&fk) {
-            let f = self.dw.CreateTextFormat(&self.family, &self.fonts, DWRITE_FONT_WEIGHT(weight), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("es-ES")).ok()?;
+            let f = if flags & 16 == 0 { self.dw.CreateTextFormat(&self.family, &self.fonts, DWRITE_FONT_WEIGHT(weight), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("es-ES")) }
+                else { self.dw.CreateTextFormat(w!("Consolas"), None, DWRITE_FONT_WEIGHT(weight), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("es-ES")) }.ok()?;
             let _ = f.SetTextAlignment([DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_TRAILING][(flags & 3) as usize]);
             if flags & 4 == 0 { let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP); } else { let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_EMERGENCY_BREAK); }
             if flags & 8 == 0 {
@@ -213,6 +224,19 @@ impl Gfx {
         self.dc.DrawTextLayout(Vector2 { X: x, Y: y }, &l, self.br(c), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
         h
     } }
+    /// Un párrafo que se va escribiendo: hasta el carácter `n`. Devuelve dónde va la punta y lo que mide su línea.
+    pub fn para_some(&self, s: &str, x: f32, y: f32, w: f32, size: f32, weight: i32, c: Col, n: usize) -> (f32, f32, f32) { unsafe {
+        let Some((l, ..)) = self.layout(s, size, weight, 4, w) else { return Default::default() };
+        let (mut cx, mut cy, mut m) = (0.0, 0.0, DWRITE_HIT_TEST_METRICS::default());
+        let _ = l.HitTestTextPosition(s.chars().take(n).map(|c| c.len_utf16() as u32).sum(), false, &mut cx, &mut cy, &mut m);
+        let put = || self.dc.DrawTextLayout(Vector2 { X: x, Y: y }, &l, self.br(c), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+        // Las líneas ya escritas, y la que va por la mitad acabando en suave
+        if cy > 0.5 { self.push(r(x - 2.0, y, w + 4.0, cy), 0.0, 1.0, None); put(); self.pop() }
+        if cx > 0.5 { let q = r(x - 2.0, y + cy, cx + 2.0, m.height); self.push_side(q, (x + cx - 14.0, x + cx)); put(); self.pop() }
+        (x + cx, y + cy, m.height)
+    } }
+    /// Una línea con letra de terminal.
+    pub fn mono(&self, s: &str, q: R, size: f32, c: Col) { self.text(s, q, size, 400, c, 16) }
     fn edit_layout(&self, s: &str, size: f32, weight: i32, multi: bool, w: f32) -> Option<(IDWriteTextLayout, f32, f32)> {
         self.layout(s, size, weight, if multi { 12 } else { 8 }, if multi { w } else { 9000.0 })
     }
@@ -288,10 +312,14 @@ impl Gfx {
         if let Some(g) = self.gradient(a, b, stops) { self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: q.d2d(), radiusX: rad, radiusY: rad }, &g) }
     } }
     /// Capa recortada. `fade` = (y opaco, y transparente) para revelar el contenido en vertical.
-    pub fn push(&self, q: R, rad: f32, op: f32, fade: Option<(f32, f32)>) { unsafe {
+    pub fn push(&self, q: R, rad: f32, op: f32, fade: Option<(f32, f32)>) { self.layer(q, rad, op, fade.map(|(a, b)| ((0.0, a), (0.0, b)))) }
+    /// Lo mismo, pero se desvanece de lado: (x opaco, x transparente).
+    pub fn push_side(&self, q: R, (a, b): (f32, f32)) { self.layer(q, 0.0, 1.0, Some(((a, 0.0), (b, 0.0)))) }
+    #[allow(clippy::type_complexity)]
+    fn layer(&self, q: R, rad: f32, op: f32, fade: Option<((f32, f32), (f32, f32))>) { unsafe {
         let rad = rad.min(q.w / 2.0).min(q.h / 2.0).max(0.0);
         let geo = self.fac.CreateRoundedRectangleGeometry(&D2D1_ROUNDED_RECT { rect: q.d2d(), radiusX: rad, radiusY: rad }).ok().and_then(|g| g.cast::<ID2D1Geometry>().ok());
-        let br = fade.and_then(|(a, b)| self.gradient((0.0, a), (0.0, b), &[(0.0, WHITE), (1.0, wa(0.0))])).and_then(|b| b.cast::<ID2D1Brush>().ok());
+        let br = fade.and_then(|(a, b)| self.gradient(a, b, &[(0.0, WHITE), (1.0, wa(0.0))])).and_then(|b| b.cast::<ID2D1Brush>().ok());
         let mut p = D2D1_LAYER_PARAMETERS1 { contentBounds: q.d2d(), geometricMask: ManuallyDrop::new(geo), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: Matrix3x2::identity(), opacity: op, opacityBrush: ManuallyDrop::new(br), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
         self.dc.PushLayer(&p, None);
         ManuallyDrop::drop(&mut p.geometricMask);
