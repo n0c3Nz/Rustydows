@@ -30,7 +30,7 @@ Rustydows ocupa el sitio de la barra de Windows mientras está abierta. Cada isl
 ## Qué trae
 
 - **Buscador** de apps, ventanas, archivos y web, con historial del portapapeles, cuentas y órdenes como `apagar en 30 min`.
-- **Alt + Tab propio**, con las ventanas en vivo: carrusel, cinta o lista, y una X para cerrarlas ahí mismo. También puedes dejar el de Windows.
+- **Alt + Tab propio**, con las ventanas en vivo: carrusel, cinta o lista (con las ventanas de cada app juntas), y una X para cerrarlas ahí mismo. También puedes dejar el de Windows.
 - **Plantillas de ventanas**, iguales en todas las pantallas o una distinta en cada una, y mosaicos por aplicación.
 - **Modos y rutinas**: un clic abre tus apps en su sitio, con sus páginas, su lista de Spotify y su fondo. Di «recuerda esto como directo» y lo aprende; puede ponerse solo a una hora, al abrir una app o al entrar en una llamada.
 - **Háblale**: mantén `Win + J` y di `abre Discord y Spotify en mosaico en la pantalla dos`. Sin internet.

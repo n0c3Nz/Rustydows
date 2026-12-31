@@ -102,7 +102,7 @@ unsafe extern "system" fn hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT { unsafe
             }
             if SWITCH.load(Relaxed) {
                 if !down && matches!(vk, VK_LMENU | VK_RMENU | VK_MENU) { SWITCH.store(false, Relaxed); post(Msg::Tab(0)) }
-                if down { let m = match vk { VK_RIGHT | VK_DOWN => 1, VK_LEFT | VK_UP => -1, VK_ESCAPE => 2, _ => 9 }; if m == 2 { SWITCH.store(false, Relaxed) } if m != 9 { post(Msg::Tab(m)); return LRESULT(1) } }
+                if down { let m = match vk { VK_DOWN => 1, VK_UP => -1, VK_RIGHT => 3, VK_LEFT => 4, VK_ESCAPE => 2, _ => 9 }; if m == 2 { SWITCH.store(false, Relaxed) } if m != 9 { post(Msg::Tab(m)); return LRESULT(1) } }
             }
             if win && down { if !DOWN.swap(true, Relaxed) { USED.store(false, Relaxed) } }
             else if win { if DOWN.swap(false, Relaxed) && !USED.load(Relaxed) && WIN_KEY.load(Relaxed) { tap(0xE8); post(Msg::WinKey) } }

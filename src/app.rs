@@ -156,7 +156,7 @@ pub struct App {
     /// El panel del GoXLR está a la vista.
     gx_on: bool,
     /// Alt + Tab: lo que se ve mientras se mantiene, si ya ha salido, y las ventanas de la última usada a la más antigua.
-    alt: Option<alterna::Alterna>, alt_on: bool, first: bool, recent: Vec<isize>,
+    alt: Option<alterna::Alterna>, alt_on: bool, /** La ventana anterior, para un toque rápido. */ alt_quick: Option<isize>, first: bool, recent: Vec<isize>,
     /// Efecto con la música en marcha, su último fotograma y a quién se está escuchando.
     music: bool, beat_at: Instant, heard: Option<String>,
     /// Burbujas de aviso, una por pantalla ocupada. El aviso que se le deja a Windows, y desde cuándo.
@@ -201,7 +201,7 @@ impl App {
         if let Some(a) = &audio { (st.vol, st.mute) = a.get(); st.out_name = a.name.clone() }
         // La sesión anterior solo cuenta si el PC se reinició entre medias
         let prev = load::<(u64, Vec<Placed>)>("sesion.json").filter(|s| s.0.abs_diff(boot_min()) > 3).map(|s| s.1).unwrap_or_default();
-        let mut app = App { main, inst, g, st, a: Assets::default(), bars: vec![], rx, audio, media: mt, sys: s1, notif: n1, icon: i1, asked: HashSet::new(), ids: HashMap::new(), press: None, prev_fg: 0, last_frame: Instant::now(), seen: HashSet::new(), first_notifs: true, dirty_cfg: dirty, dirty_note: false, prev_session: prev, ticks: 0, keep, toast_id: 0, lvl_on: false, quiet: false, frames: 0, queue: Default::default(), wait: None, voc: None, call_fast: false, typing: None, hushed: false, hung: false, dir: None, ia_n: 0, ear: false, trust_asked: false, guard: false, ia_tx: None, halos: vec![], dedo: None, shots: Shots::default(), fxs: vec![], spare: None, trail: None, mute: HashMap::new(), pace: 1, mid: None, gx_on: false, music: false, beat_at: Instant::now(), heard: None, burs: vec![], loud: None, banned: false, foto: None, by: None, enc_n: 0, go_note: None, alt: None, alt_on: false, first: false, recent: vec![], grown: HashMap::new(), melt: None, wall: None, gallery: None, shaders: vec![], compiling: false, mv: None, ov: None, was: None, before: vec![], tray_menu: false };
+        let mut app = App { main, inst, g, st, a: Assets::default(), bars: vec![], rx, audio, media: mt, sys: s1, notif: n1, icon: i1, asked: HashSet::new(), ids: HashMap::new(), press: None, prev_fg: 0, last_frame: Instant::now(), seen: HashSet::new(), first_notifs: true, dirty_cfg: dirty, dirty_note: false, prev_session: prev, ticks: 0, keep, toast_id: 0, lvl_on: false, quiet: false, frames: 0, queue: Default::default(), wait: None, voc: None, call_fast: false, typing: None, hushed: false, hung: false, dir: None, ia_n: 0, ear: false, trust_asked: false, guard: false, ia_tx: None, halos: vec![], dedo: None, shots: Shots::default(), fxs: vec![], spare: None, trail: None, mute: HashMap::new(), pace: 1, mid: None, gx_on: false, music: false, beat_at: Instant::now(), heard: None, burs: vec![], loud: None, banned: false, foto: None, by: None, enc_n: 0, go_note: None, alt: None, alt_on: false, alt_quick: None, first: false, recent: vec![], grown: HashMap::new(), melt: None, wall: None, gallery: None, shaders: vec![], compiling: false, mv: None, ov: None, was: None, before: vec![], tray_menu: false };
         // Solo en compilaciones de desarrollo: un icono de bandeja de prueba, "hwnd,uid,mensaje"
         #[cfg(debug_assertions)]
         if let Ok(v) = std::env::var("RUSTY_BANDEJA") { let n: Vec<isize> = v.split(',').filter_map(|x| x.parse().ok()).collect(); if let [h, u, c] = n[..] { app.st.tray.push(TrayIcon { hwnd: h, uid: u as u32, cb: c as u32, tip: "Prueba".into(), icon: "campana".into(), ..Default::default() }) } }
@@ -457,6 +457,7 @@ impl App {
                 Msg::Move(w, start) => if start { self.move_start(w) } else { self.move_end() },
                 Msg::Tab(2) => self.alt_end(false),
                 Msg::Tab(0) => self.alt_end(true),
+                Msg::Tab(d @ (3 | 4)) => if let Some(c) = self.alt.as_mut().filter(|c| !c.bye) { self.alt_quick = None; c.side(if d == 3 { 1 } else { -1 }) },
                 Msg::Tab(d) => self.alt_step(d as i32),
                 Msg::Snap(0) => self.undo(),
                 Msg::Snap(n) => { let k = n as usize - 1; let v = if self.st.cfg.zone_all { shell::monitors().into_iter().map(|m| (m, k)).collect() } else { vec![(self.here(), k)] }; self.layouts(v) }
@@ -763,9 +764,9 @@ impl App {
             // Si Windows se ha quedado con la tecla (al bloquear la pantalla, por ejemplo), no se queda puesto
             if none || (std::env::var("RUSTY_LATERAL").is_err() && hook::SWITCH.load(Relaxed) && unsafe { GetAsyncKeyState(VK_MENU.0 as i32) } >= 0) { hook::SWITCH.store(false, Relaxed); self.alt_end(false) } }
         #[cfg(debug_assertions)]
-        if let Some(f) = std::env::var("RUSTY_TAB").ok() { if let Ok(t) = std::fs::read_to_string(&f) { let _ = std::fs::remove_file(f); for x in t.split_whitespace() { if let Some(e) = x.strip_prefix('e').and_then(|e| e.parse().ok()) { self.act(0, A::AltTab(e), false) } else if x == "p" { self.open_panel_on(0, P::Look) } else if let Some(k) = x.strip_prefix(['x', 'c']).and_then(|k| k.parse().ok()) {
+        if let Some(f) = std::env::var("RUSTY_TAB").ok() { if let Ok(t) = std::fs::read_to_string(&f) { let _ = std::fs::remove_file(f); for x in t.split_whitespace() { if let Some(e) = x.strip_prefix('e').and_then(|e| e.parse().ok()) { self.act(0, A::AltTab(e), false) } else if x == "p" { self.open_panel_on(0, P::Look) } else if let Some(k) = x.strip_prefix(['x', 'c', 'f']).and_then(|k| k.parse().ok()) {
             // El ratón sobre la X de esa ventana, y con «c» también el clic
-            if let Some((h, p)) = self.alt.as_ref().and_then(|c| Some((c.hwnd, c.cross_px(k)?))) { let l = LPARAM((p.1 << 16 | p.0) as isize); unsafe { let _ = PostMessageW(Some(h), WM_MOUSEMOVE, WPARAM(0), l); if x.starts_with('c') { let _ = PostMessageW(Some(h), WM_LBUTTONUP, WPARAM(0), l); } } } else { eprintln!("sin X {k}") }
+            if let Some((h, p)) = self.alt.as_ref().and_then(|c| Some((c.hwnd, if x.starts_with('f') { c.arrow_px(k)? } else { c.cross_px(k)? }))) { let l = LPARAM((p.1 << 16 | p.0) as isize); unsafe { let _ = PostMessageW(Some(h), WM_MOUSEMOVE, WPARAM(0), l); if !x.starts_with('x') { let _ = PostMessageW(Some(h), WM_LBUTTONUP, WPARAM(0), l); } } } else { eprintln!("sin X {k}") }
         } else if let Ok(d) = x.parse() { post(Msg::Tab(d)) } } } }
         crate::latido::step("segundo: música");
         if self.lvl_on && self.ticks % 4 == 0 { self.follow() }
@@ -2040,7 +2041,7 @@ impl App {
     fn front(&self) -> isize { let f = unsafe { GetForegroundWindow() }; if self.bars.iter().any(|b| b.hwnd == f) { self.st.active } else { f.0 as isize } }
     // ── Alt + Tab ──
     fn alt_step(&mut self, by: i32) {
-        if let Some(c) = self.alt.as_mut().filter(|c| !c.bye) { c.step(by); return }
+        if let Some(c) = self.alt.as_mut().filter(|c| !c.bye) { self.alt_quick = None; c.step(by); return }
         self.alt = None; self.alt_on = false;
         self.refresh_windows();
         let mut ws = shell::windows();
@@ -2051,16 +2052,20 @@ impl App {
         if let Ok(t) = std::env::var("RUSTY_ALTERNA") { ws.retain(|w| shell::title(*w).starts_with(&t)) }
         let items: Vec<alterna::Item> = ws.iter().map(|w| {
             let a = self.st.apps.iter().find_map(|a| a.wins.iter().find(|x| x.0 == *w).map(|x| (a, x)));
-            alterna::Item { w: *w, name: a.map_or_else(|| shell::title(*w), |a| a.0.name.clone()), title: a.map_or(String::new(), |a| a.1.1.clone()), icon: a.map_or(String::new(), |a| a.0.icon.clone()), closing: None }
+            #[allow(unused_mut)] let mut app = a.map_or_else(|| format!("w{w}"), |a| a.0.key.clone());
+            #[cfg(debug_assertions)] if std::env::var("RUSTY_ALTERNA").is_ok() { app = shell::title(*w).split(' ').take(2).collect() }
+            let name = a.map_or_else(|| shell::title(*w), |a| a.0.name.clone());
+            #[cfg(debug_assertions)] let name = if std::env::var("RUSTY_ALTERNA").is_ok() { app.clone() } else { name };
+            alterna::Item { w: *w, app, more: 1, name, title: a.map_or(String::new(), |a| a.1.1.clone()), icon: a.map_or(String::new(), |a| a.0.icon.clone()), closing: None }
         }).collect();
         if items.is_empty() { hook::SWITCH.store(false, Relaxed); return }
-        // Desde el escritorio, la primera es la última que se usó
-        let sel = if items[0].w == now { alterna::turn(0, items.len(), by) } else if by > 0 { 0 } else { items.len() - 1 };
+        // Un toque rápido lleva a la ventana de antes, aunque sea de la misma app y en la lista vayan juntas
+        self.alt_quick = if by < 0 { None } else if items[0].w == now { items.get(1) } else { items.first() }.map(|i| i.w);
         let m = self.here();
         #[cfg(debug_assertions)]
         let m = if std::env::var("RUSTY_LATERAL").is_ok() { self.bars[0].hmon } else { m };
         let (work, _, k) = shell::monitor(m);
-        let Ok(c) = alterna::Alterna::new(&self.g, self.inst, work, k, items, sel, &self.st.cfg) else { return };
+        let Ok(c) = alterna::Alterna::new(&self.g, self.inst, work, k, items, now, by, &self.st.cfg) else { return };
         self.alt = Some(c);
         // Un toque rápido cambia de ventana sin enseñar nada
         unsafe { SetTimer(Some(self.main), T_ALT, 110, None); }
@@ -2076,7 +2081,7 @@ impl App {
     fn alt_end(&mut self, go: bool) {
         unsafe { let _ = KillTimer(Some(self.main), T_ALT); }
         let Some(c) = self.alt.as_mut().filter(|c| !c.bye) else { return };
-        let to = c.items.get(c.sel).map(|i| i.w).filter(|_| go);
+        let to = self.alt_quick.filter(|_| !self.alt_on).or(c.items.get(c.sel).map(|i| i.w)).filter(|_| go);
         if self.alt_on { c.bye = true; c.need = true } else { self.alt = None }
         let Some(w) = to else { return };
         // Pruebas: sin quitar el teclado a quien lo tenga
@@ -2102,8 +2107,8 @@ impl App {
     }
     pub fn alt_click(&mut self, x: i32, y: i32) {
         let Some(c) = self.alt.as_mut().filter(|c| !c.bye) else { return };
-        // La X cierra esa ventana y se sigue eligiendo
-        if let Some(k) = c.cross(x, y) { return c.close(k) }
+        // La X cierra esa ventana y la flechita despliega su app; en los dos casos se sigue eligiendo
+        match c.press(x, y) { Some(alterna::Boton::Cerrar(k)) => return c.close(k), Some(alterna::Boton::Abrir(k)) => return c.unfold(k), Some(alterna::Boton::Volver) => return c.fold(), None => {} }
         let k = c.at(x, y);
         if let Some(k) = k { c.sel = k }
         hook::SWITCH.store(false, Relaxed);

@@ -86,7 +86,7 @@ Win + N, A, S, Q, H, B y W se pueden devolver a Windows en Aspecto > "Win + N, A
 
 ### Alt + Tab
 
-Mantén `Alt` y pulsa `Tab`: sale un carrusel con tus ventanas en vivo, de la última usada a la más antigua. Suelta `Alt` para ir a la del centro. Con `Mayús` o la flecha izquierda va hacia atrás, `Esc` lo deja y también se puede hacer clic en una. La X de cada ventana la cierra ahí mismo, sin salir; si pregunta si quieres guardar, queda elegida para que llegues a ella al soltar. Un toque rápido cambia a la ventana anterior sin enseñar nada. En Aspecto > «Alt + Tab» se elige entre carrusel, cinta, lista o el de Windows. Si delante hay un programa abierto como administrador, sale el de Windows: no deja que otros vean sus teclas.
+Mantén `Alt` y pulsa `Tab`: sale un carrusel con tus ventanas en vivo, de la última usada a la más antigua. Suelta `Alt` para ir a la del centro. Con `Mayús` va hacia atrás, también con las flechas, `Esc` lo deja y también se puede hacer clic en una. La X de cada ventana la cierra ahí mismo, sin salir; si pregunta si quieres guardar, queda elegida para que llegues a ella al soltar. Un toque rápido cambia a la ventana anterior sin enseñar nada, aunque sea de la misma app. En la **lista**, las ventanas de una misma app van juntas en una fila, con la última que usaste. Si hay más de una sale cuántas y una flechita: púlsala, o usa la flecha derecha del teclado, para verlas todas y elegir. Con la flecha izquierda o pulsando el nombre de arriba se vuelve. `Arriba`, `Abajo` y `Tab` se mueven por las filas. En Aspecto > «Alt + Tab» se elige entre carrusel, cinta, lista o el de Windows. Si delante hay un programa abierto como administrador, sale el de Windows: no deja que otros vean sus teclas.
 
 ### Cambiar de sitio las apps
 

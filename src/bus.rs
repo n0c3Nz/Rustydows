@@ -27,7 +27,7 @@ pub enum Msg {
     Clips(Vec<crate::porta::Clip>), Clip(Box<crate::porta::Clip>), ClipOut(bool, bool),
     Windows, Foreground(isize),
     /// Una ventana empieza o termina de moverse; atajos de plantilla y de dirección.
-    Move(isize, bool), /** Alt + Tab: 1 y -1 pasan de ventana, 0 va a la elegida y 2 lo deja. */ Tab(i8), Snap(u8), Dir(crate::zones::Dir), Grow(bool),
+    Move(isize, bool), /** Alt + Tab: 1 y -1 pasan de ventana, 0 va a la elegida, 2 lo deja, y 3 y 4 son las flechas derecha e izquierda. */ Tab(i8), Snap(u8), Dir(crate::zones::Dir), Grow(bool),
     /// Efectos: imagen nueva de la ventana activa, ventana que aparece, que se minimiza o vuelve, y que desaparece.
     Shot, Cam(u32, Option<crate::fx::Cam>), Shown(isize), Iconic(isize, bool), Gone(isize),
     /// Fondos: una escena compilada, y el usuario ha puesto una imagen suya.
