@@ -21,6 +21,8 @@ Los tiempos cuentan desde la última palabra. Escuchan todos a la vez; el orden 
 
 ## Paso a paso
 
+Antes de nada, la barra cambia los nombres que haya aprendido: si al abrir una app la persona corrigió («no, el otro»), ese nombre pasa a ser el de la otra (`apodos.rs`, `Voc::new`). Vale también para Laya, los Haiku y Claude. No aprende si solo cambia de idea («no, mejor Spotify»).
+
 1. **Se pulsa la tecla.** `hook.rs` la coge, `app.rs` abre la isla, y si hay llamada de Discord conectada se calla su micro. A la vez se le cuenta a Claude qué ventanas y apps hay (con el modo libre, también lo que se ve en la de delante), para ahorrarle una vuelta.
 2. **Dictado.** Sin Claude escucha el reconocedor de Windows (`voz.rs`). Con Claude, una sesión interactiva de Claude Code en una consola sin ventana (`oreja.rs`, `consola.rs`): la barra hace de su tecla de dictado y lee lo que va apareciendo en su casilla. Si al pulsar la tecla aún está arrancando, la isla dice «Un momento, ya casi puedo oírte…» y el micro se abre en cuanto puede (`App::espera`). Solo si pasan 7 segundos, o no va a llegar, escucha Windows, y entonces solo las órdenes de la gramática: su dictado libre se inventa demasiado.
    Al cambiar de modelo o de permisos hay que abrir otra sesión. La de antes sigue oyendo mientras tanto y se cambian al callarse (`oreja::toca`, `Toca::Releva`); una petición escrita en ese rato espera a la nueva.

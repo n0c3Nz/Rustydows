@@ -200,6 +200,16 @@ pub fn claude(u: &mut Ui, w: f32, h: f32) {
                 } else { note("Laya, que decide lo sencillo en tu gráfica, no está descargada. Está en Preparar la IA", &mut y, DIM) }
             }
         }
+        if c.voice {
+            let mut v = vec![("No", A::IaAprende(0), !c.ia_aprende), ("Sí", A::IaAprende(1), c.ia_aprende)];
+            if !c.apodos.is_empty() { v.push(("Olvidar", A::IaAprende(2), false)) }
+            segs(u, "Aprender cuando le corrijo", &v, y, iw); y += SEG;
+            if c.ia_aprende && !c.apodos.is_empty() {
+                let mas = c.apodos.len().saturating_sub(4);
+                let t = c.apodos.iter().rev().take(4).map(|a| format!("«{}» es {}", a.dicho, a.app)).collect::<Vec<_>>().join(" · ");
+                note(&if mas > 0 { format!("{t} · y {mas} más") } else { t }, &mut y, DIM)
+            }
+        }
         sw(u, &mut y, iw, "Modo libre: que maneje el PC por ti", c.ia_libre, A::IaFree);
     }
     u.scroll_len(P::AjClaude, area, y + 8.0 + dy - area.y);

@@ -96,6 +96,7 @@ La carpeta de ajustes es de la persona: no la borres sin preguntar.
 | `src/walls.rs`, `src/fondos.hlsl` | Fondos animados, en un proceso aparte |
 | `src/instala.rs` | Instalar y desinstalar |
 | `src/llano.rs` | Lo mismo dicho de forma natural (ventanas, ajustes de Windows, sonido) y los atajos preparados para Claude. Para ver quién contesta a cada frase de `pruebas/frases.txt`: `RUSTY_LAYA=<carpeta de laya> cargo test cobertura -- --ignored --nocapture` |
+| `src/apodos.rs` | Aprender al corregir: «no, el otro» hace que la próxima vez ese nombre sea la otra app. Solo frases; se prueba sin ventanas |
 | `src/habla.rs`, `src/voz.rs` | Frases y su gramática, y el reconocedor de voz de Windows (SAPI). En `voz.rs` está también lo que distingue una voz de un ruido o de los altavoces (`fantasma`). Con sonidos propios: `RUSTY_VOZ=a.wav;b.wav cargo test cuanta_voz -- --ignored --nocapture` |
 | `src/ia.rs` | Claude: el proceso de Claude Code, la lista cerrada de funciones que puede pedir (MCP por una tubería con nombre, `--manos`), qué necesita permiso y la isla con los pasos |
 | `src/rutinas.rs` | Aprender un modo de lo que hay a la vista y ponerlo solo (`due` decide, sin efectos) |

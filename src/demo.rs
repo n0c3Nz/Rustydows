@@ -301,6 +301,7 @@ let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap
             let mut s = state(); s.cfg.ia = true; s.cfg.voice = true; s.cfg.ia_fuente = fuente; s.cfg.ia_ollama = model.into(); s.ol_mod_ed.set(model); s.ol_key = key; s.ol_test = p;
             { use crate::{laya::Sabe, prepara::{va_laya, Est}}; for e in &mut s.prep.est { *e = Est::Bien(String::new()) } s.prep.est[3] = va_laya([Sabe::Bien(5), Sabe::Nada, Sabe::Mal("sin memoria".into()), Sabe::Lenta(212), Sabe::Nada, Sabe::Nada][k].clone()); }
             if k == 2 { s.ol_key_ed.set("0123456789abcdef0123456789"); s.focus = Some(Field::OlKey) }
+            s.cfg.apodos = [("discord", "Discord Canary"), ("navegador", "Opera GX")].map(|(d, a)| crate::apodos::Apodo { dicho: d.into(), app: a.into(), launch: String::new() }).to_vec();
             snap(&format!("aj_claude{k}"), &s, Some(P::AjClaude), no, None)?;
             if k == 3 {
                 let mut bar = Bar::new(w, h); bar.panel = Some(P::AjClaude);

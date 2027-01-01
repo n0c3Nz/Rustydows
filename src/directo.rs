@@ -348,6 +348,20 @@ mod tests {
         assert_eq!(flow("abre Discord y baja el volumen al veinte"), ["abre Discord", "Volumen(20)"]);
         assert_eq!(flow("pon Discord a la izquierda y el Spotify a la derecha"), ["abre Discord", "Discord izq", "Spotify der"]);
     }
+    #[test] fn el_otro() {
+        // «No, el otro»: la que se llama parecido, sin pasar por Claude
+        let (mut voc, mut v) = (sample(), Vivo::default());
+        let unity = voc.quien("Unity").unwrap();
+        v.hear("abre Unity"); assert_eq!(show(&v.next(&voc, 500, false).unwrap()), "abre Unity");
+        assert_eq!(crate::apodos::abierta("abre Unity", &unity), None);
+        v.hear("abre Unity no, el otro"); assert_eq!(show(&v.next(&voc, 1300, false).unwrap()), "corrige: abre Unity Hub");
+        let a = crate::apodos::abierta("abre Unity no, el otro", &voc.quien("Unity Hub").unwrap()).unwrap();
+        // La próxima vez, a la primera. Y la de antes sigue a mano con «el otro»
+        let mut st = crate::habla::inventado(); st.cfg.apodos = vec![a]; voc = Voc::new(&st, 1);
+        assert_eq!(voc.quien("unity").unwrap().name, "Unity Hub");
+        assert_eq!(voc.quien("el otro Unity").unwrap().name, "Unity");
+        st.cfg.ia_aprende = false; assert_eq!(Voc::new(&st, 1).quien("unity").unwrap().name, "Unity");
+    }
     #[test] fn con_pausas() {
         assert_eq!(run(&["abre Spotify|", "abre Spotify en la otra pantalla|"]), ["abre Spotify", "abre Spotify en otra"]);
         assert_eq!(run(&["volumen al veinte|", "volumen al veinticinco|"]), ["Volumen(20)", "Volumen(25)"]);

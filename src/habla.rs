@@ -88,6 +88,8 @@ pub fn words(s: &str) -> Vec<String> {
 const VERBS: [&str; 22] = ["abre", "ábreme", "ábrelo", "cierra", "ciérrame", "pon", "ponme", "quita", "quítame", "busca", "búscame", "prepárame", "recuérdame", "avísame", "apúntame", "dime", "mueve", "sube", "baja", "deja", "sí", "no"];
 impl Voc {
     pub fn now(&self) -> Now { self.now }
+    /// En el mismo tipo de conversación que `v`.
+    pub fn como(mut self, v: &Voc) -> Voc { self.charla = v.charla; self.manos = v.manos; self }
     fn only<T>(s: &str, f: impl Fn(&mut Cur) -> Option<T>) -> Option<T> { let w = words(s); let w: Vec<&str> = w.iter().map(|s| s.as_str()).collect(); let mut c = Cur(&w); while c.any(&["el", "la", "los", "las"]) {} let r = f(&mut c)?; c.end().then_some(r) }
     /// Cada cosa por su nombre, escrito como sea.
     pub fn quien(&self, s: &str) -> Option<Quien> {
@@ -151,6 +153,13 @@ impl Voc {
         rest.sort_by(|a, b| st.uso.score(&b.launch, day).total_cmp(&st.uso.score(&a.launch, day)));
         for e in rest.into_iter().take(260) { add(&e.name, Quien { name: e.name.clone(), icon: e.icon.clone(), launch: e.launch.clone(), ..Default::default() }) }
         let c = &st.cfg;
+        // Lo aprendido al corregir manda sobre los nombres de siempre
+        for a in c.apodos.iter().filter(|_| c.ia_aprende) {
+            let Some(k) = apps.iter().position(|x| x.1.launch == a.launch).or_else(|| apps.iter().position(|x| x.1.name == a.app)) else { continue };
+            let d = words(&a.dicho);
+            for x in &mut apps { x.0.retain(|s| words(s) != d) }
+            apps[k].0.push(a.dicho.clone())
+        }
         Voc { modos: c.modos.iter().map(|m| says(&m.name)).collect(), layouts: c.layouts.iter().map(|l| says(&l.name)).collect(), walls: crate::walls::NAMES.iter().map(|n| says(n)).collect(), apps, screens: st.screens.iter().map(|s| (s.n.clone(), s.main)).collect(), here, put: c.modo, now: st.now, raw: c.modos.clone(), manos: false, charla: false }
     }
     /// Entiende una frase entera, con una o varias órdenes.
@@ -252,7 +261,8 @@ impl Voc {
     fn app(&self, c: &mut Cur) -> Option<Quien> {
         let mut best: Option<(usize, &Quien)> = None;
         for (v, q) in &self.apps { for s in v { let n = c.starts(&words(s)); if n > best.map_or(0, |b| b.0) { best = Some((n, q)) } } }
-        let (n, q) = best?;
+        // «El otro Discord», después de abrir el que no era
+        let Some((n, q)) = best else { let (q, n) = crate::apodos::otra(c.0, self.apps.iter().map(|a| &a.1))?; c.0 = &c.0[n..]; return Some(q) };
         c.0 = &c.0[n..];
         Some(q.clone())
     }
@@ -405,7 +415,9 @@ impl G {
 
 /// Para probar sin la barra: el mismo vocabulario con cosas inventadas.
 #[cfg(any(test, debug_assertions))]
-pub fn sample() -> Voc {
+pub fn sample() -> Voc { Voc::new(&inventado(), 1) }
+#[cfg(any(test, debug_assertions))]
+pub fn inventado() -> State {
     let mut st = State::new(Cfg::default());
     let list = std::env::var("RUSTY_LISTA").ok().and_then(|f| std::fs::read_to_string(f).ok());
     let app = |n: &str| Entry { name: n.into(), kind: "App", icon: String::new(), launch: format!("app:{n}") };
@@ -413,7 +425,7 @@ pub fn sample() -> Voc {
     if let Some(l) = &list { st.all_apps = l.lines().filter(|l| !l.trim().is_empty()).map(|l| app(l.trim().trim_start_matches('\u{feff}'))).collect() }
     st.screens = [("2", false), ("1", true)].map(|(n, main)| Screen { n: n.into(), main, ..Default::default() }).to_vec();
     st.cfg.modos[3].name = "AI Working".into();
-    Voc::new(&st, 1)
+    st
 }
 
 #[cfg(test)]

@@ -1440,6 +1440,7 @@ impl App {
             }
             A::OlForget => { if crate::ollama::set_key(None) { self.st.ol_key = false; self.st.ol_n += 1; self.st.ol_test = Default::default(); self.ia_again() } }
             A::OlSite => { self.close_panel(false); shell::open("https://ollama.com/settings/keys") }
+            A::IaAprende(k) => { if k == 2 { self.st.cfg.apodos.clear() } else { self.st.cfg.ia_aprende = k == 1 } cfg(self) }
             A::IaLaya => { self.st.cfg.ia_laya ^= true; cfg(self); if !self.st.cfg.ia_laya { crate::laya::send(crate::laya::Cmd::Cierra) } }
             A::IaAyuda => { self.st.cfg.ia_ayuda ^= true; cfg(self); if !self.st.cfg.ia_ayuda { crate::carril::send(crate::carril::Cmd::Cierra) } }
             A::IaVivo(k) => if k != self.st.cfg.ia_vivo { self.st.cfg.ia_vivo = k; cfg(self); self.live_sync() },
@@ -2511,6 +2512,7 @@ impl App {
                 else {
                     let mut n = t.clone(); if let Some(f) = n.get_mut(0..1) { f.make_ascii_uppercase() }
                     close(self, true, n, 1300);
+                    for o in &v { if let Orden::Abrir(q, _) = o { if let [q] = &q[..] { self.aprende(&t, q) } } }
                     self.queue.extend(v);
                     self.next()
                 }
@@ -3418,8 +3420,21 @@ impl App {
         let hit = q.opts.iter().position(|o| { let o = crate::frases::plain(o); v.iter().any(|s| s.contains(&o)) });
         match hit { Some(k) => self.ia_opt(k), None => { if let Some(c) = &mut self.st.ia { c.at = Instant::now(); if let Some(q) = c.q.take() { c.mine("o_mic", &said[0], true); let _ = q.tx.send((true, format!("Ha contestado de viva voz: {}", said.join(" / ")))); } } } }
     }
+    /// Abre `q` porque se lo ha pedido hablando. Si estaba corrigiendo, la próxima vez ya sabe a cuál se refiere.
+    fn aprende(&mut self, t: &str, q: &habla::Quien) {
+        if !self.st.cfg.ia_aprende { return }
+        let Some(a) = crate::apodos::abierta(t, q) else { return };
+        #[cfg(debug_assertions)] eprintln!("aprendido: «{}» es {}", a.dicho, a.app);
+        if self.dir.is_some() { self.did(format!("Recordaré que «{}» es {}", a.dicho, a.app)) }
+        crate::apodos::apunta(&mut self.st.cfg.apodos, a);
+        self.dirty_cfg = true;
+        // El resto de la conversación ya lo sabe
+        let voc = habla::Voc::new(&self.st, self.spot());
+        if let Some(d) = &mut self.dir { d.voc = voc.como(&d.voc) }
+    }
     fn ia_do(&mut self, h: ia::Haz, tx: ia::Reply) {
         use ia::Haz;
+        if let Haz::Orden(Orden::Abrir(q, _)) = &h { if let [q] = &q[..] { let t = self.dir.as_ref().map(|d| d.full.join(" ")).filter(|t| !t.is_empty()).unwrap_or_else(crate::manos::last_said); self.aprende(&t, &q.clone()) } }
         // Sin preguntas, apagar deja al menos medio minuto para arrepentirse
         let h = match h { Haz::Orden(Orden::Apagar(0..=29)) if self.st.cfg.ia_yolo => Haz::Orden(Orden::Apagar(30)), Haz::Orden(Orden::Reiniciar(0..=29)) if self.st.cfg.ia_yolo => Haz::Orden(Orden::Reiniciar(30)), h => h };
         // Pruebas en seco: lo que tocaría el PC de verdad solo se apunta

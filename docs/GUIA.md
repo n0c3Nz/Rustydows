@@ -179,6 +179,7 @@ La isla enseña lo que ha entendido, cada paso y la respuesta según se escribe,
   Puedes cambiarlo cuando quieras: te sigue oyendo el de antes hasta que el nuevo está listo. Tu cuenta tiene que poder usarlo. Para poner otro, escribe su nombre en `ajustes.json`, en `ia_modelo`.
 
 - **Lleva tus notas:** «apunta cinco cosas para la compra en las notas», «añade pan a la nota de la compra», «léeme la nota del viaje». Son las de la barra; el Bloc de notas de Windows es una app aparte y necesita el modo libre. Si al cambiar una se pierde bastante de lo que tenía, pregunta. Solo se manda a Anthropic la nota que haga falta leer.
+- **Aprende cuando le corriges.** Si «abre Discord» abre el que no era, di «no, el otro» o «no, Discord Canary»: la próxima vez acierta. También con motes: «abre el navegador»… «no, Opera». Si solo cambias de idea («no, mejor Spotify»), no aprende nada. Se ve, se apaga y se olvida en Ajustes > Claude y voz. Se guarda en tu PC; a Claude solo le llega como parte de lo que pides.
 - **Se acuerda de lo anterior** durante cinco minutos: «y ahora ponlo a la derecha».
 
 ### Usar modelos de Ollama

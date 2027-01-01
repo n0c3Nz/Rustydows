@@ -117,6 +117,8 @@ static ORDENES: AtomicU32 = AtomicU32::new(0);
 pub fn all_orders(turn: u32) { ORDENES.store(turn, Relaxed) }
 /// Las últimas frases que ha dicho la persona en esta conversación. Pedir algo con sus palabras es dar el permiso.
 static DICHO: Mutex<Vec<String>> = Mutex::new(vec![]);
+/// Lo último que ha dicho.
+pub fn last_said() -> String { DICHO.lock().ok().and_then(|v| v.last().cloned()).unwrap_or_default() }
 /// Dice algo. En directo la misma frase llega varias veces, cada vez más larga.
 pub fn said(t: &str) {
     let Ok(mut v) = DICHO.lock() else { return };
