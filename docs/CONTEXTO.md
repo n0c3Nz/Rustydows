@@ -6,7 +6,7 @@ Lo que tiene que saber quien coja Rustydows desde cero, persona o IA. Instalarlo
 
 ## En qué punto está
 
-- **Publicada:** la 1.10.0 (1 de enero de 2027). **En `main`:** la 1.10.1, sin publicar. A quien tenga la 1.1.0 o posterior le sale el aviso; con la 1.0.0 hay que instalarla a mano.
+- **Publicada:** la 1.10.1 (1 de enero de 2027), la misma que hay en `main`. A quien tenga la 1.1.0 o posterior le sale el aviso; con la 1.0.0 hay que instalarla a mano.
 - La 1.10.1 tiene a Laya lista antes (2,8 → 1,9 s al pulsar Windows + J) y enseña en Ajustes si funciona en ese PC (`laya::sabe`). Salió de alguien que la tenía y siempre veía Haiku.
 - La 1.10.0 trae «Preparar la IA» (instala lo que falta y guía lo que tiene que aceptar la persona), la descarga de Laya, los avisos que se leen enteros y el filtro de palabras que nadie ha dicho. También arregla que Claude repitiera lo que ya había hecho la barra. Salió de ver a alguien activarla por primera vez.
 - **Laya va aparte**, en la release `laya-1`. Sus dos archivos, con tamaño y suma, están escritos en `src/laya.rs` (`FILES`). Está publicada como *prerelease*, con la licencia del modelo de partida (Apache 2.0). No la borres: sin ella, el botón de descargarla da error.
