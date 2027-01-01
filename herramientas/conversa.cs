@@ -101,7 +101,9 @@ static class Conversa {
         e["RUSTY_SECO"] = "1"; e["RUSTY_MANOS"] = "1";              // lo delicado solo se apunta; mira y pulsa solo en RUSTY_APPS
         e["RUSTY_APPS"] = "Pizarra|" + pizarra + ";Cuaderno|" + cuaderno + ";Terminal|" + cuaderno;
         e["RUSTY_QUIETO"] = "1"; e["RUSTY_LATERAL"] = "1"; e["RUSTY_RATON"] = Path.Combine(dir, "raton.txt");
-        e["RUSTY_CARPETA"] = confia; e["RUSTY_DICHO"] = frase; e["RUSTY_VOZ"] = wav;
+        // Cada prueba en su subcarpeta (vale la confianza de la de arriba): dos a la vez se pisarian los archivos
+        string sola = Path.Combine(confia, "prueba-" + Path.GetFileName(dir.TrimEnd('\\'))); Directory.CreateDirectory(sola);
+        e["RUSTY_CARPETA"] = sola; e["RUSTY_DICHO"] = frase; e["RUSTY_VOZ"] = string.Join(";", Array.ConvertAll(frase.Split(';'), _ => wav));
 
         var foco = GetForegroundWindow(); int cambios = 0, mios = 0;
         using (var p = Process.Start(i)) {

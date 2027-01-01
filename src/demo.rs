@@ -166,6 +166,7 @@ pub fn shots(dir: &str) -> windows::core::Result<()> {
                 s.call = Some(c); s.focus = Some(Field::Dm); s.dm_ed.set("voy para allá"); snap("l_directa3", &s, Some(P::Call), no, None)?;
                 s.chat.note = "No sé si ha salido: míralo en Discord".into(); snap("l_directa4", &s, Some(P::Call), no, None)?; s.chat.note.clear(); s.focus = None;
             }
+            s.voz = Some(Voz { espera: Some(Instant::now() + Duration::from_secs(5)), ..Default::default() }); snap("l_voz7", &s, None, no, None)?;
             for (n, t, w, end) in [("l_voz1", "", [0.4, 0.8, 1.0, 0.7, 0.3], None), ("l_voz2", "abre discord y spotify en mosaico en la pantalla dos", [0.3, 0.6, 0.9, 0.8, 0.5], None), ("l_voz3", "Abre discord y spotify en mosaico en la pantalla dos", [0.0; 5], Some(true)), ("l_voz4", "No te he entendido", [0.0; 5], Some(false))] {
 let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap_or_else(Instant::now);
                 let n_w = t.split(' ').count() as u64;

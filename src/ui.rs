@@ -598,7 +598,7 @@ pub fn battery(g: &Gfx, x: f32, cy: f32, pct: u8, charging: bool) {
 }
 
 /// Lo que se dice cuando no hay palabras que enseñar.
-fn voz_text(st: &State) -> &str { match &st.voz { Some(v) if v.end.is_some() => &v.text, Some(v) if v.quiet => "Entendiendo…", _ => "Te escucho…" } }
+fn voz_text(st: &State) -> &str { match &st.voz { Some(v) if v.end.is_some() => &v.text, Some(v) if v.espera.is_some() => "Un momento, ya casi puedo oírte…", Some(v) if v.quiet => "Entendiendo…", _ => "Te escucho…" } }
 fn voz_w(g: &Gfx, st: &State) -> f32 { match &st.voz { Some(v) if v.end.is_none() && !v.words.is_empty() => crate::vida::words_w(g, &v.words).clamp(60.0, 620.0) + 94.0, Some(v) if v.end.is_some() => g.measure(&v.text, 13.5, 600).clamp(60.0, 620.0) + 60.0, _ => g.measure(voz_text(st), 13.5, 600) + 94.0 } }
 fn pill(u: &mut Ui, id: Isl, v: V, w: f32) {
     let g = u.g;

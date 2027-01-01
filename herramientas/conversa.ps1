@@ -50,5 +50,8 @@ $json = @{ all_monitors = $true; pins = @(); only_ours = $false; win_key = $fals
 Remove-Item "$ajustes\errores.txt" -ErrorAction SilentlyContinue
 
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
+$sola = Join-Path $Confia "prueba-$(Split-Path $Trabajo -Leaf)"
 $sale = & $exe "$Trabajo\barra.exe" $Trabajo $Confia $Segundos $Frase $(if ($Fotos) { 'si' } else { 'no' })
 if ($Todo) { $sale } else { $sale | Where-Object { $_ -match 'laya|SECO|contesta|foco|hace a|ya hecho|claude pide|VENTANAS|panicked' -and $_ -notmatch 'laya [0-9.]+: (nada|falta)' } }
+# Claude Code tarda un momento en soltarla
+foreach ($k in 1..10) { if (-not (Test-Path $sola)) { break }; Remove-Item $sola -Recurse -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 300 }

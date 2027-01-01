@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -532,7 +532,7 @@ static LULL: Mutex<Option<Instant>> = Mutex::new(None);
 fn lull(t: Option<Instant>) { if let Ok(mut l) = LULL.lock() { *l = t } }
 /// Mensajes sin contestar y la última respuesta.
 #[derive(Default)]
-struct Hilo { left: AtomicU32, last: Mutex<String> }
+struct Hilo { /** La barra lo ha cambiado por otro: lo que diga ya no cuenta, ni que se cierre. */ fuera: AtomicBool, left: AtomicU32, last: Mutex<String> }
 impl Hilo {
     fn say(&self) -> String { self.last.lock().map(|t| t.clone()).unwrap_or_default() }
     fn set(&self, t: String) { if let Ok(mut l) = self.last.lock() { *l = t } }
@@ -626,7 +626,7 @@ impl Vivo {
     /// Deja a medias lo que esté contestando.
     fn cut(&mut self) -> bool { self.hilo.left.load(Relaxed) == 0 || { static N: AtomicU32 = AtomicU32::new(0); self.put(json!({ "type": "control_request", "request_id": format!("corta{}", N.fetch_add(1, Relaxed)), "request": { "subtype": "interrupt" } })) } }
 }
-impl Drop for Vivo { fn drop(&mut self) { let _ = self.child.kill(); let _ = self.child.wait(); let _ = std::fs::OpenOptions::new().read(true).write(true).open(&self.pipe); } }
+impl Drop for Vivo { fn drop(&mut self) { self.hilo.fuera.store(true, Relaxed); let _ = self.child.kill(); let _ = self.child.wait(); let _ = std::fs::OpenOptions::new().read(true).write(true).open(&self.pipe); } }
 pub fn place() -> PathBuf { let d = dir().join("claude"); let _ = std::fs::create_dir_all(&d); d }
 /// Para qué se abre Claude Code: para hacer cosas, para el oído (que además avisa de lo dicho y de cuándo acaba) o solo para proponer.
 #[derive(Clone, Copy, PartialEq)]
@@ -687,6 +687,7 @@ fn start(model: &str, live: bool) -> Result<Vivo, String> {
     let _ = std::thread::Builder::new().name("claude oye".into()).spawn(move || {
         for l in BufReader::new(out).lines() {
             let Ok(l) = l else { break };
+            if h.fuera.load(Relaxed) { return }
             let Ok(v) = serde_json::from_str::<Value>(&l) else { continue };
             #[cfg(debug_assertions)] if std::env::var("RUSTY_IA_LOG").is_ok() { eprintln!("claude< {}", l.chars().take(900).collect::<String>()) }
             // Empieza con el siguiente mensaje, o contesta
@@ -711,7 +712,7 @@ fn start(model: &str, live: bool) -> Result<Vivo, String> {
             }
         }
         // Se ha cerrado a medias. Si se paró a propósito ya no hay petición
-        end(false, "Claude Code se ha cerrado. Prueba otra vez".into());
+        if !h.fuera.load(Relaxed) { end(false, "Claude Code se ha cerrado. Prueba otra vez".into()) }
     });
     Ok(Vivo { child, stdin, pipe, model: model.into(), live, at: Instant::now(), used: false, hilo })
 }
@@ -806,9 +807,11 @@ fn serve(name: &str, ear: Papel) -> Result<(), String> {
     let (mut n, mut turn) = (0, 0);
     // El que solo propone no toca nada, ni la cuenta de pasos del que hace
     if ear == Papel::Borrador { return listen(name, |l| draft(l).map_or(String::new(), |v| v.to_string())) }
+    let pipe = name.to_string();
     listen(name, move |l| {
         let t = TURN.load(Relaxed);
         if t != turn { turn = t; n = 0; crate::manos::clean() }
+        if ear == Papel::Oido && l.contains("\"tools/list\"") { crate::oreja::listed(&pipe) }
         answer(l, &mut n, ear == Papel::Oido).map_or(String::new(), |v| v.to_string())
     })
 }
@@ -865,7 +868,7 @@ fn answer(l: &str, n: &mut usize, ear: bool) -> Option<Value> {
     match q["method"].as_str().unwrap_or("") {
         "initialize" => ok(json!({ "protocolVersion": q["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": { "tools": {} }, "serverInfo": { "name": "rustydows", "version": crate::actualiza::VER } })),
         "ping" => ok(json!({})),
-        "tools/list" => { if ear { crate::oreja::LISTED.store(true, Relaxed) } ok(json!({ "tools": tools() })) }
+        "tools/list" => ok(json!({ "tools": tools() })),
         "tools/call" if ear && matches!(q["params"]["name"].as_str(), Some("dicho" | "fin" | "fallo")) => {
             let t = q["params"]["arguments"]["texto"].as_str().unwrap_or("").trim().to_string();
             let r = match q["params"]["name"].as_str() {

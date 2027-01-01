@@ -176,7 +176,7 @@ La isla enseña lo que ha entendido, cada paso y la respuesta según se escribe,
 | Opus 5.6 | El más listo |
 | Opus 4.8 | El que viene de serie. Listo, pero va más despacio |
 
-  Tu cuenta tiene que poder usarlo. Para poner otro, escribe su nombre en `ajustes.json`, en `ia_modelo`.
+  Puedes cambiarlo cuando quieras: te sigue oyendo el de antes hasta que el nuevo está listo. Tu cuenta tiene que poder usarlo. Para poner otro, escribe su nombre en `ajustes.json`, en `ia_modelo`.
 
 - **Lleva tus notas:** «apunta cinco cosas para la compra en las notas», «añade pan a la nota de la compra», «léeme la nota del viaje». Son las de la barra; el Bloc de notas de Windows es una app aparte y necesita el modo libre. Si al cambiar una se pierde bastante de lo que tenía, pregunta. Solo se manda a Anthropic la nota que haga falta leer.
 - **Se acuerda de lo anterior** durante cinco minutos: «y ahora ponlo a la derecha».

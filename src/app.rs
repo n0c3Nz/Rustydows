@@ -48,6 +48,8 @@ const T_VOZ: usize = 9;
 const T_FULL: usize = 10;
 const T_ALT: usize = 11;
 const T_DIR: usize = 12;
+const T_ESPERA: usize = 13;
+const PREPARADO: &str = "\n\n[Preparado] Va a hablar. Contesta «Listo».";
 /// Lo que tarda la barra en irse sobre un juego.
 const LEAVE: f64 = 0.15;
 
@@ -730,6 +732,7 @@ impl App {
             T_WIN => { let _ = KillTimer(Some(self.main), T_WIN); self.alt_prune(); self.refresh_windows(); self.check_full() }
             T_FULL => self.covered(),
             T_ALT => { let _ = KillTimer(Some(self.main), T_ALT); self.alt_show() }
+            T_ESPERA => self.espera(),
             T_DIR => if self.dir.is_some() { self.direct() } else { let _ = KillTimer(Some(self.main), T_DIR); }
             T_VOZ => { let _ = KillTimer(Some(self.main), T_VOZ); if self.st.voz.as_ref().and_then(|v| v.end).is_some_and(|e| Instant::now() >= e.1) { self.st.voz = None; self.dirty() } }
             T_OUT => { let _ = KillTimer(Some(self.main), T_OUT); for b in self.bars.iter_mut().filter(|b| b.out == Out::Going) { b.out = Out::Gone; b.bar.snap = true; b.need = true } }
@@ -791,6 +794,9 @@ impl App {
             // «q:» lo escribe en el buscador del centro y pulsa Intro
             if let Some(q) = t.strip_prefix("q:") { self.ia_n += 1; self.mid_open(Face::Find); self.st.search.set(q); self.st.find(false); eprintln!("filas: {:?}", self.st.results.iter().take(3).map(|e| (e.kind, e.name.clone())).collect::<Vec<_>>()); self.mid_go(0, 0); return }
             if k == 0 && self.st.ia.is_none() { ia::send(ia::Cmd::Warm(self.st.modelo(), false)) } self.ia_ask(&t, &[t.clone()]) } } }
+        // Pruebas: a los tantos segundos elige otro modelo, como en Ajustes: «3:1;5:2». El 9 es como cambiar los permisos
+        #[cfg(debug_assertions)]
+        if let Ok(v) = std::env::var("RUSTY_MODELO") { for k in v.split(';').filter_map(|x| x.split_once(':')).filter(|x| x.0.parse() == Ok(self.ticks)).filter_map(|x| x.1.parse().ok()).collect::<Vec<_>>() { eprintln!("charla: cambia al modelo {k}"); if k == 9 { self.ia_again() } else { self.act(0, A::IaModel(k), false) } } }
         if std::env::var("RUSTY_VOZ").is_ok_and(|v| self.st.voz.is_none() && self.wait.is_none() && self.queue.is_empty() && self.st.ia.as_ref().is_none_or(|c| c.end.is_some() || c.q.is_some()) && self.ticks % 4 == 3 && { static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0); N.fetch_add(1, Relaxed) < v.split(';').count() }) { self.talk(true) }
         self.ticks = self.ticks.wrapping_add(1);
         if let Some(c) = &mut self.alt { c.prune(); let none = c.items.is_empty();
@@ -1411,7 +1417,9 @@ impl App {
             A::IaModel(k) => if let Some(m) = ia::MODELS.get(k as usize).filter(|m| m.0 != self.st.cfg.ia_modelo) {
                 if self.st.ia.as_ref().is_some_and(|c| c.end.is_none()) { self.ia_stop() }
                 self.st.cfg.ia_modelo = m.0.into(); cfg(self);
-                ia::send(ia::Cmd::Stop); self.ear_sync(); self.live_sync()
+                // En conversación, `live_sync` ya cambia el que hay por el nuevo; pararlo antes arrancaría uno de más
+                if self.st.cfg.ia_vivo == 0 { ia::send(ia::Cmd::Stop) }
+                self.ear_sync(); self.live_sync(); self.sigue()
             }
             // Con Ollama a medio rellenar sigue contestando Claude
             A::IaFuente(k) => if k != self.st.cfg.ia_fuente {
@@ -2382,7 +2390,22 @@ impl App {
     /// Puesto de la pantalla en la que se está.
     fn spot(&self) -> usize { let h = self.here().0 as isize; self.st.screens.iter().position(|s| s.h == h).unwrap_or(0) }
     pub fn talk(&mut self, on: bool) {
+        // Esperando a que Claude pueda oír: soltar la tecla no cuenta, y otro toque lo deja
+        if self.st.voz.as_ref().is_some_and(|v| v.espera.is_some()) { if on { self.st.voz = None; self.dirty() } return }
         if !on { return voz::send(voz::Cmd::End) }
+        self.oye(true)
+    }
+    /// Claude está arrancando (al abrir la barra, por ejemplo): en cuanto pueda oír se abre el micro. Si tarda demasiado, escucha Windows.
+    fn espera(&mut self) {
+        let Some(t) = self.st.voz.as_ref().and_then(|v| v.espera) else { unsafe { let _ = KillTimer(Some(self.main), T_ESPERA); } return };
+        // Ni siquiera está arrancando: no va a llegar
+        let no = Instant::now() >= t || !oreja::waking() && t.saturating_duration_since(Instant::now()).as_millis() < 6000;
+        if !oreja::ready() && !no { return }
+        unsafe { let _ = KillTimer(Some(self.main), T_ESPERA); }
+        self.st.voz = None;
+        self.oye(false)
+    }
+    fn oye(&mut self, espera: bool) {
         // Otro toque mientras escucha: se calla. En una conversación, si no hay nada a medio decir, se cierra sin más
         if self.st.voz.as_ref().is_some_and(|v| v.end.is_none()) {
             if self.dir.as_ref().is_some_and(|d| !d.end && !d.full.is_empty() && d.v.toks().is_empty() && d.quiet().0 > 900) { self.hang(); return self.direct() }
@@ -2395,7 +2418,14 @@ impl App {
         // Sin acabar de prepararla, se enseña lo que falta. La siguiente vez ya no: escucha Windows, que solo entiende lo sencillo
         if self.st.cfg.ia && !oreja::ready() {
             if !self.trust_asked && !self.ready_ia() { self.trust_asked = true; self.st.prep.quiere = true; let b = self.cursor_bar(); return self.open_panel_on(b, P::AjIa) }
-            self.ear_sync()
+            self.ear_sync();
+            // Windows entiende mal lo que no es una orden de las suyas: mejor esperar un par de segundos a quien sabe. A una pregunta contesta él
+            if espera && self.ready_ia() && self.st.ia.as_ref().is_none_or(|c| c.q.is_none()) {
+                #[cfg(debug_assertions)] eprintln!("charla: espera a Claude");
+                self.st.voz = Some(voz::Voz { espera: Some(Instant::now() + Duration::from_secs(7)), ..Default::default() });
+                unsafe { SetTimer(Some(self.main), T_ESPERA, 50, None); }
+                return self.dirty()
+            }
         }
         // Lo que se le dice a la barra no se oye en la llamada
         self.hush(true);
@@ -2413,6 +2443,7 @@ impl App {
         if ia { crate::manos::prepare() }
         self.dir = None;
         let live = live && self.ear;
+        #[cfg(debug_assertions)] eprintln!("charla: escucha {}", if self.ear { "Claude" } else { "Windows" });
         // Aunque no se vaya actuando, lo que se dice se ve según se dice
         oreja::LIVE.store(self.ear, Relaxed);
         oreja::CHARLA.store(live, Relaxed);
@@ -2421,7 +2452,7 @@ impl App {
                 // La primera: es la que antes puede contestar. Con un juego delante la gráfica es suya
                 if self.laya_on() { crate::laya::send(crate::laya::Cmd::Abre) }
                 crate::manos::chat(self.ia_n + 1);
-                let t = self.ia_ctx() + "\n\n[Preparado] Va a hablar. Contesta «Listo».";
+                let t = self.ia_ctx() + PREPARADO;
                 ia::send(ia::Cmd::Prepara(self.live_model(), t));
                 // Siempre con el más rápido: solo adelantan lo sencillo, y lo repasa el elegido
                 if self.st.cfg.ia_ayuda { crate::carril::send(crate::carril::Cmd::Abre(if self.st.ollama() { self.st.modelo() } else { ia::MODELS[0].0.into() })) }
@@ -2503,7 +2534,7 @@ impl App {
     fn ia_onoff(&mut self, on: bool) {
         self.st.cfg.ia = on;
         crate::manos::LIBRE.store(on && self.st.cfg.ia_libre, Relaxed);
-        if !on { self.ia_stop(); self.st.ia = None; ia::send(ia::Cmd::Stop) }
+        if !on { if self.st.voz.as_ref().is_some_and(|v| v.espera.is_some()) { self.st.voz = None } self.ia_stop(); self.st.ia = None; ia::send(ia::Cmd::Stop) }
         self.dirty_cfg = true;
         self.ear_sync(); self.live_sync();
         if on { self.toast(ToastKind::Info, "o_ia", "Claude", "Ya puedes pedirle lo que quieras", "Pulsa Win + J y habla. Tu voz y lo que pidas van a Anthropic con tu cuenta de Claude", 12) }
@@ -2551,6 +2582,12 @@ impl App {
         if self.keep && !(cfg!(debug_assertions) && std::env::var("RUSTY_CARPETA").is_ok()) { return }
         if self.st.cfg.ia && self.st.cfg.voice && self.st.cfg.ia_vivo > 0 && oreja::trusted() { ia::send(ia::Cmd::Warm(self.live_model(), true)) } else { ia::send(ia::Cmd::Drop) }
     }
+    /// Con el micro abierto se le acaba de cambiar el Claude a la conversación: al nuevo hay que contarle de qué va.
+    fn sigue(&mut self) {
+        if self.dir.as_ref().is_none_or(|d| d.end) { return }
+        let t = self.ia_ctx() + PREPARADO;
+        ia::send(ia::Cmd::Prepara(self.live_model(), t))
+    }
     /// Enciende o apaga el modo libre. Claude Code recibe sus funciones al arrancar: hay que abrirlo otra vez.
     fn free(&mut self, on: bool) {
         self.st.cfg.ia_libre = on; self.dirty_cfg = true;
@@ -2567,9 +2604,10 @@ impl App {
     fn ia_again(&mut self) {
         crate::carril::send(crate::carril::Cmd::Cierra);
         ia::send(ia::Cmd::Stop);
-        if !self.keep || (cfg!(debug_assertions) && std::env::var("RUSTY_CARPETA").is_ok()) { oreja::send(oreja::Cmd::Keep(None)) }
+        oreja::send(oreja::Cmd::Vieja);
         self.ear_sync();
         self.live_sync();
+        self.sigue();
         self.dirty()
     }
     /// Lleva el puntero de mentira a ese sitio de la pantalla.
