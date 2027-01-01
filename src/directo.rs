@@ -179,15 +179,16 @@ impl Vivo {
     /// Todo lo que no ha hecho la barra, aunque ya se le haya pasado a Claude: con una pausa por medio sigue siendo la misma frase.
     pub fn suyo(&self) -> &[String] { let k = if self.claude { self.cede.min(self.used) } else { self.used }; &self.toks[k.min(self.toks.len())..] }
     /// Lo que falta no se sostiene solo: un verbo sin nada detrás, o acaba en «al», «la», «otro»…
-    fn medias(&self) -> bool {
+    pub fn medias(&self) -> bool {
         let w: Vec<String> = self.toks[self.used.min(self.toks.len())..].iter().map(|w| norm(w)).filter(|w| !fill(w) || w == "a").collect();
         match &w[..] {
             [] => false,
+            [x] if x == "pantalla" => true,
             // «Tradúcelo» ya dice qué
             [x] => !["lo", "la", "los", "las"].iter().any(|e| x.len() > 5 && x.ends_with(e)),
             // «Pon esto…», «llévate eso…»: falta dónde
             [v, x] if matches!(x.as_str(), "esto" | "eso") && ["pon", "manda", "lleva", "muev", "pasa", "coloca", "deja", "echa"].iter().any(|p| v.starts_with(p)) => true,
-            [.., x] => matches!(x.as_str(), "a" | "al" | "de" | "del" | "el" | "la" | "los" | "las" | "un" | "una" | "en" | "con" | "por" | "para" | "otro" | "otra" | "mi" | "que") || x == "pantalla" && w.len() > 1 && matches!(w[w.len() - 2].as_str(), "en" | "a"),
+            [.., x] => matches!(x.as_str(), "a" | "al" | "de" | "del" | "el" | "la" | "los" | "las" | "un" | "una" | "en" | "con" | "por" | "para" | "hacia" | "sobre" | "otro" | "otra" | "mi" | "que") || x == "pantalla" && w.len() > 1 && matches!(w[w.len() - 2].as_str(), "en" | "a"),
         }
     }
     /// Laya ha hecho lo que se llevaba dicho: cuenta como hecho por la barra, y Claude solo hace falta si viene algo más.
@@ -210,6 +211,7 @@ impl Vivo {
         if !w.is_empty() && matches!(&self.last, Some((_, Hecho::Ordenes(v))) if matches!(v[..], [Orden::Sube(_) | Orden::VolApp(..)])) && w.iter().all(|w| matches!(w.as_str(), "un" | "poco" | "poquito" | "pelin" | "mas")) { return true }
         // «esta canción no me gusta… nada»
         if w.len() == 1 && matches!(g(0), "nada" | "mucho" | "ya") { return true }
+        if colgada(&w) { return true }
         porque(&w.iter().map(|w| w.as_str()).collect::<Vec<_>>())
     }
     /// Palabras con miga que la barra aún no ha entendido.
@@ -250,7 +252,8 @@ impl Vivo {
             // Lo que no dice nada se salta
             while self.used < self.toks.len() && { let w = norm(&self.toks[self.used]); fill(&w) && w != "a" } { let k = self.used + 1; self.eat(k) }
             if self.used >= self.toks.len() { return None }
-            if self.cola() { if quiet < PASA && !end { return None } let k = self.toks.len(); self.eat(k); return None }
+            // Tras «pon Opera… en» se da más tiempo: lo normal es que venga dónde
+            if self.cola() { let w: Vec<String> = self.toks[self.used..].iter().map(|w| norm(w)).collect(); if quiet < if colgada(&w) { MEDIAS } else { PASA } && !end { return None } let k = self.toks.len(); self.eat(k); return None }
             if self.claude { if quiet < PASA && !end { return None } let t = self.rest(); let k = self.toks.len(); self.eat(k); return Some(Toca::Claude(t)) }
             let from = self.used;
             let all = self.toks.len();
@@ -312,6 +315,8 @@ impl Vivo {
         None
     }
 }
+/// «pon Opera… en»: se ha quedado sin decir dónde, y lo de antes ya está hecho.
+fn colgada(w: &[String]) -> bool { !w.is_empty() && w.iter().all(|w| matches!(w.as_str(), "a" | "al" | "de" | "del" | "el" | "la" | "en" | "con" | "por" | "para")) }
 fn named(h: &Hecho) -> Option<Quien> { match h { Hecho::Lado(q, _) => Some(q.clone()), Hecho::Ordenes(v) => v.iter().rev().find_map(|o| match o { Orden::Abrir(v, _) => v.last().cloned(), Orden::Ven(q, _) => q.clone(), _ => None }) } }
 
 /// Para las pruebas.
@@ -349,6 +354,15 @@ mod tests {
         assert_eq!(run(&["abre spotify|", "Abre Spotify,|", "Abre Spotify."]), ["abre Spotify"]);
         assert_eq!(run(&["abre Spotify|", "abre Spotify y Discord en mosaico|"]), ["abre Spotify", "abre Spotify+Discord mosaico"]);
         assert_eq!(run(&["volumen al veinte|", "volumen al veinte no|", "volumen al veinte no al treinta|"]), ["Volumen(20)", "Volumen(30)"]);
+    }
+    #[test] fn al_frente() {
+        let v = flow("pon Opera delante");
+        assert!(v.len() == 1 && v[0].contains("Navegador Opera") && v[0].ends_with("Trae)"), "{v:?}");
+        // Con una pausa por medio se abre, y luego solo pasa delante: nada para Claude
+        for p in [&["pon Opera|", "pon Opera delante|"][..], &["pon Opera|", "pon Opera en|", "pon Opera en pantalla|", "pon Opera en pantalla 1|"], &["pon Opera en", "pon Opera en pantalla 1|"], &["pon Opera|", "pon Opera en|"]] {
+            let v = run(p);
+            assert!(!v.is_empty() && !v.iter().any(|t| t.starts_with("claude")), "{p:?}: {v:?}")
+        }
     }
     #[test] fn delante() {
         // Lo que se hace en la ventana de delante, solo en conversación con el modo libre

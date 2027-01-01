@@ -155,7 +155,7 @@ pub fn entiende(t: &[&str], voc: &Voc) -> Option<Orden> {
     let mut k = 0;
     'w: while k < t.len() {
         let r = &t[k..];
-        for (p, w) in [(&["pantalla", "completa"][..], 0), (&["pantalla", "entera"], 0), (&["toda", "la", "pantalla"], 0), (&["en", "grande"], 1), (&["a", "lo", "grande"], 1), (&["bien", "grande"], 1), (&["maximizado"], 1), (&["maximizada"], 1), (&["al", "frente"], 2), (&["por", "delante"], 2), (&["delante"], 2), (&["de", "en", "medio"], 3), (&["del", "medio"], 3), (&["de", "ahi"], 3), (&["de", "aqui"], 3), (&["por", "favor"], 4)] {
+        for (p, w) in [(&["pantalla", "completa"][..], 0), (&["pantalla", "entera"], 0), (&["toda", "la", "pantalla"], 0), (&["en", "grande"], 1), (&["a", "lo", "grande"], 1), (&["bien", "grande"], 1), (&["maximizado"], 1), (&["maximizada"], 1), (&["al", "frente"], 2), (&["por", "delante"], 2), (&["delante"], 2), (&["en", "primer", "plano"], 2), (&["por", "encima"], 2), (&["encima"], 2), (&["de", "en", "medio"], 3), (&["del", "medio"], 3), (&["de", "ahi"], 3), (&["de", "aqui"], 3), (&["por", "favor"], 4)] {
             if r.starts_with(p) { match w { 0 => full = true, 1 => big = true, 2 => front = true, 3 => away = true, _ => {} } k += p.len(); continue 'w }
         }
         // Antes la pantalla que el lado: «a la pantalla izquierda»
@@ -192,6 +192,9 @@ pub fn entiende(t: &[&str], voc: &Voc) -> Option<Orden> {
         Some(V::Abre) if !apps.is_empty() => Some(Orden::Abrir(apps, Como { zone: side, at, ..Default::default() })),
         Some(V::Pon | V::Lleva | V::Quiero | V::Trae) if some && (side.is_some() || at.is_some()) => put(side, at),
         Some(V::Trae | V::Ve) if who.is_some() && side.is_none() && at.is_none() => ven(Ven::Trae),
+        // «pon Opera delante», «Opera al frente»
+        Some(V::Pon | V::Lleva | V::Quiero) if front && some => ven(Ven::Trae),
+        None if front && who.is_some() && side.is_none() && at.is_none() => ven(Ven::Trae),
         // «pásame a Discord», «cambia a Spotify»
         Some(V::Pon) if who.is_some() && !it && t.iter().skip(1).take(2).any(|w| matches!(*w, "a" | "al")) && side.is_none() && at.is_none() => ven(Ven::Trae),
         _ => None,

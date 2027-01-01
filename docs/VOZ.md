@@ -44,7 +44,10 @@ Está medido con una voz sintética y con ruidos hechos a propósito, no con mic
 ### Para que no se haga dos veces
 
 - `gone` guarda lo ya hecho en la frase; `carril::hecho` y `casi` miran si algo nuevo es lo mismo.
-- `App::twice` frena a Claude cuando repite lo que acaba de hacer la barra, salvo que se diga «más», «otra» o un número.
+- `App::twice` frena a Claude cuando repite lo que acaba de hacer la barra, salvo que se diga «más», «otra» o un número. Con el micro ya cerrado, lo hace `App::antes`. Las dos usan `carril::repite`.
+- La misma app en otra pantalla que nadie ha nombrado también es repetir (`carril::de_mas`).
+- Una frase que acaba en «en», «al» o «hacia» no se le manda a nadie hasta que siga o pasen los 1.200 ms (`medias`): lo que falta se lo inventan.
+- Si se le mandó media frase a Claude y la barra acaba haciéndola entera, se le corta (`Directo::sobra`). Antes seguía con el micro cerrado: la barra ponía Opera en una pantalla y él, después, en la otra.
 - Si una frase con pausas ya se había cedido a Claude y al completarse la entiende la barra, la hace ella (`directo::junta`).
 
 ### Los tiempos de espera
@@ -73,7 +76,7 @@ No hay una función genérica para mandar varios pasos juntos, y es a propósito
 
 1. Apúntala en [`pruebas/frases.txt`](../pruebas/frases.txt) con lo que debería pasar.
 2. Enséñasela a la barra: `llano.rs` si es de ventanas, sonido o ajustes; `gesto.rs` si es de lo que hay delante; `habla.rs` si es otra orden. Añade también una frase trampa («no pongas…», «ayer puse…»).
-3. Pasa `.\herramientas\cobertura.ps1`. Hoy da **barra 95, Laya 11, Claude 17**. De esas 17, 15 van a Claude a propósito; las otras dos son «no se oye nada, súbelo» y «no oigo a Discord, súbelo».
+3. Pasa `.\herramientas\cobertura.ps1`. Hoy da **barra 106, Laya 11, Claude 18**. De esas 18, 16 van a Claude a propósito; las otras dos son «no se oye nada, súbelo» y «no oigo a Discord, súbelo».
 4. Pruébala con pausas: `.\herramientas\conversa.ps1 "|1600 Pon |380 esto |300 en |60 pantalla |450 completa."`
 
 Si alguien dice que con su voz no va, mira `%USERPROFILE%\Rustydows\oido.txt`: guarda cuándo llegó cada trozo de la última frase y qué entendió Laya. Lleva lo que esa persona ha dicho: no lo copies a ningún sitio público.

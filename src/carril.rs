@@ -145,6 +145,16 @@ pub fn hecho(gone: &Haz, h: &Haz, now: &str) -> bool {
             || x.zone.is_some() && x.at.is_none() && y.zone.is_none() && y.at.is_some() && p.iter().map(|q| &q.name).eq(q.iter().map(|q| &q.name)) && !now.split(' ').any(|w| vuelta(w) || matches!(w, "pantalla" | "monitor" | "otra" | "otro")) }
         _ => false }
 }
+/// La barra ya la ha puesto en la pantalla que se ha dicho, y ahora piden lo mismo en otra que nadie ha nombrado.
+pub fn de_mas(gone: &Haz, h: &Haz, now: &str) -> bool {
+    let (Haz::Orden(Orden::Abrir(_, x)), Haz::Orden(Orden::Abrir(q, y))) = (gone, h) else { return false };
+    x.at.is_some() && y.at.is_some() && now.split(' ').filter(|w| matches!(*w, "pantalla" | "monitor" | "otra" | "otro")).count() < 2 && !now.split(' ').any(vuelta) && casi(gone, &Haz::Orden(Orden::Abrir(q.clone(), crate::habla::Como { at: x.at, ..*y })))
+}
+/// Lo que se le contesta a Claude si pide algo que ya está hecho. Lo que ha hecho la barra se le cuenta, pero a veces lo repite igualmente; «y un poco más» sí es otra vez.
+pub fn repite(gone: &[(Haz, String, bool)], h: &Haz, now: &str) -> Option<String> {
+    let more = now.split(' ').any(|w| matches!(w, "mas" | "menos" | "otra" | "otro" | "vuelve" | "todavia" | "aun" | "doble" | "dos"));
+    gone.iter().find(|g| if g.2 { hecho(&g.0, h, now) } else { !more && casi(&g.0, h) || de_mas(&g.0, h, now) }).map(|g| if g.2 { format!("Hecho, y está bien así: {}. Al contestar, di solo esto", g.1) } else { "Eso ya lo había hecho la barra, no hace falta contarlo. Contesta solo a lo demás".to_string() })
+}
 /// Habla de la otra pantalla, y sin cambiar de idea.
 pub fn otra(now: &str) -> bool { now.split(' ').any(|w| matches!(w, "otra" | "otro")) && !now.split(' ').any(vuelta) }
 /// Sin decir cuánto.
@@ -206,6 +216,18 @@ mod tests {
     use Orden::*;
     fn i(n: u32, d: &str, h: &[Orden]) -> Idea { Idea { n, dicho: d.into(), haz: h.iter().cloned().map(Haz::Orden).collect(), fin: true } }
     fn e(v: &[Idea], now: &str, q: u128) -> Option<Orden> { match elige(v, now, q, &[], None) { Some(Haz::Orden(o)) => Some(o), None => None, x => panic!("{x:?}") } }
+    #[test] fn sin_repetir() {
+        let voc = crate::habla::sample();
+        let o = |s: &str| Haz::Orden(voc.parse(s).unwrap().remove(0));
+        let bar = [(o("pon Opera en la pantalla 1"), String::new(), false)];
+        let dos = o("pon Opera en la pantalla 2");
+        assert!(repite(&bar, &dos, "pon opera en pantalla 1").is_some());
+        assert!(repite(&bar, &o("abre Opera"), "pon opera en pantalla 1").is_some());
+        // Si ha pedido las dos cosas, o ha cambiado de idea, sí se hace
+        assert!(repite(&bar, &dos, "pon opera en pantalla 1 y luego llevalo a la pantalla 2").is_none());
+        assert!(repite(&bar, &dos, "pon opera en pantalla 1 no mejor en la 2").is_none());
+        assert!(repite(&bar, &o("abre Discord en la pantalla 2"), "pon opera en pantalla 1").is_none());
+    }
     #[test] fn dos_coinciden() {
         let v = [i(1, "pon el volumen", &[Sube(10)]), i(2, "pon el volumen un poco mas", &[Sube(-10)])];
         // La primera respuesta sola no basta, ni dos que no se parecen

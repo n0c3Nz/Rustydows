@@ -122,6 +122,8 @@ impl Directo {
     fn quiet(&self) -> (u128, bool) { (self.at.elapsed().as_millis(), voz::CALLADO.load(Relaxed) >= 300) }
     /// Ha acabado la frase: se ha callado, o hace mucho que no sale ninguna palabra aunque haya ruido.
     fn done(&self) -> bool { let (q, hush) = self.quiet(); self.end || hush && q >= 480 || q >= 1500 }
+    /// Se le mandó la frase a medias a Claude y al final la ha hecho entera la barra.
+    fn sobra(&self) -> bool { self.spec && !self.busy && !self.v.claude && self.v.loose() == 0 && self.todo.is_empty() && self.left.is_empty() && (self.end || self.quiet().0 >= 1200) }
 }
 /// Se le ha mandado la frase tal y como está y lleva callado bastante más de lo que dura una pausa.
 fn hushed(d: &Directo) -> bool { let (q, hush) = d.quiet(); d.spec && d.v.now() == d.sent && (hush && q >= 1200 || q >= 2200) }
@@ -165,6 +167,7 @@ pub struct App {
     queue: std::collections::VecDeque<Orden>, wait: Option<Instant>, /** Las veces seguidas que se le ha dicho a Claude que decida él. */ solo: u8, voc: Option<habla::Voc>, call_fast: bool, /** La barra está escribiendo en Discord: hasta entonces el panel no se cierra al perder el teclado. */ typing: Option<Instant>, hung: bool, /** Discord está callado solo mientras se le habla a la barra. */ hushed: bool,
     /// Claude: número de la petición, a quién contestar cuando estén las ventanas (y su paso) y los marcos encendidos.
     /** Lo que se está diciendo en directo. */ dir: Option<Directo>,
+    /** Lo que había hecho la barra al cerrarse la conversación con Claude aún a lo suyo: petición, órdenes y frase. */ antes: (u32, Vec<(ia::Haz, String, bool)>, String),
     ia_n: u32, /** Escucha Claude, no el reconocedor de Windows. */ ear: bool, trust_asked: bool, /** Ya se le ha dicho que se oyen los altavoces. */ altos: bool, /** Está en marcha el reloj de la pantalla completa. */ guard: bool, ia_tx: Option<(ia::Reply, usize)>, halos: Vec<crate::overlay::Halo>, dedo: Option<crate::overlay::Dedo>,
     /// Ventanas que ocupan toda la pantalla: dónde están y qué tamaño tenían (en puntos), para devolvérselo al sacarlas.
     grown: HashMap<isize, (I4, [f32; 2])>,
@@ -226,7 +229,7 @@ impl App {
         if let Some(a) = &audio { (st.vol, st.mute) = a.get(); st.out_name = a.name.clone() }
         // La sesión anterior solo cuenta si el PC se reinició entre medias
         let prev = load::<(u64, Vec<Placed>)>("sesion.json").filter(|s| s.0.abs_diff(boot_min()) > 3).map(|s| s.1).unwrap_or_default();
-        let mut app = App { main, inst, g, st, a: Assets::default(), bars: vec![], rx, audio, media: mt, sys: s1, notif: n1, icon: i1, asked: HashSet::new(), ids: HashMap::new(), press: None, prev_fg: 0, last_frame: Instant::now(), seen: HashSet::new(), first_notifs: true, dirty_cfg: dirty, dirty_note: false, prev_session: prev, ticks: 0, keep, toast_id: 0, lvl_on: false, quiet: false, frames: 0, queue: Default::default(), solo: 0, wait: None, voc: None, call_fast: false, typing: None, hushed: false, hung: false, dir: None, ia_n: 0, ear: false, trust_asked: false, altos: false, guard: false, ia_tx: None, halos: vec![], dedo: None, shots: Shots::default(), fxs: vec![], spare: None, trail: None, mute: HashMap::new(), pace: 1, mid: None, gx_on: false, music: false, beat_at: Instant::now(), heard: None, burs: vec![], loud: None, banned: false, foto: None, by: None, enc_n: 0, go_note: None, alt: None, alt_on: false, alt_quick: None, first: false, recent: vec![], grown: HashMap::new(), melt: None, wall: None, gallery: None, shaders: vec![], compiling: false, mv: None, ov: None, was: None, before: vec![], tray_menu: false };
+        let mut app = App { main, inst, g, st, a: Assets::default(), bars: vec![], rx, audio, media: mt, sys: s1, notif: n1, icon: i1, asked: HashSet::new(), ids: HashMap::new(), press: None, prev_fg: 0, last_frame: Instant::now(), seen: HashSet::new(), first_notifs: true, dirty_cfg: dirty, dirty_note: false, prev_session: prev, ticks: 0, keep, toast_id: 0, lvl_on: false, quiet: false, frames: 0, queue: Default::default(), solo: 0, wait: None, voc: None, call_fast: false, typing: None, hushed: false, hung: false, dir: None, antes: Default::default(), ia_n: 0, ear: false, trust_asked: false, altos: false, guard: false, ia_tx: None, halos: vec![], dedo: None, shots: Shots::default(), fxs: vec![], spare: None, trail: None, mute: HashMap::new(), pace: 1, mid: None, gx_on: false, music: false, beat_at: Instant::now(), heard: None, burs: vec![], loud: None, banned: false, foto: None, by: None, enc_n: 0, go_note: None, alt: None, alt_on: false, alt_quick: None, first: false, recent: vec![], grown: HashMap::new(), melt: None, wall: None, gallery: None, shaders: vec![], compiling: false, mv: None, ov: None, was: None, before: vec![], tray_menu: false };
         // Solo en compilaciones de desarrollo: un icono de bandeja de prueba, "hwnd,uid,mensaje"
         #[cfg(debug_assertions)]
         if let Ok(v) = std::env::var("RUSTY_BANDEJA") { let n: Vec<isize> = v.split(',').filter_map(|x| x.parse().ok()).collect(); if let [h, u, c] = n[..] { app.st.tray.push(TrayIcon { hwnd: h, uid: u as u32, cb: c as u32, tip: "Prueba".into(), icon: "campana".into(), ..Default::default() }) } }
@@ -2729,6 +2732,8 @@ impl App {
         let all = d.v.toks()[..k].join(" ");
         let flat = if part.is_some() { directo::flat(&all) } else { d.v.now() };
         if part.is_none() && !(d.v.claude || n >= 4 || n >= 3 && quiet >= 250) { return }
+        // «Pon Opera en…»: lo que falta lo cambia todo, y si se adelanta se lo inventa
+        if part.is_none() && !d.end && !d.v.claude && d.v.medias() { return }
         if flat != d.sent {
             // Lo que queda lo sabe hacer la barra en cuanto se calle: Claude no hace falta
             if part.is_none() && !d.end && !d.v.claude && d.quiet().0 < 1500 && d.voc.parse(&d.v.rest()).is_some_and(|v| directo::sola(&v)) { return }
@@ -2812,6 +2817,8 @@ impl App {
         if !self.st.cfg.ia_ayuda { return }
         let Some(d) = &self.dir else { return };
         if d.busy || d.brake || d.end || !d.left.is_empty() || !crate::carril::merece(d.v.toks()) || directo::corrige(d.v.toks()) || d.v.loose() < 2 && !d.v.claude { return }
+        // A media frase solo pueden inventarse lo que falta
+        if !d.v.claude && d.v.medias() { return }
         let now = d.v.now();
         let said = d.v.said();
         // En una parrafada sin nada que adelantar dejan de gastar
@@ -2840,7 +2847,9 @@ impl App {
         let main = d.held.front().filter(|_| d.spec && d.v.now() == d.sent).map(|h| (h.0.clone(), h.1.clone())).and_then(|(n, a)| self.what(&n, &a));
         let Some(d) = &self.dir else { return };
         let gone: Vec<&ia::Haz> = d.gone.iter().map(|g| &g.0).collect();
-        let Some(h) = crate::carril::elige(&d.ideas, &d.v.now(), d.quiet().0, &gone, main.as_ref()) else { return };
+        let now = d.v.now();
+        let Some(h) = crate::carril::elige(&d.ideas, &now, d.quiet().0, &gone, main.as_ref()) else { return };
+        if d.gone.iter().any(|g| !g.2 && crate::carril::de_mas(&g.0, &h, &now)) { return }
         if ia::sure(&h, self.st.cfg.ia_turbo).is_some() { return }
         #[cfg(debug_assertions)] eprintln!("claude carril hace a los {} ms de la última palabra: {h:?}", d.quiet().0);
         self.live_open();
@@ -2888,9 +2897,7 @@ impl App {
         let (busy, text) = (d.busy || d.spec, if d.spec { d.v.now() } else { d.before.last().map(|t| directo::flat(t)).unwrap_or_default() });
         let Some(h) = self.what(&n, &a).map(|h| self.by_app(h)) else { return false };
         let Some(d) = &mut self.dir else { return false };
-        // Lo que ha hecho la barra se le cuenta, pero a veces lo repite igualmente; «y un poco más» sí es otra vez
-        let more = text.split(' ').any(|w| matches!(w, "mas" | "menos" | "otra" | "otro" | "vuelve" | "todavia" | "aun" | "doble" | "dos"));
-        let Some(did) = d.gone.iter().find(|g| busy && if g.2 { crate::carril::hecho(&g.0, &h, &text) } else { !more && crate::carril::casi(&g.0, &h) }).map(|g| if g.2 { format!("Hecho, y está bien así: {}. Al contestar, di solo esto", g.1) } else { "Eso ya lo había hecho la barra, no hace falta contarlo. Contesta solo a lo demás".to_string() }) else { return false };
+        let Some(did) = crate::carril::repite(&d.gone, &h, &text).filter(|_| busy) else { return false };
         let Some((_, _, tx)) = d.held.pop_front() else { return false };
         #[cfg(debug_assertions)] eprintln!("claude pide lo ya hecho: {h:?}");
         let _ = tx.send((true, did));
@@ -2972,9 +2979,18 @@ impl App {
     }
     /// Cuánto queda para cerrar el micro, y el final de la conversación.
     fn wind(&mut self) {
+        // Si no se le avisa, acaba haciendo lo que entendió con la frase a medias
+        if self.dir.as_ref().is_some_and(|d| d.sobra()) {
+            #[cfg(debug_assertions)] eprintln!("claude ya no hace falta: lo ha hecho la barra");
+            if let Some(d) = &mut self.dir { d.more(MORE); d.spec = false; d.sent.clear() }
+            ia::send(ia::Cmd::Calla);
+            self.turn()
+        }
         let secs = if self.wired() { SIGO_LLAMADA } else { SIGO };
         let doing = self.wait.is_some() || self.ia_tx.is_some() || !self.queue.is_empty() || self.st.ia.as_ref().is_some_and(|c| c.q.is_some());
         let Some(d) = &mut self.dir else { return };
+        // Pruebas: como si pulsara la tecla esos ms después de la última palabra
+        #[cfg(debug_assertions)] if !d.end && d.v.used() > 0 && std::env::var("RUSTY_CIERRA").is_ok_and(|n| n.parse().is_ok_and(|n: u128| d.quiet().0 >= n)) { return self.hang() }
         if !d.end {
             let free = !d.busy && !d.spec && !doing && d.held.is_empty() && d.todo.is_empty() && d.v.loose() == 0;
             let (from, none) = (d.at.max(d.idle), d.full.is_empty());
@@ -2995,7 +3011,12 @@ impl App {
         if !d.todo.is_empty() { return }
         if d.busy || d.spec {
             if !d.told { d.told = true; ia::send(ia::Cmd::Fin(self.ia_n)); if let Some(c) = &mut self.st.ia { c.live = false } }
-            if d.held.is_empty() && d.sent_at.is_none_or(|t| t.elapsed().as_millis() >= 250) { self.dir = None }
+            if d.held.is_empty() && d.sent_at.is_none_or(|t| t.elapsed().as_millis() >= 250) {
+                // Con el micro cerrado Claude sigue, y tampoco ha de repetir lo de la barra
+                let t = if d.spec { d.v.now() } else { d.before.last().map(|t| directo::flat(t)).unwrap_or_default() };
+                self.antes = (self.ia_n, std::mem::take(&mut d.gone), t);
+                self.dir = None
+            }
             return
         }
         if doing { return }
@@ -3024,7 +3045,8 @@ impl App {
         self.live_open();
         // Esto lo hace la barra. Si Claude está a la vez con otra cosa, sigue saliendo él
         let busy = self.dir.as_ref().is_some_and(|d| d.busy);
-        if let Some(c) = self.st.ia.as_mut().filter(|_| !matches!(t, Claude(_))) { if busy { c.de = ia::De::Barra } else { c.by(ia::De::Barra) } }
+        let said = self.dir.as_ref().map(|d| d.v.said()).unwrap_or_default();
+        if let Some(c) = self.st.ia.as_mut().filter(|_| !matches!(t, Claude(_))) { if !busy && !said.is_empty() { c.ask = up(&said) } if busy { c.de = ia::De::Barra } else { c.by(ia::De::Barra) } }
         #[cfg(debug_assertions)] eprintln!("directo hace a los {} ms de la última palabra: {}", self.dir.as_ref().map_or(0, |d| d.at.elapsed().as_millis()), directo::show(&t));
         let nobody = || std::sync::mpsc::channel().0;
         match t {
@@ -3235,6 +3257,10 @@ impl App {
                     if d.spec && d.sent_at.is_none_or(|t| t.elapsed().as_millis() < 250) { let _ = tx.send((true, MORE.into())); return }
                     d.held.push_back((name, args, tx));
                     return self.direct()
+                }
+                if self.antes.0 == n && !self.antes.1.is_empty() {
+                    let h = self.what(&name, &args).map(|h| self.by_app(h));
+                    if let Some(t) = h.and_then(|h| crate::carril::repite(&self.antes.1, &h, &self.antes.2)) { let _ = tx.send((true, t)); return }
                 }
                 self.call(name, args, tx)
             }

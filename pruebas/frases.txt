@@ -37,6 +37,18 @@ enséñame el Discord | Discord trae
 pásame a Discord | Discord trae
 ve a Spotify | Spotify trae
 cambia a Discord | Discord trae
+pon Discord delante | Discord trae
+ponme el Spotify delante | Spotify trae
+pon delante el Discord | Discord trae
+pon Discord al frente | Discord trae
+pon Spotify por delante | Spotify trae
+pon Discord en primer plano | Discord trae
+pon Spotify encima | Spotify trae
+quiero Discord delante | Discord trae
+Discord delante | Discord trae
+trae Discord delante | Discord trae
+pon Discord delante en la pantalla 1 | abre Discord en 1
+pon Discord delante de Spotify | claude
 cierra Discord | cierra Discord
 ciérrame el Spotify que no lo uso | cierra Spotify
 cierra esto | delante cierra

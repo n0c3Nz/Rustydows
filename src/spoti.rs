@@ -17,6 +17,8 @@ impl Pide {
     }
     /// «pon la lista de correr en aleatorio», «ponme algo de estopa», «pon thunderstruck en spotify». Llega en minúsculas y sin acentos.
     pub fn parse(t: &[&str]) -> Option<Pide> {
+        // «pon Discord delante de Spotify» habla de ventanas
+        if t.len() > 3 && matches!(t[t.len() - 3..], ["delante" | "encima" | "detras" | "debajo", "de", "spotify"]) { return None }
         let all = t.join(" ");
         if let Some(n) = cut(&all, &["anade", "anademe", "mete", "pon", "ponme"]).and_then(|s| { let s = tail(s, &["en spotify", "de spotify"]).unwrap_or(s); tail(s, &["a la cola", "en la cola", "en cola"]) }) {
             let n = cut(n, &["la cancion", "el tema"]).unwrap_or(n);

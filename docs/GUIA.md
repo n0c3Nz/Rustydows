@@ -252,7 +252,7 @@ Con Claude activado viene encendida; se cambia en Ajustes > Claude y voz > «Con
 
 Mientras el micro está abierto se transcribe todo lo que oiga, también a quien tengas al lado. Claude ignora lo que no parece ir con él, pero ya le ha llegado.
 
-Lo claro lo hace la barra sola, en unas dos décimas (lo que lleva texto libre, algo más de medio segundo): abrir, colocar, volumen, música, modos, plantillas, recordatorios, tareas y temporizadores. También las ventanas, nombrando la app o diciendo «esto»: «pon Discord en pantalla completa», «maximiza Spotify», «tráeme el Discord», «minimiza Discord», «ponme esto a la derecha». «Pantalla completa» llena la pantalla sin tapar la barra; en el navegador es la de verdad (`F11`, o la del vídeo). Y «abre los ajustes de bluetooth», «haz una captura» o «bloquea el PC». Puedes dar el motivo («…que no lo veo»): no lo toma por otro encargo.
+Lo claro lo hace la barra sola, en unas dos décimas (lo que lleva texto libre, algo más de medio segundo): abrir, colocar, volumen, música, modos, plantillas, recordatorios, tareas y temporizadores. También las ventanas, nombrando la app o diciendo «esto»: «pon Discord en pantalla completa», «maximiza Spotify», «tráeme el Discord», «pon Opera delante», «minimiza Discord», «ponme esto a la derecha». «Pantalla completa» llena la pantalla sin tapar la barra; en el navegador es la de verdad (`F11`, o la del vídeo). Y «abre los ajustes de bluetooth», «haz una captura» o «bloquea el PC». Puedes dar el motivo («…que no lo veo»): no lo toma por otro encargo.
 
 Con el modo libre, también esto en la ventana que tengas delante:
 
