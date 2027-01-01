@@ -171,3 +171,7 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+## Aparte: Laya (Apache 2.0)
+
+No va dentro de Rustydows: se descarga, si se quiere, de la release `laya-1`. Es una versión modificada de [`convaiinnovations/laya-multilingual`](https://huggingface.co/convaiinnovations/laya-multilingual), de Convai Innovations: se le ha enseñado con frases en español y se ha pasado a ONNX en media precisión. El texto de la licencia va con sus archivos, en `LICENCIA-LAYA.txt`.

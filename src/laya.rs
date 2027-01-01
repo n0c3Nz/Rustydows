@@ -329,6 +329,12 @@ mod tests {
         assert_eq!(h("pausa", "corta el Discord ya"), None);
         assert_eq!(h("pausa", "corta el Spotify"), Some(Orden::Suena(0)));
     }
+    /// La descarga de verdad, de la release (411 MB). Con USERPROFILE en una carpeta vacía: `cargo test laya_publicada -- --ignored --nocapture`
+    #[test] #[ignore] fn laya_publicada() {
+        assert!(!here(), "cambia USERPROFILE a una carpeta vacía");
+        println!("{:?}", baja(&|_| {}, &|| false).unwrap());
+        assert!(here() && FILES.iter().all(|f| place().join(f.0).metadata().unwrap().len() == f.1));
+    }
     /// Lo que ocupa en cada fase, para mirarlo desde fuera: espera entre una y otra.
     #[test] #[ignore] fn lo_que_ocupa() {
         let Some(p) = std::env::var_os("RUSTY_LAYA").map(PathBuf::from) else { return };
