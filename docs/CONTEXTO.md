@@ -92,7 +92,7 @@ Cada release se publica **solo cuando la persona lo dice**; que diera permiso pa
 1. Cambia la versión en `Cargo.toml` y en la portada de `herramientas/manual.py`, y rehaz el manual.
 2. `cargo test` y `.\empaqueta.ps1`. Mira que en el diff no haya datos personales.
 3. Sube `main` y crea la release `vX.Y.Z` en borrador con los tres archivos de `dist`: `Rustydows-Setup.exe`, `Rustydows-Manual.pdf` y `SHA256SUMS.txt`.
-4. En las notas, las novedades van como líneas `- ` cortas, seis como mucho: es lo que enseña el aviso de la barra. El resto de listas de las notas, con `* `: si hay menos de seis novedades, se colarían en el aviso.
+4. En las notas, las novedades van como líneas `- ` cortas, seis como mucho: es lo que enseña el aviso de la barra. El resto de listas de las notas, con `+ `, que la barra no lee: si hay menos de seis novedades, se colarían en el aviso.
 5. Publícala, descárgala y comprueba la suma.
 
 Si se vuelve a enseñar a Laya, sube sus archivos y la licencia a otra release (`laya-2`) como *prerelease*, para que no sea «la última», y cambia la etiqueta y las sumas en `src/laya.rs`. No toques la anterior: las barras ya instaladas la usan. Después, `cargo test laya_publicada -- --ignored` la descarga como lo hace la barra (con `USERPROFILE` en una carpeta vacía).
