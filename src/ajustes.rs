@@ -127,6 +127,15 @@ pub fn claude(u: &mut Ui, w: f32, h: f32) {
     let note = |s: &str, y: &mut f32, col: Col| { g.para(s, PAD + 8.0, *y, iw - 16.0, 12.0, 500, col); *y += g.para_h(s, iw - 16.0, 12.0, 500) + 12.0 };
     sw(u, &mut y, iw, "Hablarle con Win + J", c.voice, A::Voice);
     sw(u, &mut y, iw, "Lo que no entienda, pedírselo a la IA", c.ia, A::Ia);
+    {
+        let q = r(PAD, y, iw, 53.0);
+        u.btn(q, 18.0, CARD, A::Open(P::AjIa));
+        let bad = c.ia && !st.prep.mirando() && !st.prep.lista();
+        g.text("Preparar la IA", r(q.x + 16.0, q.y + 7.0, iw - 60.0, 20.0), 13.0, 600, WHITE, 0);
+        g.text(&crate::prepara::resumen(&st.prep), r(q.x + 16.0, q.y + 26.0, iw - 60.0, 18.0), 12.0, 500, if bad { ORANGE } else { DIM }, 0);
+        g.icon(ic::CHEVRON_RIGHT, q.x + q.w - 22.0, q.cy(), 15.0, DIM);
+        y += 58.0;
+    }
     if c.ia {
         y += 6.0;
         let ol = c.ia_fuente == 1;

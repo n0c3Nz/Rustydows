@@ -25,7 +25,7 @@ pub fn size(p: P, st: &State) -> (f32, f32) {
         P::Ink => (380.0, 54.0 + 104.0 + 50.0 + 62.0 + if st.ink == 1 { 5.0 } else { 6.0 } * 56.0 + 6.0),
         P::InkW => (380.0, 54.0 + 212.0 + 3.0 * 56.0 + 6.0),
         P::Walls => (560.0, 660.0),
-        P::Update => crate::actualiza::size(st), P::Ajustes | P::AjBarra | P::AjVentanas | P::AjTeclas | P::AjClaude => crate::ajustes::size(p),
+        P::Update => crate::actualiza::size(st), P::Ajustes | P::AjBarra | P::AjVentanas | P::AjTeclas | P::AjClaude | P::AjIa => crate::ajustes::size(p),
         P::Call => crate::llamada::size(st), P::CallLink => crate::llamada::link_size(st),
         P::Tray => { let n = st.tray.iter().filter(|t| t.shown()).count().max(1); (24.0 + 46.0 * n.min(6) as f32, 24.0 + 46.0 * n.div_ceil(6) as f32) }
         P::Notifs => (400.0, 76.0 + 76.0 * st.notifs.len().clamp(1, 5) as f32 + 142.0),
@@ -63,7 +63,7 @@ pub fn draw_as(u: &mut Ui, p: P, w: f32, h: f32, d: u8) {
     match p {
         P::Launcher => launcher(u, w, h), P::AppMenu => app_menu(u, w), P::Dash => { let m = crate::modos::below(u); dash(u, w); crate::modos::drop(u, m, w, h) } P::Music => music(u, w, h), P::Tools => tools(u, w), P::Calc => calculator(u, w),
         P::Update => crate::actualiza::panel(u, w, h),
-        P::Ajustes => crate::ajustes::menu(u, w), P::AjBarra => crate::ajustes::barra(u, w), P::AjVentanas => crate::ajustes::ventanas(u, w), P::AjTeclas => crate::ajustes::teclas(u, w), P::AjClaude => crate::ajustes::claude(u, w, h),
+        P::Ajustes => crate::ajustes::menu(u, w), P::AjBarra => crate::ajustes::barra(u, w), P::AjVentanas => crate::ajustes::ventanas(u, w), P::AjTeclas => crate::ajustes::teclas(u, w), P::AjClaude => crate::ajustes::claude(u, w, h), P::AjIa => crate::prepara::panel(u, w, h),
         P::Call => crate::llamada::panel(u, w, h), P::CallLink => crate::llamada::link_panel(u, w, h),
         P::Notes => notes(u, w, h), P::Spaces => spaces(u, w, h), P::Zones => zones(u, w, h), P::ZoneEdit => zone_edit(u, w, h), P::Goxlr => goxlr(u, w, h), P::Modos => crate::modos::list(u, w, h), P::ModoEdit => crate::modos::edit(u, w, h), P::ModoWeb => crate::modos::web(u, w, h), P::ModoAuto => crate::rutinas::panel(u, w, h), P::Encargos => crate::encargos::panel(u, w, h), P::Control => control(u, w, d), P::Look => look(u, w, h), P::Ink | P::InkW => ink(u, w, p == P::InkW), P::Walls => walls(u, w, h), P::Tray => tray(u), P::Notifs => notifs(u, w), P::Calendar => calendar(u, w, h),
     }

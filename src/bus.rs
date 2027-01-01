@@ -21,6 +21,8 @@ pub enum Msg {
     Encargo(u32, crate::encargos::Ev),
     /// La prueba de Ollama: cuál era, cómo ha ido y si el modelo no deja apagar el pensar.
     Ollama(u32, crate::ollama::Prueba, bool),
+    /// Preparar la IA: cómo está un paso.
+    Prep(crate::prepara::Paso, crate::prepara::Est),
     /// Rutinas: las listas de Spotify, y lo que se ha averiguado de una recién aprendida (páginas de sus navegadores y lista que sonaba).
     Listas(Vec<(String, String)>), Learn(String, Vec<(usize, String)>, Option<(String, String)>),
     /// Volumen: tecla (subir, bajar o silencio) y el propio de Spotify (y si hay que enseñarlo).
@@ -50,6 +52,8 @@ pub fn post(m: Msg) {
     if let Some(t) = TX.get() { if let Ok(t) = t.lock() { let _ = t.send(m); } }
     unsafe { let _ = PostMessageW(Some(HWND(MAIN.load(Ordering::SeqCst) as _)), WM_BUS, WPARAM(0), LPARAM(0)); }
 }
+/// COM en el hilo que llama.
+pub fn com() { use windows::Win32::System::Com::*; unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); } }
 /// Hilo con COM iniciado.
 pub fn com_thread(name: &str, sta: bool, f: impl FnOnce() + Send + 'static) {
     use windows::Win32::System::Com::*;

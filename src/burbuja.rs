@@ -116,7 +116,7 @@ mod tests {
     use super::*;
     #[test] fn esquinas() { assert_eq!([0u8, 1, 2, 3].map(|c| (left(c), low(c))), [(false, false), (true, false), (false, true), (true, true)]) }
     #[test] fn que_se_dice() {
-        let t = |kind, title: &str, body: &str| Toast { kind, icon: String::new(), app: "Correo".into(), title: title.into(), body: body.into(), copied: false, until: Instant::now() };
+        let t = |kind, title: &str, body: &str| Toast { kind, icon: String::new(), app: "Correo".into(), title: title.into(), body: body.into(), more: 0.0, copied: false, until: Instant::now() };
         assert_eq!(lines(&t(ToastKind::Notif, "Maya", "¿Quedamos\na las 12?")), ("Maya".into(), "¿Quedamos a las 12?".into()));
         assert_eq!(lines(&t(ToastKind::Notif, "Maya", "")).1, "Correo");
         assert!(lines(&t(ToastKind::Code, "123456", "")).1.contains("copiarlo"));

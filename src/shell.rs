@@ -258,6 +258,15 @@ pub fn open_admin(launch: &str, i: &crate::menu::Info) {
     let w = HSTRING::from(if direct { i.target.as_str() } else { launch });
     crate::bus::com_thread("administrador", true, move || unsafe { ShellExecuteW(None, w!("runas"), &w, None, &dir, SW_SHOWNORMAL); });
 }
+/// Ejecuta algo como administrador, con la ventana de permiso de Windows, y espera a que acabe.
+pub fn admin(exe: &str, args: &str) -> std::result::Result<(), String> { unsafe {
+    let (e, a) = (HSTRING::from(exe), HSTRING::from(args));
+    let mut i = SHELLEXECUTEINFOW { cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC, lpVerb: w!("runas"), lpFile: PCWSTR(e.as_ptr()), lpParameters: PCWSTR(a.as_ptr()), nShow: SW_HIDE.0, ..Default::default() };
+    if ShellExecuteExW(&mut i).is_err() || i.hProcess.is_invalid() { return Err("Windows no ha recibido el permiso. Prueba otra vez y di que sí".into()) }
+    windows::Win32::System::Threading::WaitForSingleObject(i.hProcess, 30 * 60_000);
+    let _ = CloseHandle(i.hProcess);
+    Ok(())
+} }
 /// Pruebas: abrir y colocar sin quitarle el teclado a quien esté usando el PC.
 pub fn calm() -> bool { cfg!(debug_assertions) && std::env::var("RUSTY_QUIETO").is_ok() }
 pub fn focus(w: isize) { if calm() { return } unsafe { if IsIconic(h(w)).as_bool() { let _ = ShowWindowAsync(h(w), SW_RESTORE); } let _ = SetForegroundWindow(h(w)); } }

@@ -2,7 +2,7 @@
 
 Laya es el modelo pequeño que decide lo sencillo en la gráfica mientras se habla. Aquí están las frases con las que se le enseñó y los programas que la dejan en `laya.onnx` y `laya.bin`, lo que lee [`src/laya.rs`](../../src/laya.rs). Cómo encaja en la conversación, en [docs/VOZ.md](../../docs/VOZ.md).
 
-Los pesos no van en el repositorio (cientos de MB). El modelo de partida es [`convaiinnovations/laya-multilingual`](https://huggingface.co/convaiinnovations/laya-multilingual), con licencia Apache 2.0.
+Los pesos no van en el repositorio (cientos de MB): la barra los descarga de la release `laya-1`. El modelo de partida es [`convaiinnovations/laya-multilingual`](https://huggingface.co/convaiinnovations/laya-multilingual), con licencia Apache 2.0.
 
 ## Qué hace falta
 

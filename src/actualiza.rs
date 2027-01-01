@@ -78,7 +78,55 @@ fn get(url: &str, max: usize, tell: &dyn Fn(usize)) -> std::result::Result<Vec<u
 pub fn fetch_small(url: &str) -> std::result::Result<Vec<u8>, String> { ask(url, None, "Discord", 2 << 20, &|_| {}) }
 /// Manda un formulario y devuelve la respuesta.
 pub fn form(url: &str, body: &str) -> std::result::Result<String, String> { ask(url, Some(body), "Discord", 1 << 20, &|_| {}).map(|b| String::from_utf8_lossy(&b).into()) }
-fn ask(url: &str, body: Option<&str>, who: &str, max: usize, tell: &dyn Fn(usize)) -> std::result::Result<Vec<u8>, String> { unsafe {
+fn ask(url: &str, body: Option<&str>, who: &str, max: usize, tell: &dyn Fn(usize)) -> std::result::Result<Vec<u8>, String> {
+    let mut out = vec![];
+    flow(url, body, who, &mut |b| {
+        out.extend_from_slice(b);
+        if out.len() > max { return Err("El archivo es más grande de lo esperado.".into()) }
+        tell(out.len());
+        Ok(())
+    })?;
+    Ok(out)
+}
+/// Un texto corto.
+pub fn get_small(url: &str, who: &str) -> std::result::Result<String, String> { ask(url, None, who, 2 << 20, &|_| {}).map(|b| String::from_utf8_lossy(&b).into()) }
+/// Descarga algo grande a un archivo, sin tenerlo en memoria, y solo lo deja con su nombre si la suma es la que tiene que ser. `stop` lo corta: entonces el error va vacío.
+pub fn get_to(url: &str, who: &str, to: &std::path::Path, sum: &str, size: u64, tell: &dyn Fn(f32), stop: &dyn Fn() -> bool) -> std::result::Result<(), String> {
+    use std::io::Write;
+    let save = |e: std::io::Error| format!("No se puede guardar: {e}");
+    let tmp = to.with_extension("parte");
+    let r = (|| {
+        let mut f = std::fs::File::create(&tmp).map_err(save)?;
+        let mut h = Suma::new()?;
+        let (mut n, mut last) = (0u64, 0);
+        flow(url, None, who, &mut |b| {
+            if stop() { return Err(String::new()) }
+            n += b.len() as u64;
+            if n > size.max(1) + (1 << 20) { return Err("El archivo es más grande de lo esperado.".into()) }
+            f.write_all(b).map_err(save)?;
+            h.add(b)?;
+            let p = n * 200 / size.max(1);
+            if p != last { last = p; tell((n as f32 / size.max(1) as f32).min(1.0)) }
+            Ok(())
+        })?;
+        f.flush().map_err(save)?;
+        if h.end()? != sum { return Err("La descarga ha llegado mal. Prueba otra vez.".into()) }
+        drop(f);
+        let _ = std::fs::remove_file(to);
+        std::fs::rename(&tmp, to).map_err(save)
+    })();
+    if r.is_err() { let _ = std::fs::remove_file(&tmp); }
+    r
+}
+/// SHA-256 a trozos.
+struct Suma(BCRYPT_HASH_HANDLE);
+impl Suma {
+    fn new() -> std::result::Result<Suma, String> { let mut h = BCRYPT_HASH_HANDLE::default(); unsafe { BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &mut h, None, None, 0) }.ok().map_err(|e| e.message())?; Ok(Suma(h)) }
+    fn add(&mut self, b: &[u8]) -> std::result::Result<(), String> { unsafe { BCryptHashData(self.0, b, 0) }.ok().map_err(|e| e.message()) }
+    fn end(&mut self) -> std::result::Result<String, String> { let mut o = [0u8; 32]; unsafe { BCryptFinishHash(self.0, &mut o, 0) }.ok().map_err(|e| e.message())?; Ok(o.iter().map(|b| format!("{b:02x}")).collect()) }
+}
+impl Drop for Suma { fn drop(&mut self) { unsafe { let _ = BCryptDestroyHash(self.0); } } }
+fn flow(url: &str, body: Option<&str>, who: &str, sink: &mut dyn FnMut(&[u8]) -> std::result::Result<(), String>) -> std::result::Result<(), String> { unsafe {
     let no = || format!("No hay conexión con {who}.");
     let (safe, rest) = match url.strip_prefix("https://") { Some(r) => (true, r), None if cfg!(debug_assertions) => (false, url.strip_prefix("http://").ok_or("Dirección no válida.")?), None => return Err("Dirección no válida.".into()) };
     let (host, path) = rest.split_once('/').ok_or("Dirección no válida.")?;
@@ -96,15 +144,12 @@ fn ask(url: &str, body: Option<&str>, who: &str, max: usize, tell: &dyn Fn(usize
     let (mut code, mut n) = (0u32, 4u32);
     WinHttpQueryHeaders(q.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, None, Some(&mut code as *mut _ as _), &mut n, std::ptr::null_mut()).map_err(|e| e.message())?;
     match code { 200 => {} 400 | 401 if body.is_some() => return Err("Discord no acepta esos datos. Revisa el Client Secret y el Redirect.".into()), 403 | 429 => return Err(format!("{who} pide esperar un rato. Prueba más tarde.")), c => return Err(format!("{who} ha contestado con un error ({c}).")) }
-    let mut out = vec![];
     let mut b = vec![0u8; 64 * 1024];
     loop {
         let mut n = 0;
         WinHttpReadData(q.0, b.as_mut_ptr() as _, b.len() as u32, &mut n).map_err(|_| "Se ha cortado la descarga.".to_string())?;
-        if n == 0 { return Ok(out) }
-        out.extend_from_slice(&b[..n as usize]);
-        if out.len() > max { return Err("El archivo es más grande de lo esperado.".into()) }
-        tell(out.len());
+        if n == 0 { return Ok(()) }
+        sink(&b[..n as usize])?;
     }
 } }
 
@@ -199,6 +244,7 @@ pub fn panel(u: &mut Ui, w: f32, h: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn suma_a_trozos() { let b = vec![7u8; 100_000]; let mut h = Suma::new().unwrap(); for c in b.chunks(777) { h.add(c).unwrap() } assert_eq!(h.end().unwrap(), sha256(&b).unwrap()) }
     const F: &str = "https://github.com/n0c3Nz/Rustydows/releases/download/";
     fn json(tag: &str, base: &str) -> String { serde_json::json!({ "tag_name": tag, "draft": false, "prerelease": false, "body": "Hola\n\n- **Modos:** elige con la [flecha](https://a.b/c) y `ya`\n- Otra", "assets": [{ "name": SETUP, "size": 5, "digest": "sha256:AB", "browser_download_url": format!("{base}{tag}/{SETUP}") }, { "name": SUMS, "browser_download_url": format!("{base}{tag}/{SUMS}") }] }).to_string() }
     #[test] fn versiones() {

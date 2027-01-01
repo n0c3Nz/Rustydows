@@ -28,6 +28,7 @@ pub fn send(c: Cmd) {
 /// 0 cerrado, 1 arrancando, 2 listo.
 static STATE: AtomicU8 = AtomicU8::new(0);
 pub fn ready() -> bool { STATE.load(Relaxed) == 2 }
+pub fn waking() -> bool { STATE.load(Relaxed) == 1 }
 /// Ya ha conectado con las funciones de la barra; ha llegado lo que se dijo.
 pub static LISTED: AtomicBool = AtomicBool::new(false);
 pub static HEARD: AtomicBool = AtomicBool::new(false);
@@ -53,12 +54,13 @@ pub fn trusted() -> bool {
     v["projects"].as_object().is_some_and(|p| p.iter().any(|(k, v)| v["hasTrustDialogAccepted"] == true && d.starts_with(&(k.replace('\\', "/").to_lowercase() + "/"))))
 }
 /// Abre Claude Code a la vista en su carpeta, para que la persona lo acepte.
-pub fn ask_trust() { if let Some(e) = ia::find() {
+pub fn ask_trust() -> Option<std::process::Child> {
+    let e = ia::find()?;
     use std::os::windows::process::CommandExt;
     let mut c = std::process::Command::new(e);
     for (k, _) in std::env::vars_os() { let n = k.to_string_lossy().to_uppercase(); if n.starts_with("CLAUDE") && n != "CLAUDE_CONFIG_DIR" { c.env_remove(k); } }
-    let _ = c.current_dir(folder()).creation_flags(0x10).spawn();
-} }
+    c.env("USERPROFILE", ia::home()).current_dir(folder()).creation_flags(if crate::shell::calm() { 0x0800_0000 } else { 0x10 }).spawn().ok()
+}
 
 /// Pruebas: cuándo se ha «dicho» la última palabra.
 #[cfg(debug_assertions)] static SAID: Mutex<Option<Instant>> = Mutex::new(None);
@@ -66,7 +68,7 @@ pub fn ask_trust() { if let Some(e) = ia::find() {
 #[derive(PartialEq)]
 enum Fase { Quieta, Oye, /** Desde cuándo se espera lo dicho, y si ya se ha pulsado Intro. */ Espera(Instant, bool) }
 struct Oreja { con: Consola, pipe: String, model: String, at: Instant, used: bool, up: Option<Instant>, fase: Fase, mark: usize, mine: bool,
-    /** En directo: lo último que se veía escrito, cuándo ha ido llegando cada cosa y, en las pruebas, lo que falta por teclear. */ part: String, seen: Vec<(u128, String)>, typing: Vec<(Instant, String)>, /** Cuándo se miró si se quejaba, y cuántas veces se ha tenido que volver a abrir. */ look: Instant, again: u32 }
+    /** En directo: lo último que se veía escrito, cuándo ha ido llegando cada cosa y, en las pruebas, lo que falta por teclear. */ part: String, seen: Vec<(u128, String)>, typing: Vec<(Instant, String)>, /** Cuándo se miró si se quejaba, y cuántas veces se ha tenido que volver a abrir. */ look: Instant, again: u32, /** Palabras que ya se han dado por buenas, y cuándo. */ words: usize, good: Instant }
 impl Drop for Oreja { fn drop(&mut self) { STATE.store(0, Relaxed); let _ = std::fs::OpenOptions::new().read(true).write(true).open(&self.pipe); } }
 impl Oreja {
     fn new(model: &str) -> Result<Oreja, String> {
@@ -84,7 +86,7 @@ impl Oreja {
         LISTED.store(false, Relaxed);
         STATE.store(1, Relaxed);
         let con = Consola::new(&exe, &args, &d, &env).map_err(|e| { STATE.store(0, Relaxed); e.to_string() })?;
-        Ok(Oreja { con, pipe, model: model.into(), at: Instant::now(), used: false, up: None, fase: Fase::Quieta, mark: 0, mine: false, part: String::new(), seen: vec![], typing: vec![], look: Instant::now(), again: 0 })
+        Ok(Oreja { con, pipe, model: model.into(), at: Instant::now(), used: false, up: None, fase: Fase::Quieta, mark: 0, mine: false, part: String::new(), seen: vec![], typing: vec![], look: Instant::now(), again: 0, words: 0, good: Instant::now() })
     }
     fn text(&self) -> String { self.con.out.lock().map(|o| o.text.clone()).unwrap_or_default() }
     /// Lo que ha salido desde que se empezó a grabar.
@@ -95,7 +97,7 @@ impl Oreja {
         HEARD.store(false, Relaxed);
         self.clean();
         self.mark = self.text().len();
-        self.part.clear();
+        self.part.clear(); self.words = 0; self.good = Instant::now();
         if self.typing.is_empty() { match fake() {
             None => { self.con.key(" "); }
             // Como si hablara: una palabra cada 280 ms; «|» es una pausa, y «|3000» una de tres segundos
@@ -109,11 +111,29 @@ impl Oreja {
     /// Lo que se va escribiendo en la casilla, en cuanto cambia.
     fn live(&mut self) {
         if !LIVE.load(Relaxed) || self.fase == Fase::Quieta { return }
-        while self.typing.first().is_some_and(|w| w.0 <= Instant::now()) { let w = self.typing.remove(0).1; #[cfg(debug_assertions)] if let Ok(mut s) = SAID.lock() { *s = Some(Instant::now()) } self.con.key(&w); }
+        while self.typing.first().is_some_and(|w| w.0 <= Instant::now()) { let w = self.typing.remove(0).1;
+            // Con «~» delante es una palabra que se inventa el dictado: sale, pero nadie la ha dicho
+            #[cfg(debug_assertions)] if !w.starts_with('~') { if let Ok(mut s) = SAID.lock() { *s = Some(Instant::now()) } }
+            self.con.key(w.trim_start_matches('~')); }
         let Some(t) = self.con.out.lock().ok().and_then(|o| o.grid.prompt()) else { return };
         if t == self.part || t.is_empty() { return }
         self.seen.push((self.at.elapsed().as_millis(), t.clone()));
         self.part = t.clone();
+        // ¿Ha podido decirlo alguien? El texto tarda un par de segundos en salir: se mira desde algo antes de las últimas palabras buenas
+        let n = t.split_whitespace().count();
+        if let Some(f) = crate::voz::fantasma(n.saturating_sub(self.words), (self.good.elapsed().as_millis() as u32 + 2500).clamp(3000, 8000)) {
+            self.seen.push((self.at.elapsed().as_millis(), format!("(nadie lo ha dicho: {f:?})")));
+            #[cfg(debug_assertions)] eprintln!("oreja: nadie ha dicho «{t}»: {f:?}");
+            post(Msg::Ia(Ev::Falsa(f)));
+            // En una conversación se vacía la casilla para que no se pegue a lo siguiente
+            if CHARLA.load(Relaxed) && self.fase == Fase::Oye {
+                if !(cfg!(debug_assertions) && std::env::var("RUSTY_DICHO").is_ok()) { self.con.key("\x1b"); std::thread::sleep(Duration::from_millis(120)) }
+                self.rec();
+                post(Msg::Ia(Ev::Nueva))
+            }
+            return
+        }
+        self.words = n; self.good = Instant::now();
         post(Msg::Ia(Ev::Part(t)))
     }
     /// Avanza lo que esté a medias.
@@ -130,7 +150,7 @@ impl Oreja {
             if let Some(why) = wrong(&self.news()) {
                 self.again += 1;
                 note(&format!("{why}; vuelta {}", self.again), &self.log());
-                if self.again > 6 || !matches!(why, "dictado cortado" | "no ha oído palabras") { self.fase = Fase::Quieta; self.clean(); return post(Msg::Ia(Ev::Deaf)) }
+                if self.again > 6 || !matches!(why, "dictado cortado" | "no ha oído palabras") { self.fase = Fase::Quieta; self.clean(); return post(Msg::Ia(if mute(why) { Ev::Mudo } else { Ev::Deaf })) }
                 self.rec();
                 return post(Msg::Ia(Ev::Nueva))
             }
@@ -142,12 +162,15 @@ impl Oreja {
         if bad.is_some() || ms > 7000 {
             note(bad.unwrap_or("sin respuesta"), &self.news());
             self.fase = Fase::Quieta; self.clean();
-            return post(Msg::Ia(Ev::Deaf))
+            // Si no había palabras, el reconocedor de Windows se las inventaría con el mismo ruido
+            return post(Msg::Ia(if bad.is_some_and(mute) { Ev::Mudo } else { Ev::Deaf }))
         }
         // Con menos de tres palabras Claude Code las deja escritas y espera a que se pulse Intro
         if !sent && ms > 1300 { self.con.key("\r"); self.fase = Fase::Espera(t, true) }
     }
 }
+/// Ha escuchado y no había nada.
+fn mute(why: &str) -> bool { matches!(why, "no ha oído palabras" | "el micro no da sonido") }
 /// Si el dictado se ha quejado de algo.
 fn wrong(t: &str) -> Option<&'static str> {
     let t: String = t.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();

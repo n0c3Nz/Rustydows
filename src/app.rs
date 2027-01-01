@@ -1,4 +1,5 @@
 //! Une todo: una ventana por monitor, entrada, acciones y mensajes de los hilos.
+use crate::prepara;
 use crate::{alterna, burbuja, encargos, panels, rutinas};
 use crate::audio::Audio;
 use crate::bus::*;
@@ -164,7 +165,7 @@ pub struct App {
     queue: std::collections::VecDeque<Orden>, wait: Option<Instant>, /** Las veces seguidas que se le ha dicho a Claude que decida él. */ solo: u8, voc: Option<habla::Voc>, call_fast: bool, /** La barra está escribiendo en Discord: hasta entonces el panel no se cierra al perder el teclado. */ typing: Option<Instant>, hung: bool, /** Discord está callado solo mientras se le habla a la barra. */ hushed: bool,
     /// Claude: número de la petición, a quién contestar cuando estén las ventanas (y su paso) y los marcos encendidos.
     /** Lo que se está diciendo en directo. */ dir: Option<Directo>,
-    ia_n: u32, /** Escucha Claude, no el reconocedor de Windows. */ ear: bool, trust_asked: bool, /** Está en marcha el reloj de la pantalla completa. */ guard: bool, ia_tx: Option<(ia::Reply, usize)>, halos: Vec<crate::overlay::Halo>, dedo: Option<crate::overlay::Dedo>,
+    ia_n: u32, /** Escucha Claude, no el reconocedor de Windows. */ ear: bool, trust_asked: bool, /** Ya se le ha dicho que se oyen los altavoces. */ altos: bool, /** Está en marcha el reloj de la pantalla completa. */ guard: bool, ia_tx: Option<(ia::Reply, usize)>, halos: Vec<crate::overlay::Halo>, dedo: Option<crate::overlay::Dedo>,
     /// Ventanas que ocupan toda la pantalla: dónde están y qué tamaño tenían (en puntos), para devolvérselo al sacarlas.
     grown: HashMap<isize, (I4, [f32; 2])>,
     mv: Option<Moving>, ov: Option<Overlay>, before: shell::Before,
@@ -225,7 +226,7 @@ impl App {
         if let Some(a) = &audio { (st.vol, st.mute) = a.get(); st.out_name = a.name.clone() }
         // La sesión anterior solo cuenta si el PC se reinició entre medias
         let prev = load::<(u64, Vec<Placed>)>("sesion.json").filter(|s| s.0.abs_diff(boot_min()) > 3).map(|s| s.1).unwrap_or_default();
-        let mut app = App { main, inst, g, st, a: Assets::default(), bars: vec![], rx, audio, media: mt, sys: s1, notif: n1, icon: i1, asked: HashSet::new(), ids: HashMap::new(), press: None, prev_fg: 0, last_frame: Instant::now(), seen: HashSet::new(), first_notifs: true, dirty_cfg: dirty, dirty_note: false, prev_session: prev, ticks: 0, keep, toast_id: 0, lvl_on: false, quiet: false, frames: 0, queue: Default::default(), solo: 0, wait: None, voc: None, call_fast: false, typing: None, hushed: false, hung: false, dir: None, ia_n: 0, ear: false, trust_asked: false, guard: false, ia_tx: None, halos: vec![], dedo: None, shots: Shots::default(), fxs: vec![], spare: None, trail: None, mute: HashMap::new(), pace: 1, mid: None, gx_on: false, music: false, beat_at: Instant::now(), heard: None, burs: vec![], loud: None, banned: false, foto: None, by: None, enc_n: 0, go_note: None, alt: None, alt_on: false, alt_quick: None, first: false, recent: vec![], grown: HashMap::new(), melt: None, wall: None, gallery: None, shaders: vec![], compiling: false, mv: None, ov: None, was: None, before: vec![], tray_menu: false };
+        let mut app = App { main, inst, g, st, a: Assets::default(), bars: vec![], rx, audio, media: mt, sys: s1, notif: n1, icon: i1, asked: HashSet::new(), ids: HashMap::new(), press: None, prev_fg: 0, last_frame: Instant::now(), seen: HashSet::new(), first_notifs: true, dirty_cfg: dirty, dirty_note: false, prev_session: prev, ticks: 0, keep, toast_id: 0, lvl_on: false, quiet: false, frames: 0, queue: Default::default(), solo: 0, wait: None, voc: None, call_fast: false, typing: None, hushed: false, hung: false, dir: None, ia_n: 0, ear: false, trust_asked: false, altos: false, guard: false, ia_tx: None, halos: vec![], dedo: None, shots: Shots::default(), fxs: vec![], spare: None, trail: None, mute: HashMap::new(), pace: 1, mid: None, gx_on: false, music: false, beat_at: Instant::now(), heard: None, burs: vec![], loud: None, banned: false, foto: None, by: None, enc_n: 0, go_note: None, alt: None, alt_on: false, alt_quick: None, first: false, recent: vec![], grown: HashMap::new(), melt: None, wall: None, gallery: None, shaders: vec![], compiling: false, mv: None, ov: None, was: None, before: vec![], tray_menu: false };
         // Solo en compilaciones de desarrollo: un icono de bandeja de prueba, "hwnd,uid,mensaje"
         #[cfg(debug_assertions)]
         if let Ok(v) = std::env::var("RUSTY_BANDEJA") { let n: Vec<isize> = v.split(',').filter_map(|x| x.parse().ok()).collect(); if let [h, u, c] = n[..] { app.st.tray.push(TrayIcon { hwnd: h, uid: u as u32, cb: c as u32, tip: "Prueba".into(), icon: "campana".into(), ..Default::default() }) } }
@@ -450,6 +451,7 @@ impl App {
                 Msg::Typed(ok) => self.typed(ok),
                 Msg::Windows => unsafe { SetTimer(Some(self.main), T_WIN, 60, None); },
                 Msg::Foreground(w) => self.foreground(w),
+                Msg::Prep(p, e) => self.prep(p, e),
                 Msg::Rel(r, asked) => {
                     let had = self.st.upd.rel.is_some();
                     match r {
@@ -520,8 +522,8 @@ impl App {
         self.st.active = w;
         self.watch(w);
         // Un clic fuera cierra el panel
-        // Salvo que sea la barra quien ha ido a Discord a escribir un mensaje
-        if self.open_panel().is_some() && w != 0 && self.typing.is_none_or(|t| Instant::now() > t) { self.close_panel(false) }
+        // Salvo que se esté aceptando algo de la IA en otra ventana: el panel dice cómo. O que sea la barra quien ha ido a Discord a escribir un mensaje
+        if self.open_panel().is_some() && w != 0 && self.typing.is_none_or(|t| Instant::now() > t) && !(self.panel_is(&[P::AjIa]) && self.st.prep.fuera()) { self.close_panel(false) }
         self.check_full();
         self.dirty();
     }
@@ -610,7 +612,7 @@ impl App {
     }
     /// Ha vuelto sola después de un fallo: se dice, para que no parezca que ha pasado algo raro.
     pub fn back(&mut self) { self.toast(ToastKind::Info, "campana", "Rustydows", "He vuelto a abrirme", "Me había quedado parado. Tus ajustes siguen igual.", 8) }
-    fn toast(&mut self, kind: ToastKind, icon: &str, app: &str, title: &str, body: &str, secs: u64) { self.go_note = None; self.st.toast = Some(Toast { kind, icon: icon.into(), app: app.into(), title: title.into(), body: body.into(), copied: false, until: Instant::now() + Duration::from_secs(secs) }); self.dirty() }
+    fn toast(&mut self, kind: ToastKind, icon: &str, app: &str, title: &str, body: &str, secs: u64) { self.go_note = None; let more = if matches!(kind, ToastKind::Notif | ToastKind::Code | ToastKind::Resume) { 0.0 } else { (self.g.para_h(body, crate::ui::TOAST_W, 12.5, 400) - 18.0).max(0.0).ceil() }; self.st.toast = Some(Toast { kind, icon: icon.into(), app: app.into(), title: title.into(), body: body.into(), more, copied: false, until: Instant::now() + Duration::from_secs(secs) }); self.dirty() }
     fn osd(&mut self, icon: Option<String>, value: f32, muted: bool, bright: bool) { self.st.osd = Osd { icon, value, muted, bright, until: Some(Instant::now() + Duration::from_millis(1500)) }; self.dirty() }
 
     // ── Encargos en segundo plano ──
@@ -778,6 +780,9 @@ impl App {
         if let Some(f) = std::env::var("RUSTY_AVISO").ok().filter(|f| std::path::Path::new(f).exists()) { let _ = std::fs::remove_file(f); self.toast(ToastKind::Notif, "campana", "Prueba", "Maya", "¿Seguimos quedando a las 12:30?", 3) }
         // Pruebas: habla sola con los archivos de sonido de la lista, y solo conoce las apps que se le digan
         #[cfg(debug_assertions)]
+        if self.ticks == 6 && std::env::var("RUSTY_PREPARA").is_ok() { self.open_panel_on(0, P::AjIa) }
+        #[cfg(debug_assertions)]
+        if self.ticks == 10 && std::env::var("RUSTY_PREPARA").is_ok() { self.act(0, A::PrepAll, false) }
         #[cfg(debug_assertions)]
         if let Ok(v) = std::env::var("RUSTY_PIDE") { if self.st.ia.as_ref().is_none_or(|c| c.end.is_some()) && self.ticks > 6 { let k = self.ia_n as usize; if let Some(t) = v.split(';').nth(k) { let t = t.to_string();
             // «q:» lo escribe en el buscador del centro y pulsa Intro
@@ -867,6 +872,7 @@ impl App {
         self.tray_menu = false;
         if matches!(p, P::Zones | P::ZoneEdit) { if p == P::Zones { let h = self.bars[b].hmon.0 as isize; let was = self.st.zone_to.filter(|_| back); self.st.zone_to = if self.st.cfg.zone_all { None } else { was.or(self.st.screens.iter().position(|s| s.h == h)) } } let (wk, ..) = shell::monitor(self.st.zone_to.and_then(|k| self.st.screens.get(k)).map_or(self.bars[b].hmon, |s| HMONITOR(s.h as _))); self.st.aspect = (wk[2] - wk[0]) as f32 / (wk[3] - wk[1]).max(1) as f32; self.st.can_undo = !self.before.is_empty() }
         self.st.focus = match p { P::Launcher => { self.st.search.set(""); self.st.results.clear(); Some(Field::Search) } P::Notes if !self.st.notes.is_empty() => Some(Field::Note), P::Calendar => Some(Field::Cal), P::CallLink if !matches!(self.st.link, discord::Link::On(_)) => Some(Field::Cid), P::ModoWeb => { self.st.web_at = modos::web_first(&self.st); self.st.web_ed.set(""); self.st.web_at.map(|_| Field::Web) } _ => None };
+        if matches!(p, P::AjClaude | P::AjIa) && !self.st.prep.busy() { for p in prepara::PASOS { prepara::mira(p) } }
         if p == P::AjClaude { let m = self.st.cfg.ia_ollama.clone(); self.st.ol_mod_ed.set(&m); self.st.ol_key_ed.set(""); self.st.ol_key = crate::ollama::key().is_some(); if self.st.ol_test == crate::ollama::Prueba::Va { self.st.ol_test = Default::default(); self.st.ol_n += 1 } }
         self.blink();
         if p == P::Music { self.mus_read() }
@@ -1380,10 +1386,13 @@ impl App {
             A::CallMic => { let v = !self.st.call.as_ref().is_some_and(|c| c.mic_off); self.call_mic(v) }
             A::CallDeaf => { let v = !self.st.call.as_ref().is_some_and(|c| c.deaf); self.call_deaf(v) }
             A::CallSee => { self.close_panel(false); match llamada::window(&self.st) { Some(w) => self.raise(w), None => if let Some(a) = self.st.apps.iter().find(|a| llamada::is(&a.exe)) { shell::open(&a.launch) } } }
-            A::Ia => {
-                if !self.st.cfg.ia && ia::find().is_none() { self.toast(ToastKind::Info, "o_ia", "Claude", "Falta Claude Code en este PC", "Instálalo desde claude.com/claude-code y entra con tu cuenta", 8) }
-                else { self.st.cfg.ia ^= true; crate::manos::LIBRE.store(self.st.cfg.ia && self.st.cfg.ia_libre, Relaxed); if !self.st.cfg.ia { self.ia_stop(); self.st.ia = None; ia::send(ia::Cmd::Stop) } cfg(self); self.ear_sync(); self.live_sync(); if self.st.cfg.ia { self.toast(ToastKind::Info, "o_ia", "Claude", "Ya puedes pedirle lo que quieras", "Win + J y habla. Tu voz y lo que pidas van a Anthropic con tu cuenta de Claude", 9) } }
+            A::Ia => if self.st.cfg.ia { self.ia_onoff(false) } else if ia::find().is_some() && oreja::trusted() { self.ia_onoff(true) } else { self.st.prep.quiere = true; self.open_panel_on(b, P::AjIa) }
+            A::PrepAll => { self.st.prep.hecho.clear(); self.st.prep.auto = true; self.st.prep.quiere = true; self.prep_next() }
+            A::PrepGo(k) => if let Some(p) = prepara::PASOS.get(k as usize).copied() {
+                if p == prepara::Paso::Micro { if let prepara::Est::Mal(e) = self.st.prep.es(p) { let s = if e.contains("deja") { "ms-settings:privacy-microphone" } else { "ms-settings:sound" }; self.st.prep.est[p as usize] = prepara::Est::Falta("Cuando lo tengas, pulsa y di algo".into()); self.dirty(); return shell::open(s) } }
+                self.prep_go(p)
             }
+            A::PrepStop => { prepara::para(); self.st.prep.auto = false; self.dirty() }
             // Encenderlo se pregunta: es dejarle ver y tocar lo demás
             A::IaFree => if self.st.cfg.ia_libre { self.free(false) } else if self.st.ia.as_ref().is_none_or(|c| c.end.is_some()) {
                 self.close_panel(false);
@@ -2380,13 +2389,9 @@ impl App {
         let here = self.spot();
         self.pretend();
         let v = habla::Voc::new(&self.st, here);
-        // La primera vez, Claude Code pregunta si se confía en su carpeta: que lo conteste la persona
+        // Sin acabar de prepararla, se enseña lo que falta. La siguiente vez ya no: escucha Windows, que solo entiende lo sencillo
         if self.st.cfg.ia && !oreja::ready() {
-            if !self.trust_asked && ia::find().is_some() && !oreja::trusted() {
-                self.trust_asked = true;
-                self.ia_open("Para escucharte mejor");
-                return self.ia_q("Claude Code tiene que preguntarte una vez si te fías de su carpeta. ¿Lo abro? Di que sí ahí y cierra esa ventana".into(), vec!["Abrirlo".into(), "Ahora no".into()], std::sync::mpsc::channel().0, Some(ia::Haz::Confiar));
-            }
+            if !self.trust_asked && !self.ready_ia() { self.trust_asked = true; self.st.prep.quiere = true; let b = self.cursor_bar(); return self.open_panel_on(b, P::AjIa) }
             self.ear_sync()
         }
         // Lo que se le dice a la barra no se oye en la llamada
@@ -2423,7 +2428,7 @@ impl App {
             self.dir = Some(Directo::new(voc, again));
             unsafe { SetTimer(Some(self.main), T_DIR, 30, None); }
         }
-        if self.ear { voz::send(voz::Cmd::Solo(v.grammar(), Some(v.libre()), live)); oreja::send(oreja::Cmd::Rec) } else { voz::send(voz::Cmd::Go(v.grammar(), ia.then(|| v.libre()))) }
+        if self.ear { voz::send(voz::Cmd::Solo(v.grammar(), Some(v.libre()), live)); oreja::send(oreja::Cmd::Rec) } else { voz::send(voz::Cmd::Go(v.grammar(), (ia && self.ready_ia()).then(|| v.libre()))) }
         self.voc = Some(v);
         self.st.voz = Some(voz::Voz::default());
         self.dirty()
@@ -2437,9 +2442,12 @@ impl App {
                 let said: Vec<String> = v.iter().map(real).collect();
                 if asked { self.st.voz = None; self.hush(false); self.ia_said(&said); return self.dirty() }
                 // Puede ser una orden de las de siempre, dicha de una forma que el dictado coge mejor
+                if voz::fantasma(v[0].split_whitespace().count(), voz::TODO).is_some() { return self.voz(voz::sorda()) }
                 let easy = v.iter().find(|t| self.voc.as_ref().is_some_and(|x| x.parse(t).is_some())).cloned();
                 if let Some(t) = easy { voz::Ev::Done(t, 1.0) }
                 else if c >= voz::SURE && v[0].split(' ').count().abs_diff(guess.split(' ').count()) < 2 && self.voc.as_ref().and_then(|x| x.parse(&guess)).is_some_and(|o| !o.iter().any(hard)) { voz::Ev::Done(guess, c) }
+                // La voz de Windows, escuchando sin frases fijas, entiende demasiadas cosas mal para pasárselas a Claude si él está a punto de poder oír
+                else if oreja::waking() { voz::Ev::Fail("Claude aún se está preparando. Prueba en unos segundos".into()) }
                 else { self.st.voz = None; self.hush(false); self.ia_ask(&said[0].clone(), &said); return }
             }
             voz::Ev::Done(t, _) if asked => { self.st.voz = None; self.hush(false); self.ia_said(&[t]); return self.dirty() }
@@ -2487,6 +2495,52 @@ impl App {
     }
     /// Pruebas: solo existen las apps que se digan.
     fn pretend(&mut self) { #[cfg(debug_assertions)] if let Ok(v) = std::env::var("RUSTY_APPS") { self.st.apps.retain(|a| v.to_lowercase().contains(&a.exe.to_lowercase()) && !a.exe.is_empty()); self.st.all_apps = v.split(';').filter_map(|x| x.split_once('|')).map(|(n, l)| Entry { name: n.into(), kind: "App", icon: String::new(), launch: l.into() }).collect() } }
+    /// Ya se ha pasado por la preparación: está Claude Code y se ha aceptado su carpeta.
+    fn ready_ia(&self) -> bool { ia::find().is_some() && oreja::trusted() }
+    fn ia_onoff(&mut self, on: bool) {
+        self.st.cfg.ia = on;
+        crate::manos::LIBRE.store(on && self.st.cfg.ia_libre, Relaxed);
+        if !on { self.ia_stop(); self.st.ia = None; ia::send(ia::Cmd::Stop) }
+        self.dirty_cfg = true;
+        self.ear_sync(); self.live_sync();
+        if on { self.toast(ToastKind::Info, "o_ia", "Claude", "Ya puedes pedirle lo que quieras", "Pulsa Win + J y habla. Tu voz y lo que pidas van a Anthropic con tu cuenta de Claude", 12) }
+        self.dirty()
+    }
+    /// Pone en marcha un paso de la preparación.
+    fn prep_go(&mut self, p: prepara::Paso) {
+        if matches!(self.st.prep.es(p), prepara::Est::Va(..)) { return }
+        self.st.prep.hecho.push(p);
+        self.st.prep.est[p as usize] = prepara::Est::Va("Un momento…".into(), None);
+        prepara::haz(p);
+        self.dirty()
+    }
+    /// Lo siguiente que toque, si se ha pedido todo.
+    fn prep_next(&mut self) {
+        if self.st.prep.auto { for p in self.st.prep.toca() { self.prep_go(p) } }
+        self.dirty()
+    }
+    /// Un paso de la preparación ha cambiado.
+    fn prep(&mut self, p: prepara::Paso, e: prepara::Est) {
+        use prepara::{Est, Paso};
+        #[cfg(debug_assertions)] eprintln!("prepara {p:?}: {e:?}");
+        let (going, busy) = (matches!(e, Est::Va(..)), self.st.prep.busy());
+        let ok = matches!(e, Est::Bien(_)) && !matches!(self.st.prep.es(p), Est::Bien(_));
+        // Lo que se había mirado antes de empezar no tapa lo que está en marcha
+        self.st.prep.est[p as usize] = e;
+        if going { return self.dirty() }
+        // Con Claude Code recién puesto ya se puede mirar la cuenta, y con la cuenta, la carpeta
+        if ok && p == Paso::Claude && !matches!(self.st.prep.es(Paso::Cuenta), Est::Bien(_)) { self.st.prep.est[Paso::Cuenta as usize] = Est::Mira; prepara::mira(Paso::Cuenta) }
+        if ok && p == Paso::Carpeta { self.trust_asked = false; self.ear_sync(); self.live_sync() }
+        if self.st.prep.mirando() { return self.dirty() }
+        if self.st.prep.lista() && self.st.prep.quiere { self.st.prep.quiere = false; if !self.st.cfg.ia { self.ia_onoff(true) } else { self.ear_sync(); self.live_sync() } }
+        self.prep_next();
+        // Ha acabado, y quizá ya no se está mirando el panel
+        if busy && !self.st.prep.busy() && self.st.prep.auto {
+            self.st.prep.auto = false;
+            if !self.panel_is(&[P::AjIa]) { if self.st.prep.lista() { self.toast(ToastKind::Info, "o_ia", "Claude", "La IA está lista", "Pulsa Win + J y habla. Tu voz y lo que pidas van a Anthropic con tu cuenta de Claude", 12) } else { self.toast(ToastKind::Info, "o_ia", "Claude", "Falta algo para la IA", "Mira qué es en Ajustes > Claude y voz > Preparar la IA", 12) } }
+        }
+        self.dirty()
+    }
     /// Tiene a Claude Code preparado para escuchar, o lo cierra.
     fn ear_sync(&mut self) { if self.keep && !(cfg!(debug_assertions) && std::env::var("RUSTY_CARPETA").is_ok()) { return } oreja::send(oreja::Cmd::Keep((self.st.cfg.ia && self.st.cfg.voice).then(|| self.st.cfg.ia_modelo.clone()))) }
     /// Deja arrancado, o cierra, el Claude que oye en directo.
@@ -2923,14 +2977,16 @@ impl App {
         let Some(d) = &mut self.dir else { return };
         if !d.end {
             let free = !d.busy && !d.spec && !doing && d.held.is_empty() && d.todo.is_empty() && d.v.loose() == 0;
-            let from = d.at.max(d.idle);
+            let (from, none) = (d.at.max(d.idle), d.full.is_empty());
             let shut = (free && d.quiet().0 > 600 && !d.full.is_empty()).then_some((from, secs));
             let new = self.st.ia.as_mut().is_some_and(|c| std::mem::replace(&mut c.shut, shut).is_some() != shut.is_some());
             if new { self.dirty() }
             if shut.is_some() && from.elapsed().as_secs_f32() > secs { return self.hang() }
+            // Hay ruido, pero nadie dice nada: no se deja el micro abierto
+            if free && none && from.elapsed().as_secs() > 25 { return self.hang() }
             let Some(d) = &mut self.dir else { return };
             // Se le oye hablar y no sale ninguna palabra: el dictado se ha quedado colgado
-            if voz::HABLADO.load(Relaxed) > 3500 && d.quiet().0 > 4500 && d.lost < 2 { d.lost += 1; voz::HABLADO.store(0, Relaxed); oreja::send(oreja::Cmd::Otra) }
+            if voz::HABLADO.load(Relaxed) > 2200 && d.quiet().0 > 4500 && d.lost < 2 { d.lost += 1; voz::HABLADO.store(0, Relaxed); oreja::send(oreja::Cmd::Otra) }
             // Una casilla larguísima va cada vez más lenta: se vacía cuando nadie habla
             else if d.full.len() > 220 && d.v.toks().is_empty() && !d.spec && d.quiet().0 > 2500 && d.quiet().1 { d.full.clear(); d.base = 0; oreja::send(oreja::Cmd::Otra) }
             return
@@ -3059,9 +3115,12 @@ impl App {
         if !self.ear || self.st.voz.as_ref().is_none_or(|z| z.end.is_some()) { let _ = tx.send(ia::done()); return }
         self.ear = false;
         #[cfg(debug_assertions)] eprintln!("claude oye: «{t}»");
+        let n = t.split_whitespace().count();
+        if self.dir.is_none() && voz::fantasma(n, voz::TODO).is_some() { let _ = tx.send(ia::done()); voz::send(voz::Cmd::Fuera); return self.voz(voz::sorda()) }
         if let Some(d) = &mut self.dir {
             // Lo último que se ha entendido completa lo que faltara
-            d.hear(&t); d.end = true;
+            if voz::fantasma(n.saturating_sub(d.full.len()), 4000).is_none() { d.hear(&t); }
+            d.end = true;
             self.st.voz = None;
             self.hush(false);
             let _ = tx.send(ia::done());
@@ -3162,6 +3221,11 @@ impl App {
             ia::Ev::Nueva => { if let Some(d) = &mut self.dir { d.full.clear(); d.base = 0; if d.v.loose() == 0 { d.v = Default::default() } else { d.full = d.v.toks().to_vec() } } }
             ia::Ev::Deaf if self.dir.as_ref().is_some_and(|d| !d.full.is_empty() || d.busy) => { self.hang(); return self.direct() }
             ia::Ev::Deaf => if self.ear { self.ear = false; voz::send(voz::Cmd::Again) },
+            ia::Ev::Mudo => if self.dir.is_some() { self.hang(); return self.direct() } else if self.ear { self.ear = false; voz::send(voz::Cmd::Fuera); self.voz(voz::sorda()) },
+            ia::Ev::Falsa(f) => if f == voz::Falsa::Altavoz && !self.altos {
+                self.altos = true;
+                self.toast(ToastKind::Info, "o_ia", "Claude y voz", "Oigo tus altavoces, no a ti", "No hago caso de lo que suena por ellos. Mientras me hablas, baja el volumen o usa auriculares: te entenderé mejor", 9)
+            }
             ia::Ev::Call(n, name, args, tx) if mine(self, n) => {
                 if let Some(c) = &mut self.st.ia { c.at = Instant::now() }
                 #[cfg(debug_assertions)] eprintln!("claude pide a los {} ms: {name} {args}", self.st.ia.as_ref().map_or(0, |c| c.since.elapsed().as_millis()));
@@ -3245,12 +3309,6 @@ impl App {
     fn ia_q(&mut self, text: String, opts: Vec<String>, tx: ia::Reply, then: Option<ia::Haz>) { if let Some(c) = &mut self.st.ia { c.roll.set(Default::default()); c.q = Some(ia::Pregunta { text, opts, tx, at: Instant::now(), then }) } self.unseen(); self.dirty() }
     fn ia_opt(&mut self, k: usize) {
         let Some(q) = self.st.ia.as_mut().and_then(|c| { c.at = Instant::now(); c.q.take() }) else { return };
-        if q.then == Some(ia::Haz::Confiar) {
-            if k == 0 { oreja::ask_trust() }
-            if let Some(c) = &mut self.st.ia { c.tell(if k == 0 { "Cuando lo aceptes y cierres esa ventana, vuelve a pulsar Win + J" } else { "Vale. Te sigo escuchando con la voz de Windows" }); c.end = Some((true, Instant::now() + Duration::from_secs(if k == 0 { 20 } else { 4 }))) }
-            hook::ESC.store(false, Relaxed);
-            return self.dirty()
-        }
         if q.then == Some(ia::Haz::Libre) {
             hook::ESC.store(false, Relaxed);
             if k == 0 { self.free(true) }
@@ -3364,7 +3422,7 @@ impl App {
                 }
             }
             Haz::Preguntar(q, o) => return self.ia_q(q, o, tx, None),
-            Haz::Confiar | Haz::Libre | Haz::Turbo | Haz::Yolo | Haz::Sigue => return,
+            Haz::Libre | Haz::Turbo | Haz::Yolo | Haz::Sigue => return,
             Haz::Corre(e, t, _) => {
                 let k = step(self, "o_orden", &t);
                 if let Some(c) = &mut self.st.ia { c.out.clear() }

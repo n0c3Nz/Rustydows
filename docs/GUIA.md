@@ -137,7 +137,7 @@ Una onda sube y baja con tu voz: azul mientras escucha, violeta mientras piensa 
 - **Pantallas:** por su número en Windows, «principal», «izquierda», «derecha», «la otra» o «todas».
 - **Escrito** en `Win + Q` funciona igual.
 
-Usa el reconocedor de voz en español que trae Windows (si falta: Configuración > Hora e idioma > Idioma > Español > Opciones > Voz) y el micrófono predeterminado. No necesita internet y no guarda el sonido (con Claude activado, mira el apartado siguiente). Los nombres en inglés se le enseñan tal y como suenan en español; si alguno no lo coge, cuéntalo en el repositorio.
+Usa el reconocedor de voz en español que trae Windows (si falta, se instala en Ajustes > Claude y voz > Preparar la IA) y el micrófono predeterminado. No necesita internet y no guarda el sonido (con Claude activado, mira el apartado siguiente). Los nombres en inglés se le enseñan tal y como suenan en español; si alguno no lo coge, cuéntalo en el repositorio.
 
 Si dice «Tienes… silenciado en Windows», actívalo en Configuración > Sistema > Sonido. Si dice «No me llega sonido de…», ese es el micrófono predeterminado de Windows: mira que no esté silenciado (en un GoXLR, su botón) o elige otro en Configuración > Sistema > Sonido.
 
@@ -145,12 +145,22 @@ Si dice «Tienes… silenciado en Windows», actívalo en Configuración > Siste
 
 Con Claude activado, lo que la barra no entiende sola se lo pasa a él, y entonces el aviso lleva su icono a la derecha: «prepárame la pantalla pequeña para estudiar y pon algo tranquilo», «pon el Word a la izquierda y el navegador al lado», «abre el último PDF que me he bajado». Las órdenes de arriba siguen saliendo al momento y sin internet.
 
-1. Instala [Claude Code](https://code.claude.com/docs) y entra una vez con tu cuenta.
-2. Activa Ajustes > Claude y voz > «Lo que no entienda, pedírselo a la IA».
-3. Habla con `Win + J`, o escríbelo en `Win + Q` y elige «Pedírselo a Claude».
-4. La primera vez, Claude Code pregunta si te fías de su carpeta (`%USERPROFILE%\Rustydows\claude`). La barra te ofrece abrirlo: dile que sí y cierra esa ventana.
+Para activarlo, Ajustes > Claude y voz > «Lo que no entienda, pedírselo a la IA». Si falta algo, se abre **Preparar la IA**, que mira qué tienes y pone lo demás. Con «Prepararlo todo» va paso a paso sola:
+
+| Paso | Qué hace | Qué haces tú |
+|---|---|---|
+| Claude Code | Lo descarga de Anthropic (unos 330 MB), comprueba que ha llegado bien y lo instala. También lo actualiza si es viejo | Nada |
+| Tu cuenta | Abre el navegador y se entera sola cuando entras | Entrar con tu cuenta de claude.ai. Hace falta un plan de pago |
+| Permiso de su carpeta | Abre Claude Code en `%USERPROFILE%\Rustydows\claude` y cierra la ventana al acabar | Aceptar: viene marcado «No», así que flecha abajo hasta «Yes, I trust this folder» e Intro |
+| Laya (opcional) | La descarga (411 MB) y mide cuánto tarda en tu PC | Nada |
+| Voz en español de Windows (opcional) | La instala si falta | Decir que sí a la ventana de Windows |
+| Tu micrófono | Dice cuál se usa y, al pulsar «Probar», si te oye | Hablar un momento |
+
+Cuando está lo imprescindible, se enciende. Habla con `Win + J`, o escríbelo en `Win + Q` y elige «Pedírselo a Claude». Puedes parar cuando quieras y volver después: lo que ya está no se repite.
 
 Desde entonces quien te escucha es Claude Code, con su [dictado](https://code.claude.com/docs/en/voice-dictation), que entiende mucho mejor que la voz de Windows. Espera en una consola sin ventana (unos 180 MB de memoria y casi nada de procesador) y solo abre el micro cuando pulsas `Win + J`. Tu voz se transcribe en los servidores de Anthropic; transcribir no gasta de tu plan. Hace falta entrar con una cuenta de claude.ai. Si no puede, por ejemplo sin internet, lo intenta la voz de Windows con lo mismo que has dicho.
+
+**Si entiende cosas que no has dicho.** Los dictados a veces sacan palabras de un ruido. Mientras te escucha, la barra mide si hay una voz (el tono, no lo que dices) y tira las palabras que nadie ha podido decir: teclado, ventilador, golpes o lo que suena por tus altavoces. Si avisa de que oye tus altavoces, baja el volumen o usa auriculares. Si aun así pasa, prueba el micro en «Preparar la IA».
 
 La isla enseña lo que ha entendido, cada paso y la respuesta según se escribe, y se enciende un marco en las ventanas que toca.
 
@@ -228,7 +238,7 @@ Con Claude activado viene encendida; se cambia en Ajustes > Claude y voz > «Con
 
 **Laya, en pruebas.** Es un modelo pequeño que corre en tu gráfica y decide lo más sencillo nada más oír la palabra que lo aclara: volumen, música, temporizadores, abrir o cerrar una app, y poner a un lado, maximizar o pasar a la otra pantalla la ventana que nombres o la que tengas delante. En una RTX 3080 Ti tarda 5 ms por palabra.
 
-- No viene con Rustydows: solo aparece si están `laya.onnx` y `laya.bin` en la carpeta `laya`, junto a tus ajustes. Lo ejecuta el motor que ya trae Windows 11, sin internet.
+- Se descarga aparte (411 MB) en Ajustes > Claude y voz > Preparar la IA, y queda en la carpeta `laya`, junto a tus ajustes. Lo ejecuta el motor que ya trae Windows 11, sin internet. Si tu gráfica va lenta para ella, no se usa.
 - Ocupa unos 350 MB de la memoria de la gráfica mientras conversas. Se cierra al minuto y medio de acabar, y en cuanto algo ocupa la pantalla entera.
 - Se apaga en Ajustes > Claude y voz > «Laya: decidir lo sencillo en tu gráfica». Los tres ayudantes siguen igual con ella o sin ella.
 

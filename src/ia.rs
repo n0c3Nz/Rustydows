@@ -39,7 +39,7 @@ pub enum Ev { Call(u32, String, Value, Reply), End(u32, bool, String),
     /// Lo que va escribiendo una orden sin ventana.
     Sale(u32, String),
     /// El oído: lo que ha entendido, antes de que Claude empiece (se le contesta con el contexto o que no siga), y que no ha podido.
-    Said(String, Reply), Deaf,
+    Said(String, Reply), Deaf, /** Ha escuchado bien y no había palabras: no hay que buscarlas en otro sitio. */ Mudo, /** El dictado ha escrito algo que nadie ha dicho. */ Falsa(crate::voz::Falsa),
     /// En directo: lo oído hasta ahora, mientras aún se habla. Y que el dictado ha empezado otra vez de cero.
     Part(String), Nueva,
     /// Y lo que contesta Claude, antes de que el dictado dé la frase por cerrada.
@@ -260,7 +260,7 @@ pub enum Haz {
     /// Una orden sin ventana: dónde, cuál, y si ya se ha dicho que sí.
     Corre(crate::corre::En, String, bool),
     /// Abrir Claude Code para que la persona acepte su carpeta, y encender el modo libre o el turbo. No los puede pedir Claude.
-    Confiar, Libre, Turbo, Yolo,
+    Libre, Turbo, Yolo,
     /// Claude ha acabado con una pregunta de sí o no en vez de hacerlo: que siga.
     Sigue,
 }
@@ -559,6 +559,12 @@ pub fn find() -> Option<PathBuf> {
     let mut v: Vec<PathBuf> = vec![home.join(r".local\bin\claude.exe")];
     v.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).filter(|p| p.is_absolute()).map(|p| p.join("claude.exe")));
     if let Some(a) = std::env::var_os("APPDATA") { v.push(PathBuf::from(a).join(r"npm\node_modules\@anthropic-ai\claude-code\bin\claude.exe")) }
+    // Instalado con winget mientras la barra estaba abierta, aún no está en su PATH
+    if let Some(a) = std::env::var_os("LOCALAPPDATA") {
+        let w = PathBuf::from(a).join(r"Microsoft\WinGet");
+        v.push(w.join(r"Links\claude.exe"));
+        if let Ok(d) = std::fs::read_dir(w.join("Packages")) { v.extend(d.flatten().filter(|d| d.file_name().to_string_lossy().starts_with("Anthropic.ClaudeCode")).map(|d| d.path().join("claude.exe"))) }
+    }
     v.into_iter().find(|p| p.is_file())
 }
 pub fn home() -> PathBuf {

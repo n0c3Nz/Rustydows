@@ -81,22 +81,22 @@ pub fn base(g: &Gfx, c: &Cfg, q: R, rad: f32) {
 pub const CARD: f32 = 0.075;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum P { Launcher, AppMenu, Dash, Music, Tools, Calc, Notes, Spaces, Zones, ZoneEdit, Goxlr, Modos, ModoEdit, ModoWeb, ModoAuto, Control, Look, Ink, InkW, Walls, Update, Tray, Notifs, Calendar, Call, CallLink, Encargos, Ajustes, AjBarra, AjVentanas, AjTeclas, AjClaude }
+pub enum P { Launcher, AppMenu, Dash, Music, Tools, Calc, Notes, Spaces, Zones, ZoneEdit, Goxlr, Modos, ModoEdit, ModoWeb, ModoAuto, Control, Look, Ink, InkW, Walls, Update, Tray, Notifs, Calendar, Call, CallLink, Encargos, Ajustes, AjBarra, AjVentanas, AjTeclas, AjClaude, AjIa }
 impl P {
     pub fn host(self) -> Isl {
         match self {
             P::Launcher | P::AppMenu => Isl::Apps,
             P::Dash | P::Music | P::Tools | P::Calc | P::Notes | P::Spaces | P::Zones | P::ZoneEdit | P::Goxlr | P::Modos | P::ModoEdit | P::ModoWeb | P::ModoAuto => Isl::Hub,
-            P::Control | P::Look | P::Ink | P::InkW | P::Walls | P::Update | P::Tray | P::Ajustes | P::AjBarra | P::AjVentanas | P::AjTeclas | P::AjClaude => Isl::Status,
+            P::Control | P::Look | P::Ink | P::InkW | P::Walls | P::Update | P::Tray | P::Ajustes | P::AjBarra | P::AjVentanas | P::AjTeclas | P::AjClaude | P::AjIa => Isl::Status,
             P::Notifs | P::Calendar => Isl::Clock,
             P::Call | P::CallLink => Isl::Call,
             P::Encargos => Isl::Enc,
         }
     }
     pub fn parent(self) -> Option<P> {
-        match self { P::Music | P::Tools | P::Modos => Some(P::Dash), P::ModoEdit => Some(P::Modos), P::ModoWeb | P::ModoAuto => Some(P::ModoEdit), P::Calc | P::Notes | P::Spaces | P::Zones | P::Goxlr => Some(P::Tools), P::ZoneEdit => Some(P::Zones), P::Ajustes => Some(P::Control), P::Look | P::Walls | P::Update | P::AjBarra | P::AjVentanas | P::AjTeclas | P::AjClaude => Some(P::Ajustes), P::Ink => Some(P::Look), P::InkW => Some(P::Walls), P::Calendar => Some(P::Notifs), P::CallLink => Some(P::Call), _ => None }
+        match self { P::Music | P::Tools | P::Modos => Some(P::Dash), P::ModoEdit => Some(P::Modos), P::ModoWeb | P::ModoAuto => Some(P::ModoEdit), P::Calc | P::Notes | P::Spaces | P::Zones | P::Goxlr => Some(P::Tools), P::ZoneEdit => Some(P::Zones), P::Ajustes => Some(P::Control), P::Look | P::Walls | P::Update | P::AjBarra | P::AjVentanas | P::AjTeclas | P::AjClaude => Some(P::Ajustes), P::AjIa => Some(P::AjClaude), P::Ink => Some(P::Look), P::InkW => Some(P::Walls), P::Calendar => Some(P::Notifs), P::CallLink => Some(P::Call), _ => None }
     }
-    pub const ALL: [P; 32] = [P::Launcher, P::AppMenu, P::Dash, P::Music, P::Tools, P::Calc, P::Notes, P::Spaces, P::Zones, P::ZoneEdit, P::Goxlr, P::Modos, P::ModoEdit, P::ModoWeb, P::ModoAuto, P::Control, P::Look, P::Ink, P::InkW, P::Walls, P::Update, P::Tray, P::Notifs, P::Calendar, P::Call, P::CallLink, P::Encargos, P::Ajustes, P::AjBarra, P::AjVentanas, P::AjTeclas, P::AjClaude];
+    pub const ALL: [P; 33] = [P::Launcher, P::AppMenu, P::Dash, P::Music, P::Tools, P::Calc, P::Notes, P::Spaces, P::Zones, P::ZoneEdit, P::Goxlr, P::Modos, P::ModoEdit, P::ModoWeb, P::ModoAuto, P::Control, P::Look, P::Ink, P::InkW, P::Walls, P::Update, P::Tray, P::Notifs, P::Calendar, P::Call, P::CallLink, P::Encargos, P::Ajustes, P::AjBarra, P::AjVentanas, P::AjTeclas, P::AjClaude, P::AjIa];
 }
 
 /// Todo lo que se puede pulsar.
@@ -128,7 +128,7 @@ pub enum A {
     /// Llamada: micro, oír, ir a Discord, colgar, volumen de todo y de cada persona, y conectar con Discord.
     CallMic, CallDeaf, CallSee, CallHang, CallAll, CallVol(u8), CallHush(u8), CallLink, CallUnlink, CallSite, /** Entrar en un canal, pedir permiso para el chat y enviar lo escrito. */ CallGo(u8), CallChat, CallSay, Voice,
     /// Claude: activarlo, pararlo (o quitar lo que ha contestado) y contestar a su pregunta.
-    Ia, IaFree, /** Cuánto pregunta: 0 lo delicado, 1 turbo, 2 nada. */ IaPide(u8), IaModel(u8), IaVivo(u8), IaAyuda, IaLaya, IaStop, IaOpt(u8),
+    Ia, IaFree, /** Cuánto pregunta: 0 lo delicado, 1 turbo, 2 nada. */ IaPide(u8), IaModel(u8), IaVivo(u8), IaAyuda, IaLaya, /** Preparar la IA: todo, un paso, o parar. */ PrepAll, PrepGo(u8), PrepStop, IaStop, IaOpt(u8),
     /// De quién son los modelos (Claude u Ollama), y lo de Ollama: uno de los sugeridos, probarlo, olvidar la clave y dónde se crea.
     IaFuente(u8), OlSug(u8), OlTest, OlForget, OlSite,
     /// Volumen de quien pone la música, y esquina de la burbuja.
@@ -349,7 +349,7 @@ impl Bar {
             V::Toast => match st.toast.as_ref().map(|t| t.kind) {
                 Some(ToastKind::Code) => ((st.toast.as_ref().unwrap().title.chars().count() as f32 * 47.0 + 27.0).max(230.0), 124.0),
                 Some(ToastKind::Resume) => (356.0, BAR),
-                _ => (360.0, 118.0),
+                _ => (360.0, 118.0 + st.toast.as_ref().map_or(0.0, |t| t.more)),
             },
             V::Pill => (match id {
                 Isl::Apps => 12.0 + 36.0 * 3.0 + 13.0 + 36.0 * st.apps.len().min(maxa) as f32,
@@ -745,6 +745,8 @@ fn pill(u: &mut Ui, id: Isl, v: V, w: f32) {
     }
 }
 
+/// Lo que mide de ancho el texto de un aviso.
+pub const TOAST_W: f32 = 276.0;
 fn toast(u: &mut Ui, w: f32, h: f32) {
     let g = u.g;
     let Some(t) = &u.st.toast else { return };
@@ -779,7 +781,8 @@ fn toast(u: &mut Ui, w: f32, h: f32) {
             u.app_icon(&t.icon, 36.0, 36.0, 42.0);
             g.text(&t.app, r(68.0, 10.0, w - 120.0, 16.0), 11.5, 500, DIM, 0);
             g.text(&t.title, r(68.0, 25.0, w - 120.0, 20.0), 14.5, 600, WHITE, 0);
-            g.text(&t.body.replace('\n', " "), r(68.0, 44.0, w - 90.0, 18.0), 12.5, 400, wa(0.8), 0);
+            // Lo que dice la barra se lee entero; de los avisos de otras apps, la primera línea
+            if t.kind == ToastKind::Notif { g.text(&t.body.replace('\n', " "), r(68.0, 44.0, w - 90.0, 18.0), 12.5, 400, wa(0.8), 0) } else { g.para(&t.body, 68.0, 44.0, TOAST_W, 12.5, 400, wa(0.8)); }
             u.round_btn(w - 28.0, 28.0, 14.0, ic::X, A::ToastX);
             let y = h - 46.0;
             if t.kind == ToastKind::Notif { let bw = (w - 32.0) / 2.0; u.label_btn(r(12.0, y, bw, 34.0), "Abrir", A::ToastGo); u.label_btn(r(20.0 + bw, y, bw, 34.0), "Descartar", A::ToastX) } else if t.kind == ToastKind::Update { let bw = (w - 32.0) / 2.0; u.label_btn(r(12.0, y, bw, 34.0), "Actualizar", A::UpdGo); u.label_btn(r(20.0 + bw, y, bw, 34.0), "Luego", A::ToastX) } else { u.label_btn(r(12.0, y, w - 24.0, 34.0), "Vale", A::ToastX) }

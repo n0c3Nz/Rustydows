@@ -6,10 +6,11 @@ Lo que tiene que saber quien coja Rustydows desde cero, persona o IA. Instalarlo
 
 ## En qué punto está
 
-- **Publicada:** la 1.9.0, que es también lo que hay en `main`. A quien tenga la 1.1.0 o posterior le sale el aviso; con la 1.0.0 hay que instalarla a mano.
-- **Laya no va en la descarga.** Quien no tenga sus archivos no ve ni su interruptor, y todo lo demás funciona igual.
+- **Publicada:** la 1.9.0. **En `main`:** la 1.10.0, sin publicar. A quien tenga la 1.1.0 o posterior le sale el aviso; con la 1.0.0 hay que instalarla a mano.
+- La 1.10.0 trae «Preparar la IA» (instala lo que falta y guía lo que tiene que aceptar la persona), la descarga de Laya, los avisos que se leen enteros y el filtro de palabras que nadie ha dicho. Salió de ver a alguien activarla por primera vez.
+- **Laya va aparte**, en la release `laya-1`. Sus dos archivos, con tamaño y suma, están escritos en `src/laya.rs` (`FILES`). Sin esa release publicada, el botón de descargarla da error.
 - La 1.9.0 trae la conversación con Windows + J, los tres ayudantes, Laya, el modo YOLO (Turbo ya estaba), Ollama, órdenes de terminal sin ventana, arrastrar con el clic, Ajustes por secciones, la X y las apps agrupadas en Alt + Tab, y la pantalla completa sin pasar por Claude.
-- 152 pruebas pasan; otras 31 se piden aparte porque necesitan un navegador, un modelo o una ventana.
+- 158 pruebas pasan; otras 34 se piden aparte porque necesitan un navegador, un modelo o una ventana.
 
 ## Empezar en otra cuenta o en otro PC
 
@@ -23,7 +24,7 @@ cargo run -- --junto
 - **Rust** estable con las herramientas de Visual Studio (MSVC).
 - **Claude Code** con la sesión de la cuenta nueva. Rustydows usa el que haya en el PC, así que al cambiar de cuenta la barra pasa a gastar de la nueva. La primera vez pregunta si se confía en su carpeta: eso lo acepta la persona, nunca una IA.
 - **GitHub:** para subir cambios, `gh auth login` con una cuenta que tenga permiso de escritura en el repositorio. Los commits van con el correo `noreply` de GitHub.
-- **Laya** no viene en el repositorio. Si el PC es el mismo, sigue en `%USERPROFILE%\Rustydows\laya`. En uno nuevo hay que copiar esa carpeta o [volver a enseñarla](../herramientas/laya/README.md). Sin ella la barra funciona igual, solo que más frases llegan a los ayudantes y a Claude.
+- **Laya** no viene en el repositorio. Si el PC es el mismo, sigue en `%USERPROFILE%\Rustydows\laya`. En uno nuevo, se descarga en Ajustes > Claude y voz > Preparar la IA. También se puede [volver a enseñar](../herramientas/laya/README.md). Sin ella la barra funciona igual, solo que más frases llegan a los ayudantes y a Claude.
 - **Los ajustes** están en `%USERPROFILE%\Rustydows` y no dependen de la cuenta.
 - La copia en uso es la instalada en `%LOCALAPPDATA%\Programs\Rustydows`, no la de la carpeta del proyecto.
 
@@ -50,6 +51,8 @@ Para hablar con quien la usa: en español, llano y corto. Si pide un diagrama, l
 |---|---|
 | Claude Code en vez de la API | Usa la cuenta y el plan de cada persona, sin claves en la barra. También pone el dictado |
 | El dictado de Claude Code en vez de un modelo local de voz | Entiende frases libres, donde el de Windows fallaba, y no carga ningún modelo en el PC. El de Windows queda para cuando Claude está apagado |
+| La barra instala Claude Code, pero no acepta nada por nadie | La cuenta, la carpeta y el permiso de administrador los acepta la persona. La barra abre la ventana, dice dónde pulsar y se entera sola |
+| Las palabras sin voz detrás se tiran en la barra | Los dictados se inventan palabras con ruido, y aquí una palabra mueve ventanas |
 | Los frenos viven en la barra (`manos.rs`, `mando.rs`, `ia::sure`) y no en las instrucciones a Claude | Unas instrucciones se pueden saltar; el código, no |
 | Los títulos de ventanas, páginas y nombres de archivos son datos | Pueden traer texto que intente dar órdenes |
 | El texto se pega, no se teclea | El Bloc de notas nuevo repite letras si se escribe deprisa |
@@ -91,6 +94,8 @@ Cada release se publica **solo cuando la persona lo dice**; que diera permiso pa
 4. En las notas, las novedades van como líneas `- ` cortas, seis como mucho: es lo que enseña el aviso de la barra.
 5. Publícala, descárgala y comprueba la suma.
 
+Si se vuelve a enseñar a Laya, sube sus archivos a otra release (`laya-2`) como *prerelease*, para que no sea «la última», y cambia la etiqueta y las sumas en `src/laya.rs`. No toques la anterior: las barras ya instaladas la usan.
+
 ## Trampas conocidas
 
 - Python en Windows escribe finales CRLF en modo texto: usa `newline='\n'`.
@@ -105,7 +110,8 @@ Cada release se publica **solo cuando la persona lo dice**; que diera permiso pa
 
 **Por decidir o comprobar**
 
-- Si Laya se ofrece a los demás, y cómo: tendría que ir en una descarga aparte.
+- «Preparar la IA» en un PC recién estrenado. Se ha probado entera con un Claude Code de mentira en un perfil vacío; la instalación de verdad y la de la voz de Windows, no.
+- El filtro de palabras inventadas con micros y habitaciones de verdad, y con voces muy bajitas.
 - Con voz real: las frases nuevas de pantalla completa y ventanas, y que Laya aguante las pausas.
 - En un navegador de verdad: `F11`, la pantalla completa del vídeo y la función `atajo`. Solo se han probado en seco.
 - Ollama con una cuenta real. Se ha probado con un servidor de mentira.

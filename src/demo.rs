@@ -278,7 +278,7 @@ let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap
     for (k, d) in [(0, 3), (1, 1), (4, 5), (10, 2)] { let mut s = state(); s.look = k; s.cfg.set_look(crate::panels::FAMS[k].0, d); snap(&format!("4_aspecto{k}"), &s, Some(P::Look), no, None)? }
     for (k, kind) in [ToastKind::Code, ToastKind::Resume, ToastKind::Notif, ToastKind::Update].into_iter().enumerate() {
         let mut s = state();
-        s.toast = Some(Toast { kind, icon: s.apps[3].icon.clone(), app: "GitHub".into(), title: ["731046", "¿Seguir donde lo dejaste?", "Maya", "Versión 1.2.0 lista"][k].into(), body: "¿Seguimos quedando a las 12:30?".into(), copied: false, until: Instant::now() + Duration::from_secs(60) });
+        s.toast = Some(Toast { kind, icon: s.apps[3].icon.clone(), app: "GitHub".into(), title: ["731046", "¿Seguir donde lo dejaste?", "Maya", "Versión 1.2.0 lista"][k].into(), body: "¿Seguimos quedando a las 12:30?".into(), more: 0.0, copied: false, until: Instant::now() + Duration::from_secs(60) });
         s.timer.end = Some(Instant::now() + Duration::from_secs(1497));
         snap(&format!("5_aviso{k}"), &s, None, no, None)?;
     }
@@ -306,6 +306,22 @@ let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap
                 g.shot((w * dpi / 96.0) as u32, (h * dpi / 96.0) as u32, dpi, &format!("{dir}/aj_claude3_fin.bmp"), || { wallpaper(&g, w, h); bar.draw(&g, &s, &a, 0.0); })?;
                 s.menu_app = s.apps[0].key.clone(); snap("aj_menu_ollama", &s, Some(P::Ajustes), no, None)?;
             }
+        }
+    }
+    // Preparar la IA: sin nada, a medias, esperando a la persona, y todo listo
+    {
+        use crate::prepara::{Est, Prep};
+        let (b, f, m) = (|t: &str| Est::Bien(t.into()), |t: &str| Est::Falta(t.into()), |t: &str| Est::Mal(t.into()));
+        let none = [f("Es quien entiende y quien te oye. Se descarga de Anthropic: unos 330 MB"), f(crate::prepara::ENTRA), f(crate::prepara::FIATE), f("Opcional. Hace lo sencillo al instante, sin salir de tu PC. 411 MB"), f("Para contestar «sí» o «no» y para cuando no haya internet. Windows te pedirá permiso"), f("Se usará Microphone. Pulsa y di algo para ver si te oye")];
+        let mut v = vec![none.clone(), none.clone(), none.clone(), none];
+        v[1][0] = Est::Va("Descargando la 2.1.356… 42 %".into(), Some(0.42)); v[1][3] = Est::Va("Descargando… 17 %".into(), Some(0.17)); v[1][5] = m("Windows no deja usar el micrófono a las aplicaciones. Actívalo en sus ajustes, también «Permitir que las aplicaciones de escritorio accedan»");
+        v[2][0] = b("Versión 2.1.356"); v[2][1] = b("Has entrado con tu cuenta"); v[2][2] = Est::Va(crate::prepara::NEGRA.into(), None); v[2][3] = b("Descargada. Aquí tarda 12 ms en decidir");
+        v[3] = [b("Versión 2.1.356"), b("Has entrado con tu cuenta"), b("Aceptada"), b("Descargada"), b("Instalada"), b("Te oigo bien por Microphone")];
+        for (k, est) in v.into_iter().enumerate() { let mut s = state(); s.cfg.ia = k == 3; s.cfg.voice = true; s.prep = Prep { est, ..Default::default() }; snap(&format!("aj_prepara{k}"), &s, Some(P::AjIa), no, None)?; }
+        // Los avisos de la barra se leen enteros
+        for (k, t) in ["Pulsa Win + J y habla. Tu voz y lo que pidas van a Anthropic con tu cuenta de Claude", "No hago caso de lo que suena por ellos. Mientras me hablas, baja el volumen o usa auriculares: te entenderé mejor", "Corto"].into_iter().enumerate() {
+            let mut s = state(); s.toast = Some(Toast { kind: ToastKind::Info, icon: "o_ia".into(), app: "Claude".into(), title: "Ya puedes pedirle lo que quieras".into(), body: t.into(), more: (g.para_h(t, crate::ui::TOAST_W, 12.5, 400) - 18.0).max(0.0).ceil(), copied: false, until: Instant::now() + Duration::from_secs(60) });
+            snap(&format!("aviso_largo{k}"), &s, None, no, None)?;
         }
     }
     // Aspecto por tramos, estilos de la barra y efectos de ventana fotograma a fotograma

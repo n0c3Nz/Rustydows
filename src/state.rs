@@ -307,7 +307,7 @@ pub struct Entry { pub name: String, pub kind: &'static str, pub icon: String, p
 #[derive(Clone, Copy, PartialEq, Debug, Hash, Eq)]
 pub enum ToastKind { Info, Code, Resume, Notif, Update }
 #[derive(Clone, Debug)]
-pub struct Toast { pub kind: ToastKind, pub icon: String, pub app: String, pub title: String, pub body: String, pub copied: bool, pub until: Instant }
+pub struct Toast { pub kind: ToastKind, pub icon: String, pub app: String, pub title: String, pub body: String, /** Lo que crece para que quepa entero. */ pub more: f32, pub copied: bool, pub until: Instant }
 #[derive(Clone, Default)]
 pub struct Timer { pub total: u32, pub left: f64, pub end: Option<Instant> }
 impl Timer {
@@ -396,7 +396,7 @@ pub struct State {
     pub web_at: Option<(usize, usize)>, pub web_ed: Edit,
     pub gx_want: Option<String>,
     /// Llamada en marcha, la conexión con Discord y sus datos mientras se escriben; lo que se le está diciendo a la barra.
-    pub call: Option<crate::llamada::Call>, pub link: crate::discord::Link, pub cid_ed: Edit, pub sec_ed: Edit, pub dm_ed: Edit, pub ol_mod_ed: Edit, pub ol_key_ed: Edit, /** Hay clave de Ollama guardada, cómo ha ido la prueba y cuál es. */ pub ol_key: bool, pub ol_test: crate::ollama::Prueba, pub ol_n: u32, /** Aspecto se ha abierto desde el panel que se estaba viendo. */ pub look_fam: bool, pub chat: crate::llamada::Escribe, pub here: usize, pub voz: Option<crate::voz::Voz>,
+    pub call: Option<crate::llamada::Call>, pub link: crate::discord::Link, pub cid_ed: Edit, pub sec_ed: Edit, pub dm_ed: Edit, pub ol_mod_ed: Edit, pub ol_key_ed: Edit, /** Hay clave de Ollama guardada, cómo ha ido la prueba y cuál es. */ pub ol_key: bool, pub ol_test: crate::ollama::Prueba, /** Lo que falta para poder usar la IA. */ pub prep: crate::prepara::Prep, pub ol_n: u32, /** Aspecto se ha abierto desde el panel que se estaba viendo. */ pub look_fam: bool, pub chat: crate::llamada::Escribe, pub here: usize, pub voz: Option<crate::voz::Voz>,
     /// Lo que está haciendo Claude.
     pub ia: Option<crate::ia::Charla>,
     /// Lo que más se abre; orden que espera confirmación; apagado programado.
@@ -421,7 +421,7 @@ impl State {
         State { cfg, ink: 0, look: 0, mode: 0, found: vec![], found_seq: 0, gx: None, gx_seq: 0, gx_dirty: false, gx_note: None, med: None, modo_ed: Edit::default(), web_at: None, web_ed: Edit::default(), gx_want: None, uso: Default::default(), sure: None, orders: vec![], off: None, clips: vec![], now: Now::default(), apps: vec![], active: 0, media: None, art_col: [0.35, 0.22, 0.16], levels: [0.2; 4], vol: 0.0, mus_vol: None, encargos: vec![], listas: vec![], mute: false, out_name: String::new(), sys: Sys::default(),
             timer: Timer { total: t, left: t as f64, end: None }, notifs: vec![], toast: None, osd: Osd::default(), search: Edit::default(), todo_ed: Edit::default(), cal_ed: Edit::default(), note_ed: Edit::default(),
             focus: None, results: vec![], sel: 0, all_apps: vec![], files: vec![], calc: String::new(), tape: vec![], cal_day: Date::default(), cal_month: Date::default(), notes: vec![], note_i: 0, saved: true,
-            ctx: None, call: None, link: Default::default(), cid_ed: Edit::default(), sec_ed: Edit::default(), dm_ed: Edit::default(), ol_mod_ed: Edit::default(), ol_key_ed: Edit::default(), ol_key: false, ol_test: Default::default(), ol_n: 0, look_fam: false, chat: Default::default(), here: 0, voz: None, ia: None, modo_open: false, upd: Default::default(), ask: None, menu_app: String::new(), tray: vec![], busy: None, autostart: false, screens: vec![], zone_to: None, aspect: 1.78, zed: None, zone_ed: Edit::default(), can_undo: false }
+            ctx: None, call: None, link: Default::default(), cid_ed: Edit::default(), sec_ed: Edit::default(), dm_ed: Edit::default(), ol_mod_ed: Edit::default(), ol_key_ed: Edit::default(), ol_key: false, ol_test: Default::default(), prep: Default::default(), ol_n: 0, look_fam: false, chat: Default::default(), here: 0, voz: None, ia: None, modo_open: false, upd: Default::default(), ask: None, menu_app: String::new(), tray: vec![], busy: None, autostart: false, screens: vec![], zone_to: None, aspect: 1.78, zed: None, zone_ed: Edit::default(), can_undo: false }
     }
     /// Contesta Ollama: está elegido y no le falta nada.
     pub fn ollama(&self) -> bool { self.cfg.ia_fuente == 1 && self.ol_key && !self.cfg.ia_ollama.is_empty() }

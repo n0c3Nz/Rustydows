@@ -47,7 +47,57 @@ pub fn send(c: Cmd) {
 }
 fn place() -> PathBuf { crate::state::dir().join("laya") }
 /// Está en este PC.
-pub fn here() -> bool { static H: OnceLock<bool> = OnceLock::new(); *H.get_or_init(|| place().join("laya.onnx").is_file() && place().join("laya.bin").is_file()) }
+pub fn here() -> bool {
+    match HERE.load(Relaxed) { 0 => { let y = FILES.iter().all(|f| place().join(f.0).is_file()); HERE.store(1 + y as u8, Relaxed); y } k => k == 2 }
+}
+/// Si están los archivos: 0 aún no se ha mirado, 1 no, 2 sí.
+static HERE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// Lo que se descarga, con su tamaño y su suma. Si se vuelve a entrenar, cambia la etiqueta: las barras de antes siguen con los suyos.
+const FILES: [(&str, u64, &str); 2] = [("laya.onnx", 250_310_980, "ab27317986d7efe8f36aaafca49910984f86427529a04166de37801525104f6c"), ("laya.bin", 160_820_464, "3e2702cc86f1981f630d79a1e93474b095cbd3933a402767979871dfae903fe2")];
+pub const MEGAS: u64 = (FILES[0].1 + FILES[1].1) / 1_000_000;
+fn site() -> String {
+    #[cfg(debug_assertions)] if let Ok(u) = std::env::var("RUSTY_LAYA_URL") { return u }
+    "https://github.com/n0c3Nz/Rustydows/releases/download/laya-1".into()
+}
+/// La descarga y comprueba que aquí funciona. Devuelve qué decir.
+pub fn baja(tell: &dyn Fn(f32), stop: &dyn Fn() -> bool) -> Result<String, String> {
+    let d = place();
+    std::fs::create_dir_all(&d).map_err(|e| format!("No se puede guardar: {e}"))?;
+    let all: u64 = FILES.iter().map(|f| f.1).sum();
+    let mut done = 0;
+    for (n, size, sum) in FILES {
+        // Si se cortó a medias, lo que ya estaba entero no se repite
+        if std::fs::metadata(d.join(n)).map_or(0, |m| m.len()) != size { crate::actualiza::get_to(&format!("{}/{n}", site()), "GitHub", &d.join(n), sum, size, &|f| tell((done as f32 + f * size as f32) / all as f32), stop)? }
+        done += size;
+        tell(done as f32 / all as f32);
+    }
+    let _ = std::fs::write(d.join("LICENCIA.txt"), LICENCIA);
+    HERE.store(2, Relaxed);
+    Ok(match prueba() { Ok(ms) => format!("Descargada. Aquí tarda {ms} ms en decidir"), Err(e) if e.contains("lenta") => "Descargada, pero tu gráfica va lenta para ella: no se usará".into(), Err(_) => "Descargada, pero tu gráfica no puede con ella: no se usará".into() })
+}
+const LICENCIA: &str = "Laya es un modelo propio de Rustydows, ajustado a partir de uno publicado con licencia Apache 2.0.\r\nOrigen, cambios y licencia: https://github.com/n0c3Nz/Rustydows/tree/main/herramientas/laya\r\nhttps://www.apache.org/licenses/LICENSE-2.0\r\n";
+/// La abre, le lee una frase y mide lo que tarda.
+fn prueba() -> Result<u128, String> {
+    let e = |e: std::io::Error| e.to_string();
+    let mut c = Command::new(std::env::current_exe().map_err(e)?).arg("--laya").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x0800_0000).spawn().map_err(e)?;
+    crate::ia::tie(&c);
+    let r = (|| {
+        let (mut w, o) = (c.stdin.take().ok_or("")?, c.stdout.take().ok_or("")?);
+        let (tx, rx) = channel();
+        std::thread::spawn(move || for l in BufReader::new(o).lines().map_while(Result::ok) { let _ = tx.send(l); });
+        let mut ms = 0;
+        for k in 0..2 {
+            let t = Instant::now();
+            writeln!(w, "{k}\tsube\tsube un poco el volumen").map_err(e)?;
+            let l = rx.recv_timeout(Duration::from_secs(60)).map_err(|_| "no contesta")?;
+            if let Some(x) = l.strip_prefix("no: ") { return Err(x.to_string()) }
+            ms = t.elapsed().as_millis()
+        }
+        Ok(ms)
+    })();
+    let _ = c.kill(); let _ = c.wait();
+    r
+}
 
 /// El proceso donde vive. Aparte, porque el motor de Windows se queda con cientos de MB aunque se cierre el modelo: así, al acabar, no queda nada.
 struct Casa { c: Child, w: ChildStdin, no: Arc<AtomicBool> }

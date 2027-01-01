@@ -22,13 +22,24 @@ Los tiempos cuentan desde la última palabra. Escuchan todos a la vez; el orden 
 ## Paso a paso
 
 1. **Se pulsa la tecla.** `hook.rs` la coge, `app.rs` abre la isla, y si hay llamada de Discord conectada se calla su micro. A la vez se le cuenta a Claude qué ventanas y apps hay (con el modo libre, también lo que se ve en la de delante), para ahorrarle una vuelta.
-2. **Dictado.** Sin Claude escucha el reconocedor de Windows (`voz.rs`). Con Claude, una sesión interactiva de Claude Code en una consola sin ventana (`oreja.rs`, `consola.rs`): la barra hace de su tecla de dictado y lee lo que va apareciendo en su casilla.
+2. **Dictado.** Sin Claude escucha el reconocedor de Windows (`voz.rs`). Con Claude, una sesión interactiva de Claude Code en una consola sin ventana (`oreja.rs`, `consola.rs`): la barra hace de su tecla de dictado y lee lo que va apareciendo en su casilla. Mientras Claude no esté listo, Windows solo escucha las órdenes de la gramática: su dictado libre se inventa demasiado.
 3. **Cada 0,03 s la barra repasa lo oído** (`Vivo::next`). Parte la frase en órdenes y decide si cada una está completa. Lo que no entiende se lo cede a Claude tras 450 ms de silencio, o 1.200 ms si la frase está claramente a medias («pon esto…»).
 4. **Laya lee lo mismo** (`App::read`) si la barra no lo entiende. Solo dice una de veinte clases (`CLASES`); el nombre de la app o los minutos los pone la barra (`laya::haz`). Si la frase nombra otra cosa, no actúa (`ajena`), y para cerrar y poner alarmas espera al final (`espera`).
 5. **Los tres Haiku** reciben la frase a trozos cada vez más largos. Sus funciones no hacen nada: solo proponen. `elige` decide si fiarse, y solo adelanta lo fácil de deshacer.
 6. **Claude va leyendo la frase según crece.** Lo que pide se retiene hasta una pausa (`ia::whole` dice cuánto debe esperar cada función). `ia::sure` decide si hay que pedir permiso.
 7. **Se hace y se apunta quién ha sido** (`ia::De`): Barra, Laya, Haiku o Claude. Cualquier cosa nueva que actúe tiene que decir quién es (`Charla::by`, `by_claude`, `mine`).
 8. **El micro sigue abierto.** «No», «mejor» o «espera» frenan en el acto (`corrige`); «para» lo cancela (`basta`); «gracias» lo cierra (`adios`), igual que 12 s de silencio.
+
+### Para que no oiga lo que nadie ha dicho
+
+Con un teclado o una canción de fondo, el dictado saca palabras. `voz.rs` abre el micro a la vez que Claude y mide dos cosas, sin guardar el sonido:
+
+- **Si hay una voz** (`Voces`): busca algo que se repita entre 80 y 400 veces por segundo. En las pruebas, teclado, golpes, soplido y ventilador dieron 25 ms de voz como mucho en seis segundos; las frases, más de 100 ms por palabra.
+- **Si es la de los altavoces** (`eco`): compara los subes y bajas del micro con los de la salida de sonido. Un vídeo por los altavoces se parece en 0,69 a 0,93; quien habla con auriculares, en menos de 0,3. El corte está en 0,72 (`ECO`).
+
+`voz::fantasma(palabras, ms)` contesta si esas palabras pudieron decirse. Pide solo 30 ms de voz por palabra, a propósito: es peor no oír a alguien que dejar pasar un ruido. Si no pudieron, `oreja.rs` las tira y vacía la casilla (`Ev::Falsa`). Y si Claude dice que no ha oído palabras (`Ev::Mudo`), ya no se le pasa el mismo ruido a Windows.
+
+Está medido con una voz sintética y con ruidos hechos a propósito, no con micros de verdad. Si a alguien le faltan palabras, lo primero es mirar en `oido.txt` si pone «nadie lo ha dicho».
 
 ### Para que no se haga dos veces
 
