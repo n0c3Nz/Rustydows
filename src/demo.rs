@@ -298,6 +298,7 @@ let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap
         use crate::ollama::Prueba;
         for (k, (fuente, key, model, p)) in [(0, false, "", Prueba::Nada), (1, false, "", Prueba::Nada), (1, false, "glm-5.3-flash", Prueba::Nada), (1, true, "glm-5.3-flash", Prueba::Bien(840)), (1, true, "otro", Prueba::Mal(crate::ollama::why("404"))), (1, true, "mimo-v2.6-flash", Prueba::Sin)].into_iter().enumerate() {
             let mut s = state(); s.cfg.ia = true; s.cfg.voice = true; s.cfg.ia_fuente = fuente; s.cfg.ia_ollama = model.into(); s.ol_mod_ed.set(model); s.ol_key = key; s.ol_test = p;
+            { use crate::{laya::Sabe, prepara::{va_laya, Est}}; for e in &mut s.prep.est { *e = Est::Bien(String::new()) } s.prep.est[3] = va_laya([Sabe::Bien(5), Sabe::Nada, Sabe::Mal("sin memoria".into()), Sabe::Lenta(212), Sabe::Nada, Sabe::Nada][k].clone()); }
             if k == 2 { s.ol_key_ed.set("0123456789abcdef0123456789"); s.focus = Some(Field::OlKey) }
             snap(&format!("aj_claude{k}"), &s, Some(P::AjClaude), no, None)?;
             if k == 3 {
@@ -315,8 +316,8 @@ let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap
         let none = [f("Es quien entiende y quien te oye. Se descarga de Anthropic: unos 330 MB"), f(crate::prepara::ENTRA), f(crate::prepara::FIATE), f("Opcional. Hace lo sencillo al instante, sin salir de tu PC. 411 MB"), f("Para contestar «sí» o «no» y para cuando no haya internet. Windows te pedirá permiso"), f("Se usará Microphone. Pulsa y di algo para ver si te oye")];
         let mut v = vec![none.clone(), none.clone(), none.clone(), none];
         v[1][0] = Est::Va("Descargando la 2.1.356… 42 %".into(), Some(0.42)); v[1][3] = Est::Va("Descargando… 17 %".into(), Some(0.17)); v[1][5] = m("Windows no deja usar el micrófono a las aplicaciones. Actívalo en sus ajustes, también «Permitir que las aplicaciones de escritorio accedan»");
-        v[2][0] = b("Versión 2.1.356"); v[2][1] = b("Has entrado con tu cuenta"); v[2][2] = Est::Va(crate::prepara::NEGRA.into(), None); v[2][3] = b("Descargada. Aquí tarda 12 ms en decidir");
-        v[3] = [b("Versión 2.1.356"), b("Has entrado con tu cuenta"), b("Aceptada"), b("Descargada"), b("Instalada"), b("Te oigo bien por Microphone")];
+        v[2][0] = b("Versión 2.1.356"); v[2][1] = b("Has entrado con tu cuenta"); v[2][2] = Est::Va(crate::prepara::NEGRA.into(), None); v[2][3] = b("Funciona: en tu gráfica decide en 12 ms");
+        v[3] = [b("Versión 2.1.356"), b("Has entrado con tu cuenta"), b("Aceptada"), crate::prepara::va_laya(crate::laya::Sabe::Lenta(212)), b("Instalada"), b("Te oigo bien por Microphone")];
         for (k, est) in v.into_iter().enumerate() { let mut s = state(); s.cfg.ia = k == 3; s.cfg.voice = true; s.prep = Prep { est, ..Default::default() }; snap(&format!("aj_prepara{k}"), &s, Some(P::AjIa), no, None)?; }
         // Los avisos de la barra se leen enteros
         for (k, t) in ["Pulsa Win + J y habla. Tu voz y lo que pidas van a Anthropic con tu cuenta de Claude", "No hago caso de lo que suena por ellos. Mientras me hablas, baja el volumen o usa auriculares: te entenderé mejor", "Corto"].into_iter().enumerate() {

@@ -125,6 +125,13 @@ impl Suma {
     fn add(&mut self, b: &[u8]) -> std::result::Result<(), String> { unsafe { BCryptHashData(self.0, b, 0) }.ok().map_err(|e| e.message()) }
     fn end(&mut self) -> std::result::Result<String, String> { let mut o = [0u8; 32]; unsafe { BCryptFinishHash(self.0, &mut o, 0) }.ok().map_err(|e| e.message())?; Ok(o.iter().map(|b| format!("{b:02x}")).collect()) }
 }
+/// Si un archivo de este PC tiene esa suma.
+pub fn es(p: &std::path::Path, sum: &str) -> bool {
+    use std::io::Read;
+    let (Ok(mut f), Ok(mut s)) = (std::fs::File::open(p), Suma::new()) else { return false };
+    let mut b = vec![0u8; 1 << 20];
+    loop { match f.read(&mut b) { Ok(0) => return s.end().is_ok_and(|r| r == sum), Ok(n) => if s.add(&b[..n]).is_err() { return false }, Err(_) => return false } }
+}
 impl Drop for Suma { fn drop(&mut self) { unsafe { let _ = BCryptDestroyHash(self.0); } } }
 fn flow(url: &str, body: Option<&str>, who: &str, sink: &mut dyn FnMut(&[u8]) -> std::result::Result<(), String>) -> std::result::Result<(), String> { unsafe {
     let no = || format!("No hay conexión con {who}.");
@@ -244,6 +251,13 @@ pub fn panel(u: &mut Ui, w: f32, h: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn suma_de_un_archivo() {
+        let p = std::env::temp_dir().join(format!("rusty-suma-{}", std::process::id()));
+        std::fs::write(&p, b"abc").unwrap();
+        assert!(es(&p, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") && !es(&p, "00"));
+        let _ = std::fs::remove_file(&p);
+        assert!(!es(&p, "00"));
+    }
     #[test] fn suma_a_trozos() { let b = vec![7u8; 100_000]; let mut h = Suma::new().unwrap(); for c in b.chunks(777) { h.add(c).unwrap() } assert_eq!(h.end().unwrap(), sha256(&b).unwrap()) }
     const F: &str = "https://github.com/n0c3Nz/Rustydows/releases/download/";
     fn json(tag: &str, base: &str) -> String { serde_json::json!({ "tag_name": tag, "draft": false, "prerelease": false, "body": "Hola\n\n- **Modos:** elige con la [flecha](https://a.b/c) y `ya`\n- Otra", "assets": [{ "name": SETUP, "size": 5, "digest": "sha256:AB", "browser_download_url": format!("{base}{tag}/{SETUP}") }, { "name": SUMS, "browser_download_url": format!("{base}{tag}/{SUMS}") }] }).to_string() }

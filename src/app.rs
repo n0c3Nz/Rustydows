@@ -785,7 +785,7 @@ impl App {
         #[cfg(debug_assertions)]
         if self.ticks == 6 && std::env::var("RUSTY_PREPARA").is_ok() { self.open_panel_on(0, P::AjIa) }
         #[cfg(debug_assertions)]
-        if self.ticks == 10 && std::env::var("RUSTY_PREPARA").is_ok() { self.act(0, A::PrepAll, false) }
+        if self.ticks == 10 { if let Ok(v) = std::env::var("RUSTY_PREPARA") { self.act(0, if v == "laya" { A::PrepGo(prepara::Paso::Laya as u8) } else { A::PrepAll }, false) } }
         #[cfg(debug_assertions)]
         if let Ok(v) = std::env::var("RUSTY_PIDE") { if self.st.ia.as_ref().is_none_or(|c| c.end.is_some()) && self.ticks > 6 { let k = self.ia_n as usize; if let Some(t) = v.split(';').nth(k) { let t = t.to_string();
             // «q:» lo escribe en el buscador del centro y pulsa Intro
@@ -2418,11 +2418,11 @@ impl App {
         oreja::CHARLA.store(live, Relaxed);
         if live {
             if again { ia::send(ia::Cmd::Sigue); if let Some(c) = &mut self.st.ia { c.live = true } } else {
+                // La primera: es la que antes puede contestar. Con un juego delante la gráfica es suya
+                if self.laya_on() { crate::laya::send(crate::laya::Cmd::Abre) }
                 crate::manos::chat(self.ia_n + 1);
                 let t = self.ia_ctx() + "\n\n[Preparado] Va a hablar. Contesta «Listo».";
                 ia::send(ia::Cmd::Prepara(self.live_model(), t));
-                // Con un juego delante la gráfica es suya
-                if self.laya_on() { crate::laya::send(crate::laya::Cmd::Abre) }
                 // Siempre con el más rápido: solo adelantan lo sencillo, y lo repasa el elegido
                 if self.st.cfg.ia_ayuda { crate::carril::send(crate::carril::Cmd::Abre(if self.st.ollama() { self.st.modelo() } else { ia::MODELS[0].0.into() })) }
             }

@@ -193,7 +193,11 @@ pub fn claude(u: &mut Ui, w: f32, h: f32) {
             y += SEG;
             if c.ia_vivo > 0 {
                 sw(u, &mut y, iw, "Adelantarse mientras hablas", c.ia_ayuda, A::IaAyuda);
-                if crate::laya::here() { sw(u, &mut y, iw, "Laya: decidir lo sencillo en tu gráfica", c.ia_laya, A::IaLaya) }
+                if crate::laya::here() {
+                    sw(u, &mut y, iw, "Laya: decidir lo sencillo en tu gráfica", c.ia_laya, A::IaLaya);
+                    use crate::prepara::{Est, Paso};
+                    if c.ia_laya { match st.prep.es(Paso::Laya) { Est::Bien(t) if t.starts_with("Funciona") => note(t, &mut y, DIM), Est::Bien(t) => note(&format!("{t}. Se prueba en Preparar la IA"), &mut y, DIM), Est::Ojo(t) | Est::Mal(t) => note(&format!("{t}. Se prueba en Preparar la IA"), &mut y, ORANGE), _ => {} } }
+                } else { note("Laya, que decide lo sencillo en tu gráfica, no está descargada. Está en Preparar la IA", &mut y, DIM) }
             }
         }
         sw(u, &mut y, iw, "Modo libre: que maneje el PC por ti", c.ia_libre, A::IaFree);

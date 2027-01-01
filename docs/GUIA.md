@@ -152,7 +152,7 @@ Para activarlo, Ajustes > Claude y voz > «Lo que no entienda, pedírselo a la I
 | Claude Code | Lo descarga de Anthropic (unos 330 MB), comprueba que ha llegado bien y lo instala. También lo actualiza si es viejo | Nada |
 | Tu cuenta | Abre el navegador y se entera sola cuando entras | Entrar con tu cuenta de claude.ai. Hace falta un plan de pago |
 | Permiso de su carpeta | Abre Claude Code en `%USERPROFILE%\Rustydows\claude` y cierra la ventana al acabar | Aceptar: viene marcado «No», así que flecha abajo hasta «Yes, I trust this folder» e Intro |
-| Laya (opcional) | La descarga (411 MB) y mide cuánto tarda en tu PC | Nada |
+| Laya (opcional) | La descarga (411 MB) y dice si funciona en tu gráfica y cuánto tarda. Con «Probar» lo vuelve a mirar | Nada |
 | Voz en español de Windows (opcional) | La instala si falta | Decir que sí a la ventana de Windows |
 | Tu micrófono | Dice cuál se usa y, al pulsar «Probar», si te oye | Hablar un momento |
 
@@ -240,6 +240,8 @@ Con Claude activado viene encendida; se cambia en Ajustes > Claude y voz > «Con
 
 - Se descarga aparte (411 MB) en Ajustes > Claude y voz > Preparar la IA, y queda en la carpeta `laya`, junto a tus ajustes. Lo ejecuta el motor que ya trae Windows 11, sin internet. Si tu gráfica va lenta para ella, no se usa.
 - Ocupa unos 350 MB de la memoria de la gráfica mientras conversas. Se cierra al minuto y medio de acabar, y en cuanto algo ocupa la pantalla entera.
+- **Para saber si va:** debajo de su interruptor, en Ajustes > Claude y voz, dice si funciona y lo que tarda, o por qué no se usa. En «Preparar la IA» se prueba en el momento. Hablando, di «ponme esto más flojito»: al final del paso tiene que poner «Laya».
+- Arranca al pulsar `Win + J` y tarda un par de segundos en estar lista. Si dices algo muy corto nada más pulsar, puede que lo haga antes Haiku; el resultado es el mismo. Con algo a pantalla completa no se abre.
 - Se apaga en Ajustes > Claude y voz > «Laya: decidir lo sencillo en tu gráfica». Los tres ayudantes siguen igual con ella o sin ella.
 
 **Quién hace cada cosa.** Cada paso lleva al final el icono y el nombre de quien lo ha hecho: Barra (lo ha entendido ella sola), Laya, Haiku (uno de los que se adelantan) o Claude (el de la conversación). Con Ollama salen «Ayudante» y «Ollama». La respuesta escrita lleva delante el icono de quien contesta.

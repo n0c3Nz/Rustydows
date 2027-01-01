@@ -16,7 +16,7 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows::core::{Interface, HSTRING};
-use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+use windows::Win32::System::Threading::{GetCurrentProcess, SetPriorityClass, SetProcessWorkingSetSize, NORMAL_PRIORITY_CLASS};
 use windows::AI::MachineLearning::*;
 
 /// Lo que puede contestar, en el orden en que se le enseñó.
@@ -38,6 +38,21 @@ pub enum Cmd {
 /// Para el diagnóstico del dictado: lo último que ha entendido, sin lo dicho.
 pub static NOTA: Mutex<String> = Mutex::new(String::new());
 pub fn nota(t: String) { if let Ok(mut n) = NOTA.lock() { *n = t } }
+/// Cómo le va en este PC. Lo cuenta su proceso al abrirse; hasta entonces no se sabe.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Sabe { Nada, /** Lo que tarda en decidir, en ms. */ Bien(u32), Lenta(u32), Mal(String) }
+static SABE: Mutex<Sabe> = Mutex::new(Sabe::Nada);
+pub fn sabe() -> Sabe { SABE.lock().map_or(Sabe::Nada, |s| s.clone()) }
+fn sabido(s: Sabe) { if let Ok(mut g) = SABE.lock() { *g = s } }
+/// Lo que dice su proceso nada más abrirse, si es eso.
+fn parte(l: &str) -> Option<Sabe> {
+    let n = |t: &str| t.trim().parse().ok();
+    if let Some(t) = l.strip_prefix("si: ") { return n(t).map(Sabe::Bien) }
+    let t = l.strip_prefix("no: ")?;
+    Some(t.strip_prefix("lenta ").and_then(n).map_or_else(|| Sabe::Mal(t.trim().into()), Sabe::Lenta))
+}
+/// Si no pudo, al rato se vuelve a intentar: quizá un juego tenía llena la gráfica. Si es que va lenta, no va a cambiar.
+fn otra_vez(s: &Sabe, hace: Duration) -> bool { match s { Sabe::Bien(_) => true, Sabe::Lenta(_) => false, _ => hace.as_secs() >= 180 } }
 static TX: OnceLock<Mutex<Sender<Cmd>>> = OnceLock::new();
 pub fn send(c: Cmd) {
     // Sin haberla usado no hay nada que cerrar
@@ -59,42 +74,43 @@ fn site() -> String {
     #[cfg(debug_assertions)] if let Ok(u) = std::env::var("RUSTY_LAYA_URL") { return u }
     "https://github.com/n0c3Nz/Rustydows/releases/download/laya-1".into()
 }
-/// La descarga y comprueba que aquí funciona. Devuelve qué decir.
-pub fn baja(tell: &dyn Fn(f32), stop: &dyn Fn() -> bool) -> Result<String, String> {
+/// La descarga, si falta algo, y prueba si aquí funciona: el resultado queda en `sabe`.
+pub fn baja(tell: &dyn Fn(f32), stop: &dyn Fn() -> bool) -> Result<(), String> {
     let d = place();
     std::fs::create_dir_all(&d).map_err(|e| format!("No se puede guardar: {e}"))?;
     let all: u64 = FILES.iter().map(|f| f.1).sum();
-    let mut done = 0;
-    for (n, size, sum) in FILES {
-        // Si se cortó a medias, lo que ya estaba entero no se repite
-        if std::fs::metadata(d.join(n)).map_or(0, |m| m.len()) != size { crate::actualiza::get_to(&format!("{}/{n}", site()), "GitHub", &d.join(n), sum, size, &|f| tell((done as f32 + f * size as f32) / all as f32), stop)? }
-        done += size;
-        tell(done as f32 / all as f32);
-    }
+    let trae = || {
+        let mut done = 0;
+        for (n, size, sum) in FILES {
+            // Si se cortó a medias, lo que ya estaba entero no se repite
+            if std::fs::metadata(d.join(n)).map_or(0, |m| m.len()) != size { crate::actualiza::get_to(&format!("{}/{n}", site()), "GitHub", &d.join(n), sum, size, &|f| tell(((done as f32 + f * size as f32) / all as f32).min(0.999)), stop)? }
+            done += size;
+        }
+        tell(1.0);
+        Ok::<_, String>(())
+    };
+    trae()?;
     let _ = std::fs::write(d.join("LICENCIA.txt"), LICENCIA);
     HERE.store(2, Relaxed);
-    Ok(match prueba() { Ok(ms) => format!("Descargada. Aquí tarda {ms} ms en decidir"), Err(e) if e.contains("lenta") => "Descargada, pero tu gráfica va lenta para ella: no se usará".into(), Err(_) => "Descargada, pero tu gráfica no puede con ella: no se usará".into() })
+    let mut s = prueba().unwrap_or_else(Sabe::Mal);
+    // Si no se abre, puede que los archivos se hayan estropeado: los que no estén bien se bajan otra vez
+    if matches!(s, Sabe::Mal(_)) {
+        let rotos: Vec<_> = FILES.iter().map(|f| (d.join(f.0), f.2)).filter(|(p, s)| !crate::actualiza::es(p, s)).collect();
+        if !rotos.is_empty() { for (p, _) in &rotos { let _ = std::fs::remove_file(p); } HERE.store(1, Relaxed); trae()?; HERE.store(2, Relaxed); s = prueba().unwrap_or_else(Sabe::Mal) }
+    }
+    sabido(s);
+    Ok(())
 }
 const LICENCIA: &str = "Laya es un modelo propio de Rustydows, ajustado a partir de uno publicado con licencia Apache 2.0.\r\nOrigen, cambios y licencia: https://github.com/n0c3Nz/Rustydows/tree/main/herramientas/laya\r\nhttps://www.apache.org/licenses/LICENSE-2.0\r\n";
-/// La abre, le lee una frase y mide lo que tarda.
-fn prueba() -> Result<u128, String> {
+/// La abre, como al hablar, y espera a que diga cómo le va.
+fn prueba() -> Result<Sabe, String> {
     let e = |e: std::io::Error| e.to_string();
     let mut c = Command::new(std::env::current_exe().map_err(e)?).arg("--laya").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x0800_0000).spawn().map_err(e)?;
     crate::ia::tie(&c);
-    let r = (|| {
-        let (mut w, o) = (c.stdin.take().ok_or("")?, c.stdout.take().ok_or("")?);
-        let (tx, rx) = channel();
-        std::thread::spawn(move || for l in BufReader::new(o).lines().map_while(Result::ok) { let _ = tx.send(l); });
-        let mut ms = 0;
-        for k in 0..2 {
-            let t = Instant::now();
-            writeln!(w, "{k}\tsube\tsube un poco el volumen").map_err(e)?;
-            let l = rx.recv_timeout(Duration::from_secs(60)).map_err(|_| "no contesta")?;
-            if let Some(x) = l.strip_prefix("no: ") { return Err(x.to_string()) }
-            ms = t.elapsed().as_millis()
-        }
-        Ok(ms)
-    })();
+    let o = c.stdout.take();
+    let (tx, rx) = channel();
+    std::thread::spawn(move || if let Some(s) = o.and_then(|o| BufReader::new(o).lines().map_while(Result::ok).find_map(|l| parte(&l))) { let _ = tx.send(s); });
+    let r = rx.recv_timeout(Duration::from_secs(60)).map_err(|e| if e == RecvTimeoutError::Timeout { "no contesta" } else { "se ha cerrado sola" }.to_string());
     let _ = c.kill(); let _ = c.wait();
     r
 }
@@ -102,8 +118,9 @@ fn prueba() -> Result<u128, String> {
 /// El proceso donde vive. Aparte, porque el motor de Windows se queda con cientos de MB aunque se cierre el modelo: así, al acabar, no queda nada.
 struct Casa { c: Child, w: ChildStdin, no: Arc<AtomicBool> }
 impl Casa {
+    /// Con algo de prioridad hasta que esté lista: arranca a la vez que los Claude, y llega tarde si compite con ellos.
     fn new() -> Option<Casa> {
-        let mut c = Command::new(std::env::current_exe().ok()?).arg("--laya").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(if cfg!(debug_assertions) { Stdio::inherit() } else { Stdio::null() }).creation_flags(0x0800_0000).spawn().ok()?;
+        let mut c = Command::new(std::env::current_exe().ok()?).arg("--laya").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(if cfg!(debug_assertions) { Stdio::inherit() } else { Stdio::null() }).creation_flags(0x0800_0000 | 0x8000).spawn().ok()?;
         crate::ia::tie(&c);
         let (w, o) = (c.stdin.take()?, c.stdout.take()?);
         let no = Arc::new(AtomicBool::new(false));
@@ -112,7 +129,7 @@ impl Casa {
             let v: Vec<&str> = l.split('\t').collect();
             match v[..] {
                 [f, now, k, p] => if let (Ok(f), Ok(k), Ok(p)) = (f.parse(), k.parse::<usize>(), p.parse()) { if k < CLASES.len() { post(Msg::Ia(Ev::Laya(f, now.into(), k, p))) } },
-                _ => if l.starts_with("no: ") { n.store(true, Relaxed) },
+                _ => if let Some(s) = parte(&l) { n.store(!matches!(s, Sabe::Bien(_)), Relaxed); sabido(s) },
             }
         });
         Some(Casa { c, w, no })
@@ -123,23 +140,25 @@ impl Drop for Casa { fn drop(&mut self) { let _ = self.c.kill(); let _ = self.c.
 fn run(r: Receiver<Cmd>) {
     let mut m: Option<Casa> = None;
     let mut at = Instant::now();
-    // Si no puede (sin memoria, gráfica lenta), no se insiste hasta que se vuelva a abrir la barra
-    let mut off = false;
+    // Si no puede (sin memoria, gráfica lenta), desde cuándo: no se insiste en cada frase
+    let mut off: Option<Instant> = None;
+    let fuera = || { if matches!(sabe(), Sabe::Nada | Sabe::Bien(_)) { sabido(Sabe::Mal("se ha cerrado sola".into())) } Some(Instant::now()) };
     loop {
         let c = match r.recv_timeout(Duration::from_secs(if m.is_some() { 10 } else { 3600 })) {
             Ok(c) => c,
             Err(RecvTimeoutError::Timeout) => { if at.elapsed().as_secs() > QUEDA { m = None } continue }
             Err(_) => return,
         };
-        if m.as_ref().is_some_and(|m| m.no.load(Relaxed)) { m = None; off = true }
+        if m.as_ref().is_some_and(|m| m.no.load(Relaxed)) { m = None; off = Some(Instant::now()) }
+        if matches!(c, Cmd::Abre) && off.is_some_and(|t| otra_vez(&sabe(), t.elapsed())) { off = None }
         match c {
             Cmd::Cierra => m = None,
-            _ if off => {}
-            Cmd::Abre => { nota("laya: abierta, sin leer nada".into()); at = Instant::now(); if m.is_none() { m = Casa::new(); off = m.is_none() } }
+            _ if off.is_some() => {}
+            Cmd::Abre => { nota("laya: abierta, sin leer nada".into()); at = Instant::now(); if m.is_none() { m = Casa::new(); if m.is_none() { off = fuera() } } }
             Cmd::Lee(f, now, t) => {
                 at = Instant::now();
                 let line = [now, t].map(|s| s.replace(['\t', '\n', '\r'], " ")).join("\t");
-                if m.as_mut().is_some_and(|m| writeln!(m.w, "{f}\t{line}").is_err()) { m = None; off = true }
+                if m.as_mut().is_some_and(|m| writeln!(m.w, "{f}\t{line}").is_err()) { m = None; off = fuera() }
             }
         }
     }
@@ -151,16 +170,28 @@ pub fn casa() {
     // En su propio hilo: el principal es de ventanas y el motor no quiere esperar ahí
     let _ = std::thread::spawn(move || if let Err(e) = lee(rx) { println!("no: {}", e.replace(['\t', '\n', '\r'], " ")) }).join();
 }
+/// Milisegundos desde que se creó este proceso.
+#[cfg(debug_assertions)]
+fn nacido() -> u64 {
+    use windows::Win32::{Foundation::FILETIME, System::{SystemInformation::GetSystemTimeAsFileTime, Threading::GetProcessTimes}};
+    let (mut a, mut b, mut c, mut d) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+    let n = |f: FILETIME| (f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64;
+    unsafe { let _ = GetProcessTimes(GetCurrentProcess(), &mut a, &mut b, &mut c, &mut d); (n(GetSystemTimeAsFileTime()) - n(a)) / 10_000 }
+}
 fn lee(rx: Receiver<String>) -> Result<(), String> {
-    let _t = Instant::now();
+    #[cfg(debug_assertions)] let _t = Instant::now();
+    #[cfg(debug_assertions)] eprintln!("laya: el proceso, {} ms", nacido());
     let m = Motor::new(&place())?;
-    // Las primeras preparan la gráfica; la última dice lo que tarda
-    let mut ms = 0;
-    for t in ["hola", "pon la", "sube un poco"] { let a = Instant::now(); m.lee(t)?; ms = a.elapsed().as_millis() }
+    // Las primeras preparan la gráfica. Cuenta la mejor: a la vez están arrancando otras cosas
+    let mut ms = u128::MAX;
+    for t in ["hola", "pon la", "sube un poco"] { let a = Instant::now(); m.lee(t)?; ms = ms.min(a.elapsed().as_millis()) }
     #[cfg(debug_assertions)] eprintln!("laya lista en {} ms; tarda {ms} ms", _t.elapsed().as_millis());
-    if ms > LENTA { return Err("la gráfica va lenta".into()) }
+    let tope = LENTA;
+    #[cfg(debug_assertions)] let tope = std::env::var("RUSTY_LENTA").ok().and_then(|t| t.parse().ok()).unwrap_or(tope);
+    if ms > tope { return Err(format!("lenta {ms}")) }
+    println!("si: {}", ms.max(1));
     // Ya está todo en la gráfica: lo que se ha leído del disco no hace falta en memoria
-    unsafe { let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX); }
+    unsafe { let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX); let _ = SetPriorityClass(GetCurrentProcess(), NORMAL_PRIORITY_CLASS); }
     while let Ok(mut l) = rx.recv() {
         // Solo importa lo último que se ha dicho
         while let Ok(n) = rx.try_recv() { l = n }
@@ -178,6 +209,10 @@ impl Drop for Motor { fn drop(&mut self) { let _ = self.s.Close(); } }
 impl Motor {
     fn new(p: &std::path::Path) -> Result<Motor, String> {
         let e = |e: windows::core::Error| e.to_string();
+        // Abrir la gráfica y leer el modelo son unas décimas cada uno: a la vez, para estar antes
+        let red = HSTRING::from(p.join("laya.onnx").as_path());
+        let red = std::thread::spawn(move || LearningModel::LoadFromFilePath(&red));
+        let d = LearningModelDevice::Create(LearningModelDeviceKind::DirectXHighPerformance);
         let mut f = File::open(p.join("laya.bin")).map_err(|e| e.to_string())?;
         let mut h = [0u8; 32];
         f.read_exact(&mut h).map_err(|e| e.to_string())?;
@@ -190,8 +225,7 @@ impl Motor {
         f.read_exact(&mut b).map_err(|e| e.to_string())?;
         let w: Vec<u32> = b[..letras * 8 + une * 16].chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
         let base = half(&b[letras * 8 + une * 16..]);
-        let l = LearningModel::LoadFromFilePath(&HSTRING::from(p.join("laya.onnx").as_path())).map_err(e)?;
-        let d = LearningModelDevice::Create(LearningModelDeviceKind::DirectXHighPerformance).map_err(e)?;
+        let (l, d) = (red.join().map_err(|_| "no se puede abrir")?.map_err(e)?, d.map_err(e)?);
         let s = LearningModelSession::CreateFromModelOnDevice(&l, &d).map_err(e)?;
         let _ = l.Close();
         Ok(Motor { s, f, fila: size - (piezas * D * 2) as u64, largo, fijo, letras: w[..letras * 2].chunks_exact(2).map(|c| [c[0], c[1]]).collect(), une: w[letras * 2..].chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect(), fin: base[fijo * D..].to_vec(), base: base[..fijo * D].to_vec() })
@@ -329,11 +363,36 @@ mod tests {
         assert_eq!(h("pausa", "corta el Discord ya"), None);
         assert_eq!(h("pausa", "corta el Spotify"), Some(Orden::Suena(0)));
     }
+    /// En qué se va el arranque: RUSTY_LAYA=<carpeta>
+    #[test] #[ignore] fn arranque() {
+        let Some(p) = std::env::var_os("RUSTY_LAYA").map(PathBuf::from) else { return };
+        for _ in 0..3 {
+            let mut t = Instant::now();
+            let mut paso = |s: &str| { print!("{s} {} · ", t.elapsed().as_millis()); t = Instant::now(); };
+            let m = LearningModel::LoadFromFilePath(&HSTRING::from(p.join("laya.onnx").as_path())).unwrap(); paso("modelo");
+            let d = LearningModelDevice::Create(LearningModelDeviceKind::DirectXHighPerformance).unwrap(); paso("grafica");
+            let s = LearningModelSession::CreateFromModelOnDevice(&m, &d).unwrap(); paso("sesion");
+            drop((m, d, s)); paso("cerrar");
+            let m = Motor::new(&p).unwrap(); paso("| motor entero");
+            for w in ["hola", "pon la", "sube un poco"] { m.lee(w).unwrap(); paso("lee") }
+            println!();
+        }
+    }
     /// La descarga de verdad, de la release (411 MB). Con USERPROFILE en una carpeta vacía: `cargo test laya_publicada -- --ignored --nocapture`
     #[test] #[ignore] fn laya_publicada() {
         assert!(!here(), "cambia USERPROFILE a una carpeta vacía");
-        println!("{:?}", baja(&|_| {}, &|| false).unwrap());
+        baja(&|_| {}, &|| false).unwrap();
         assert!(here() && FILES.iter().all(|f| place().join(f.0).metadata().unwrap().len() == f.1));
+    }
+    #[test] fn como_le_va() {
+        assert_eq!(parte("si: 6"), Some(Sabe::Bien(6)));
+        assert_eq!(parte("no: lenta 212"), Some(Sabe::Lenta(212)));
+        assert_eq!(parte("no: sin memoria"), Some(Sabe::Mal("sin memoria".into())));
+        assert_eq!(parte("3\tsube\t0\t0.99"), None);
+        // Un tropiezo se vuelve a intentar al rato; una gráfica lenta, no, salvo que al probarla haya ido bien
+        let (ya, luego) = (Duration::from_secs(5), Duration::from_secs(600));
+        assert!(!otra_vez(&Sabe::Mal("x".into()), ya) && otra_vez(&Sabe::Mal("x".into()), luego));
+        assert!(!otra_vez(&Sabe::Lenta(212), luego) && otra_vez(&Sabe::Bien(6), ya));
     }
     /// Lo que ocupa en cada fase, para mirarlo desde fuera: espera entre una y otra.
     #[test] #[ignore] fn lo_que_ocupa() {

@@ -17,7 +17,7 @@ pub enum Paso { Claude, Cuenta, Carpeta, Laya, Voz, Micro }
 pub const PASOS: [Paso; 6] = [Paso::Claude, Paso::Cuenta, Paso::Carpeta, Paso::Laya, Paso::Voz, Paso::Micro];
 use Paso::*;
 #[derive(Clone, PartialEq, Debug, Default)]
-pub enum Est { /** Aún se está mirando. */ #[default] Mira, Bien(String), Falta(String), /** En marcha, y cuánto lleva si se sabe. */ Va(String, Option<f32>), Mal(String) }
+pub enum Est { /** Aún se está mirando. */ #[default] Mira, Bien(String), Falta(String), /** En marcha, y cuánto lleva si se sabe. */ Va(String, Option<f32>), Mal(String), /** Está, pero aquí no sirve: no hay nada que instalar. */ Ojo(String) }
 #[derive(Clone, Default)]
 pub struct Prep { pub est: [Est; 6], /** Seguir solo con lo siguiente. */ pub auto: bool, /** Encender la IA en cuanto esté. */ pub quiere: bool, /** Lo que ya se ha intentado esta vez. */ pub hecho: Vec<Paso> }
 impl Prep {
@@ -76,7 +76,17 @@ fn ver_cuenta() -> Est { claude(&["auth", "status", "--json"]).and_then(|mut c| 
 pub const NEGRA: &str = "En la ventana negra que se ha abierto: si pregunta por colores u otra cosa, Intro. Cuando salga «Trust this folder?», flecha abajo hasta «Yes, I trust this folder» e Intro. Se cierra sola";
 pub const FIATE: &str = "Claude pregunta una vez si te fías de la carpeta donde trabaja. Lo tienes que aceptar tú";
 fn ver_carpeta() -> Est { if crate::oreja::trusted() { Est::Bien("Aceptada".into()) } else { Est::Falta(FIATE.into()) } }
-fn ver_laya() -> Est { if crate::laya::here() { Est::Bien("Descargada".into()) } else { Est::Falta(format!("Opcional. Hace lo sencillo al instante, sin salir de tu PC. {} MB", crate::laya::MEGAS)) } }
+/// Cómo le va a Laya en este PC, no solo si está.
+pub fn va_laya(s: crate::laya::Sabe) -> Est {
+    use crate::laya::Sabe;
+    match s {
+        Sabe::Nada => Est::Bien("Descargada. Aún no se ha usado desde que se abrió la barra".into()),
+        Sabe::Bien(ms) => Est::Bien(format!("Funciona: en tu gráfica decide en {ms} ms")),
+        Sabe::Lenta(ms) => Est::Ojo(format!("Tu gráfica tarda {ms} ms y es demasiado: no se usa. Lo suyo lo hace la IA")),
+        Sabe::Mal(e) => Est::Ojo(format!("No ha podido abrirse en tu gráfica ({e}). Cierra lo que la esté usando y vuelve a probarla")),
+    }
+}
+fn ver_laya() -> Est { if crate::laya::here() { va_laya(crate::laya::sabe()) } else { Est::Falta(format!("Opcional. Hace lo sencillo al instante, sin salir de tu PC. {} MB", crate::laya::MEGAS)) } }
 fn ver_voz() -> Est { if crate::voz::en_casa() { Est::Bien("Instalada".into()) } else { Est::Falta("Para contestar «sí» o «no» y para cuando no haya internet. Windows te pedirá permiso".into()) } }
 fn ver_micro() -> Est { match crate::voz::micro() { Ok(n) => Est::Falta(format!("Se usará {n}. Pulsa y di algo para ver si te oye")), Err(e) => Est::Mal(e) } }
 /// Mira cómo está un paso, en otro hilo.
@@ -87,7 +97,10 @@ pub fn haz(p: Paso) {
     let n = VEZ.load(Relaxed);
     let _ = std::thread::Builder::new().name("prepara".into()).spawn(move || {
         crate::bus::com();
-        let e = match p { Claude => instala(n), Cuenta => entra(n), Carpeta => acepta(n), Laya => crate::laya::baja(&|f| say(Laya, Est::Va(format!("Descargando… {:.0} %", f * 100.0), Some(f))), &|| VEZ.load(Relaxed) != n), Voz => voz(), Micro => crate::voz::prueba(&|l| say(Micro, Est::Va("Di algo, como si hablaras conmigo…".into(), Some(l))), &|| VEZ.load(Relaxed) != n) };
+        let e = match p { Claude => instala(n), Cuenta => entra(n), Carpeta => acepta(n),
+            // Lo que se dice al acabar es cómo le va: lo mira `mira`
+            Laya => crate::laya::baja(&|f| say(Laya, if f < 1.0 { Est::Va(format!("Descargando… {:.0} %", f * 100.0), Some(f)) } else { Est::Va("Probándola en tu gráfica…".into(), None) }), &|| VEZ.load(Relaxed) != n).and(Err(String::new())),
+            Voz => voz(), Micro => crate::voz::prueba(&|l| say(Micro, Est::Va("Di algo, como si hablaras conmigo…".into(), Some(l))), &|| VEZ.load(Relaxed) != n) };
         match e { Ok(t) => say(p, Est::Bien(t)), Err(e) if e.is_empty() => mira(p), Err(e) => say(p, Est::Mal(e)) }
     });
 }
@@ -165,7 +178,7 @@ fn voz() -> R1 {
 // ───────────── Verlo ─────────────
 const PAD: f32 = 12.0;
 fn name(p: Paso) -> &'static str { match p { Claude => "Claude Code", Cuenta => "Tu cuenta de Claude", Carpeta => "Permiso de su carpeta", Laya => "Laya", Voz => "Voz en español de Windows", Micro => "Tu micrófono" } }
-fn verb(p: Paso, e: &Est) -> &'static str { match (p, e) { (Claude, Est::Falta(t)) if t.starts_with("Tienes") => "Actualizar", (Claude | Voz, _) => "Instalar", (Cuenta, _) => "Entrar", (Carpeta, _) => "Abrir", (Laya, _) => "Descargar", (Micro, Est::Mal(_)) => "Abrir ajustes", (Micro, _) => "Probar" } }
+fn verb(p: Paso, e: &Est) -> &'static str { match (p, e) { (Claude, Est::Falta(t)) if t.starts_with("Tienes") => "Actualizar", (Claude | Voz, _) => "Instalar", (Cuenta, _) => "Entrar", (Carpeta, _) => "Abrir", (Laya, Est::Bien(_) | Est::Ojo(_)) => "Probar", (Laya, _) => "Descargar", (Micro, Est::Mal(_)) => "Abrir ajustes", (Micro, _) => "Probar" } }
 /// Una línea para el menú de Ajustes.
 pub fn resumen(p: &Prep) -> String {
     if p.busy() { "En marcha…".into() } else if p.mirando() { "Mirando qué falta…".into() } else if !p.lista() { "Faltan cosas para que funcione".into() } else if p.algo() { "Funciona; hay extras sin instalar".into() } else { "Todo listo".into() }
@@ -182,10 +195,10 @@ pub fn panel(u: &mut Ui, w: f32, h: f32) {
     for s in PASOS {
         if s == Laya || s == Claude { g.text(if s == Claude { "Imprescindible" } else { "Para que vaya mejor" }, r(PAD + 8.0, y, iw, 18.0), 12.0, 600, DIM, 0); y += 24.0 }
         let e = p.es(s);
-        let (icon, col, t) = match e { Est::Mira => (ic::REFRESH_CW, DIM, "Mirando…"), Est::Bien(t) => (ic::CHECK, GREEN, t.as_str()), Est::Falta(t) => (ic::ARROW_DOWN, WHITE, t.as_str()), Est::Va(t, _) => (ic::REFRESH_CW, u.acc, t.as_str()), Est::Mal(t) => (ic::X, ORANGE, t.as_str()) };
+        let (icon, col, t) = match e { Est::Mira => (ic::REFRESH_CW, DIM, "Mirando…"), Est::Bien(t) => (ic::CHECK, GREEN, t.as_str()), Est::Falta(t) => (ic::ARROW_DOWN, WHITE, t.as_str()), Est::Va(t, _) => (ic::REFRESH_CW, u.acc, t.as_str()), Est::Mal(t) | Est::Ojo(t) => (ic::X, ORANGE, t.as_str()) };
         // Cada cosa necesita la de antes: hasta entonces no hay botón
         let wait = s == Cuenta && !p.bien(Claude) || s == Carpeta && !(p.bien(Claude) && p.bien(Cuenta));
-        let b = matches!(e, Est::Falta(_) | Est::Mal(_)) && !wait || s == Micro && matches!(e, Est::Bien(_));
+        let b = matches!(e, Est::Falta(_) | Est::Mal(_)) && !wait || matches!(s, Micro | Laya) && matches!(e, Est::Bien(_) | Est::Ojo(_));
         let tw = iw - 56.0 - if b { 112.0 } else { 16.0 };
         let ph = g.para_h(t, tw, 12.0, 500);
         let bar = if let Est::Va(_, Some(_)) = e { 12.0 } else { 0.0 };
@@ -194,7 +207,7 @@ pub fn panel(u: &mut Ui, w: f32, h: f32) {
         g.disc(q.x + 28.0, q.y + 27.0, 15.0, col.a(0.16));
         g.icon(if matches!(e, Est::Falta(_)) { match s { Micro => ic::MIC, Cuenta => ic::LOCK, Carpeta => ic::FOLDER, Voz => ic::AUDIO_LINES, _ => icon } } else { icon }, q.x + 28.0, q.y + 27.0, 14.0, if wait { DIM } else { col });
         g.text(name(s), r(q.x + 54.0, q.y + 9.0, tw, 19.0), 13.5, 600, if wait { DIM } else { WHITE }, 0);
-        g.para(t, q.x + 54.0, q.y + 28.0, tw, 12.0, 500, if matches!(e, Est::Mal(_)) { ORANGE } else { DIM });
+        g.para(t, q.x + 54.0, q.y + 28.0, tw, 12.0, 500, if matches!(e, Est::Mal(_) | Est::Ojo(_)) { ORANGE } else { DIM });
         if let Est::Va(_, Some(f)) = e { let l = r(q.x + 54.0, q.y + q.h - 13.0, tw, 4.0); g.rect(l, 2.0, wa(0.12)); g.rect(r(l.x, l.y, (l.w * f.clamp(0.0, 1.0)).max(4.0), l.h), 2.0, u.acc) }
         if b { u.label_btn(r(q.x + iw - 104.0, q.y + 11.0, 92.0, 32.0), verb(s, e), A::PrepGo(s as u8)) }
         y += q.h + 6.0;
