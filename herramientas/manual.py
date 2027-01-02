@@ -147,7 +147,7 @@ a{color:#6cc8ff;text-decoration:none}
 '''
 n=len(P)+1
 h=f'<!DOCTYPE html>\n<!-- Manual de Rustydows. Para rehacer el PDF: msedge --headless --no-pdf-header-footer --print-to-pdf=Rustydows-Manual.pdf manual.html -->\n<html lang="es"><head><meta charset="utf-8"><title>Rustydows: manual</title><style>{css}</style></head><body>\n'
-h+=f'<section class="pag por"><img class="ico" src="../assets/icono.svg" alt=""><h1>Rustydows</h1><p class="lead">Una barra de tareas para Windows 11<br>hecha de islas que se abren</p><div class="isla">Manual <span>Versión 1.12.0</span></div><div class="bar"><img src="@@BAR@@" alt="La barra de Rustydows"></div></section>\n'
+h+=f'<section class="pag por"><img class="ico" src="../assets/icono.svg" alt=""><h1>Rustydows</h1><p class="lead">Una barra de tareas para Windows 11<br>hecha de islas que se abren</p><div class="isla">Manual <span>Versión 1.13.0</span></div><div class="bar"><img src="@@BAR@@" alt="La barra de Rustydows"></div></section>\n'
 for i,(t,l,b) in enumerate(P):
     dots=''.join(f'<i class="{"on" if j==i else ""}"></i>' for j in range(len(P)))
     h+=f'<section class="pag"><header><h1>{t}</h1><p class="lead">{l}</p></header>{b}<div class="pie"><div class="isla"><img src="../assets/icono.svg" alt="">Rustydows</div><div class="isla">{dots}</div><div class="isla">{t}</div><div class="isla">{i+2}<span>de {n}</span></div></div></section>\n'

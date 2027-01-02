@@ -6,7 +6,7 @@ Lo que tiene que saber quien coja Rustydows desde cero, persona o IA. Instalarlo
 
 ## En qué punto está
 
-- **Publicada:** la 1.12.0 (2 de enero de 2027), la misma que hay en `main`. Trae la guía en pantalla (`src/guia.rs`). A quien tenga la 1.1.0 o posterior le sale el aviso; con la 1.0.0 hay que instalarla a mano.
+- **Publicada:** la 1.12.0 (2 de enero de 2027), con la guía en pantalla (`src/guia.rs`). La 1.13.0 (la guía avanza sola y recoloca) está lista y sin publicar. A quien tenga la 1.1.0 o posterior le sale el aviso; con la 1.0.0 hay que instalarla a mano.
 - La 1.11.0 aprende a qué app se refiere cada uno cuando corrige (`src/apodos.rs`). De momento, solo al abrir apps.
 - La 1.10.2 arregla el cambio de modelo. Cambiar de modelo volvía loco el dictado, por dos cosas: se cerraba el oído y hasta que abría el nuevo escuchaba Windows, que entiende cualquier cosa; y el Claude que se cerraba daba por acabada la petición del nuevo. Ahora se relevan (`oreja::toca`) y al que se cierra ya no se le escucha (`Hilo::fuera`).
 - La 1.10.1 tiene a Laya lista antes (2,8 → 1,9 s al pulsar Windows + J) y enseña en Ajustes si funciona en ese PC (`laya::sabe`). Salió de alguien que la tenía y siempre veía Haiku.
@@ -124,9 +124,10 @@ Si se vuelve a enseñar a Laya, sube sus archivos y la licencia a otra release (
 
 - La guía en pantalla con apps de verdad: se ha probado con ventanas de mentira en un escritorio oculto.
 
-**La guía en pantalla, segunda parte**
+**Lo que le falta a la guía en pantalla**
 
-- Que pase sola al siguiente paso al pulsar lo señalado (hoy se pone en verde y espera a «siguiente»), y que recoloque a quien pulse otra cosa.
+- Si se baja por la página, el brillo se queda donde estaba: solo sigue a la ventana entera.
+- Pulsar con el teclado (Intro) no cuenta: hay que decir «siguiente».
 
 **Ideas para ir más rápido**
 

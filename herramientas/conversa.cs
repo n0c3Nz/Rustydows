@@ -8,8 +8,13 @@ class Ventana : Form {
         Text = Path.GetFileNameWithoutExtension(Application.ExecutablePath);
         StartPosition = FormStartPosition.Manual; Bounds = donde;
         BackColor = Text[0] == 'P' ? Color.SteelBlue : Color.DarkOliveGreen;
-        // Algo que señalar y pulsar
-        if (Text[0] == 'C') { int x = 20; foreach (var t in new[] { "Nueva nota", "Guardar", "Ajustes" }) { Controls.Add(new Button { Text = t, Bounds = new Rectangle(x, 20, 130, 36), BackColor = Color.White }); x += 150; } }
+        if (Text[0] == 'C') Pagina("Inicio");
+    }
+    // Algo que señalar y pulsar: tres páginas, una dentro de otra
+    void Pagina(string cual) {
+        Controls.Clear(); int x = 20;
+        var v = cual == "Ajustes" ? new[] { "Volver", "Sonido", "Letra" } : cual == "Sonido" ? new[] { "Volver", "Silenciar avisos" } : cual == "Letra" ? new[] { "Volver", "Letra grande" } : new[] { "Nueva nota", "Guardar", "Ajustes" };
+        foreach (var t in v) { var b = new Button { Text = t, Bounds = new Rectangle(x, 20, 130, 36), BackColor = Color.White }; var q = t; b.Click += delegate { if (q == "Volver") Pagina(cual == "Ajustes" ? "Inicio" : "Ajustes"); else if (q == "Ajustes" || q == "Sonido" || q == "Letra") Pagina(q); }; Controls.Add(b); x += 150; }
     }
     protected override bool ShowWithoutActivation { get { return true; } }
     // Sin foco: que nunca se lo quite a quien esté usando el PC
@@ -20,6 +25,20 @@ static class Conversa {
     [StructLayout(LayoutKind.Sequential)] struct Rect { public int L, T, R, B; }
     delegate bool Cada(IntPtr h, IntPtr l);
     [DllImport("user32.dll")] static extern bool EnumWindows(Cada e, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, Cada e, IntPtr l);
+    [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+    // Como si la persona pulsara ese botón del Cuaderno; a la barra se le dice dónde por un fichero
+    static void Pulsa(string cual, string donde) {
+        EnumWindows((h, l) => {
+            var s = new StringBuilder(99); GetWindowTextW(h, s, 99); if (s.ToString() != "Cuaderno") return true;
+            EnumChildWindows(h, (c, z) => {
+                var t = new StringBuilder(99); GetWindowTextW(c, t, 99); Rect r;
+                if (t.ToString() == cual && GetWindowRect(c, out r)) { Di("la persona pulsa " + cual); File.WriteAllText(donde, (r.L + r.R) / 2 + "," + (r.T + r.B) / 2); Thread.Sleep(90); PostMessageW(c, 0xF5, IntPtr.Zero, IntPtr.Zero); return false; }
+                return true;
+            }, IntPtr.Zero);
+            return true;
+        }, IntPtr.Zero);
+    }
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rect r);
@@ -109,7 +128,7 @@ static class Conversa {
         e["RUSTY_CASA"] = casa;                                     // la sesión de Claude Code sí es la de verdad
         e["RUSTY_SECO"] = "1"; e["RUSTY_MANOS"] = "1";              // lo delicado solo se apunta; mira y pulsa solo en RUSTY_APPS
         e["RUSTY_APPS"] = "Pizarra|" + pizarra + ";Cuaderno|" + cuaderno + ";Terminal|" + cuaderno;
-        e["RUSTY_QUIETO"] = "1"; e["RUSTY_LATERAL"] = "1"; e["RUSTY_RATON"] = Path.Combine(dir, "raton.txt");
+        e["RUSTY_QUIETO"] = "1"; e["RUSTY_LATERAL"] = "1"; e["RUSTY_RATON"] = Path.Combine(dir, "raton.txt"); e["RUSTY_CLIC"] = Path.Combine(dir, "clic.txt");
         // Cada prueba en su subcarpeta (vale la confianza de la de arriba): dos a la vez se pisarian los archivos
         string sola = Path.Combine(confia, "prueba-" + Path.GetFileName(dir.TrimEnd('\\'))); Directory.CreateDirectory(sola);
         e["RUSTY_CARPETA"] = sola; e["RUSTY_DICHO"] = frase; e["RUSTY_VOZ"] = string.Join(";", Array.ConvertAll(frase.Split(';'), _ => wav));
@@ -122,6 +141,9 @@ static class Conversa {
                 if (x.Data.Contains("panicked")) Di(x.Data);
             };
             p.BeginErrorReadLine();
+            // RUSTY_PULSA=12:Ajustes;20:Sonido
+            var pulsa = Environment.GetEnvironmentVariable("RUSTY_PULSA");
+            if (!string.IsNullOrEmpty(pulsa)) { var t = new Thread(() => { foreach (var x in pulsa.Split(';')) { var d = x.Split(':'); while (reloj.Elapsed.TotalSeconds < double.Parse(d[0], System.Globalization.CultureInfo.InvariantCulture)) Thread.Sleep(50); Pulsa(d[1], Path.Combine(dir, "clic.txt")); } }); t.IsBackground = true; t.Start(); }
             if (fotos) { var t = new Thread(() => { try { Fotos(p, Path.Combine(dir, "fotos")); } catch (Exception z) { Di("fotos: " + z.Message); } }); t.IsBackground = true; t.Start(); }
             var antes = "";
             while (!p.HasExited) {

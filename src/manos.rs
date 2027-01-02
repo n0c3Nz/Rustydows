@@ -181,6 +181,8 @@ pub fn about_here(ask: &str) -> bool {
     has(&["pulsa", "pulsale", "pincha", "clic", "click", "marca", "marcame", "desmarca", "escribe", "escribeme", "escribele", "rellena", "rellename", "selecciona", "baja", "bajame", "responde", "respondele", "contesta", "contestale", "envia", "enviale", "enviaselo", "manda", "mandale", "dale", "video", "videos", "pagina", "pestana", "boton", "enlace", "casilla", "formulario", "comentarios", "suscribete", "primero", "segundo", "tercero", "ultimo", "lee", "leeme", "resume", "resumeme", "traduce", "traduceme", "aqui"])
     || ["esta pagina", "esta ventana", "esta web", "esta pestana", "esta app", "esta aplicacion", "este video", "este texto", "este correo", "este documento", "este mensaje", "este articulo", "en pantalla", "que pone", "que estoy viendo", "tengo delante", "tengo abiert"].iter().any(|k| p.contains(k))
 }
+/// Lo mismo, pero solo el texto: para ver si algo sigue a la vista sin molestar a Claude.
+pub fn vista(turn: u32) -> String { let (tx, rx) = channel(); put(Msj::Vista(turn, tx)); rx.recv_timeout(Duration::from_millis(1500)).unwrap_or_default() }
 /// Lo que hay en la ventana de delante, o nada si tarda o no es de las que se tocan sin preguntar.
 pub fn peek(turn: u32) -> String {
     let (tx, rx) = channel();
@@ -715,9 +717,11 @@ impl Manos {
     } }
     /// Hace brillar algo para que lo pulse la persona. Aquí no se pulsa nada, así que tampoco se pregunta.
     fn senala(&mut self, p: &Pide, n: Option<u32>, at: Option<(i32, i32)>, c: &crate::guia::Cartel) -> std::result::Result<Fin, Fin> { unsafe {
+        let (mut nombre, mut campo) = (String::new(), false);
         let q = match (n, at) {
             (Some(n), _) => {
-                let (el, name, _) = self.get(n)?;
+                let (el, name, k) = self.get(n)?;
+                (nombre, campo) = (name.clone(), matches!(UIA_CONTROLTYPE_ID(k), UIA_EditControlTypeId | UIA_DocumentControlTypeId));
                 self.say(p, format!("Señalar «{}»", long(&name, 40)));
                 self.front(p)?;
                 if el.CurrentIsOffscreen().is_ok_and(|b| b.as_bool()) { if let Ok(s) = el.GetCurrentPatternAs::<IUIAutomationScrollItemPattern>(UIA_ScrollItemPatternId) { let _ = s.ScrollIntoView(); nap(150) } }
@@ -735,8 +739,8 @@ impl Manos {
         let f = shell::frame(self.w);
         let q = [q[0].max(f[0]), q[1].max(f[1]), q[2].min(f[2]), q[3].min(f[3])];
         if q[2] - q[0] < 3 || q[3] - q[1] < 3 { return Err("Eso no se ve ahora en la pantalla: baja o sube con «rueda» y mira otra vez".into()) }
-        post(Msg::Ia(Ev::Senal(p.turn, Box::new(crate::guia::Cartel { q: Some(q), w: self.w, ..c.clone() }))));
-        Ok(Fin::Bien("Ya lo ve señalado. Ahora le toca a él: no lo pulses tú. Cuando diga «siguiente», mira la ventana otra vez y señala el paso que toque".into()))
+        post(Msg::Ia(Ev::Senal(p.turn, Box::new(crate::guia::Cartel { q: Some(q), w: self.w, nombre, campo, ..c.clone() }))));
+        Ok(Fin::Bien("Ya lo ve señalado. Ahora le toca a él: no lo pulses tú ni sigas mirando. Cuando lo pulse, la barra te avisa con [Guía] y sigues. Contesta solo qué tiene que hacer, en pocas palabras".into()))
     } }
     /// Un clic de verdad. Solo si lo que hay en ese punto es de la ventana, y el puntero vuelve a donde estaba.
     fn click(&self, at: POINT, how: Clic) -> Res<()> { unsafe {

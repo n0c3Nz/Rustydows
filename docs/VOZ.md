@@ -76,6 +76,8 @@ Las funciones están en `ia::tools`, se leen en `ia::read` y se cumplen en `App:
 
 Cuando alguien pide que le enseñen («enséñame cómo…», «guíame», «¿dónde se cambia…?»), la barra se lo recuerda a Claude en el mismo mensaje (`guia::recuerda`). Con las instrucciones solas no bastaba: Haiku a veces contestaba de memoria («pulsa Ctrl+S») sin mirar la ventana. Hasta cinco minutos después de señalar algo, «siguiente», «ya está» y parecidas son el paso siguiente (`guia::sigue`) y van a Claude; si no, «siguiente» es la canción y «ya está» cierra el micro.
 
+Mientras hay algo señalado, la barra mira cada 60 ms si se ha pulsado (`App::guia_mira`, `Guia::mira`). Al acertar espera 0,6 s, mira la ventana y se lo manda todo junto a Claude con `[Guía]` (`guia::cuenta`): así se ahorra el «mirar» y el paso siguiente sale en 1,5 s, o en 3,3 s si el micro ya estaba cerrado. Si se pulsa otra cosa del mismo programa, primero comprueba ella sola si lo señalado sigue a la vista; solo si ya no está avisa a Claude. El nombre del botón pulsado no pasa por `manos::said`: no lo ha dicho la persona y no puede valer como permiso.
+
 No hay una función genérica para mandar varios pasos juntos, y es a propósito: varias llamadas en una misma respuesta ya van seguidas, y así la primera empieza antes.
 
 ## Añadir una frase que hoy acaba en Claude
