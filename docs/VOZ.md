@@ -72,6 +72,9 @@ Las funciones están en `ia::tools`, se leen en `ia::read` y se cumplen en `App:
 - **`ventana`**: maximizar, restaurar, pantalla completa y demás, por el nombre de la app, sin pedir antes la lista.
 - **`ajuste`**: 21 páginas de la Configuración de Windows (`llano::AJUSTES`).
 - **`atajo`**: 26 combinaciones con nombre (`llano::ATAJOS`), con texto detrás si hace falta. «Busca precio en esta página» es una sola llamada. `ia::pasos` la reparte en pasos sueltos que pasan por los mismos permisos.
+- **`indicar`**: enseñar sin tocar. Señala algo de la ventana (con el modo libre) o pone un cuadro suelto. Lo dibuja `guia.rs`.
+
+Cuando alguien pide que le enseñen («enséñame cómo…», «guíame», «¿dónde se cambia…?»), la barra se lo recuerda a Claude en el mismo mensaje (`guia::recuerda`). Con las instrucciones solas no bastaba: Haiku a veces contestaba de memoria («pulsa Ctrl+S») sin mirar la ventana. Hasta cinco minutos después de señalar algo, «siguiente», «ya está» y parecidas son el paso siguiente (`guia::sigue`) y van a Claude; si no, «siguiente» es la canción y «ya está» cierra el micro.
 
 No hay una función genérica para mandar varios pasos juntos, y es a propósito: varias llamadas en una misma respuesta ya van seguidas, y así la primera empieza antes.
 

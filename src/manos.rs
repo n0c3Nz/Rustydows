@@ -51,6 +51,8 @@ pub enum Op {
     /// Dónde, hacia abajo, cuántas veces.
     Rueda(Option<u32>, bool, u8),
     Esperar(u8),
+    /// Enseñárselo a la persona sin tocarlo.
+    Senala(Option<En>, Option<(i32, i32)>, crate::guia::Cartel),
 }
 impl Op {
     /// Lo que se ve mientras se hace, antes de saber el nombre de lo que toca.
@@ -70,6 +72,7 @@ impl Op {
             Op::Arrastrar(Sitio::Cosa(En::S(a)), _) => ("o_dedo", format!("Arrastrar «{}»", cut(a))),
             Op::Arrastrar(..) => ("o_dedo", "Arrastrar".into()),
             Op::Esperar(s) => ("reloj", format!("Esperar {s} s")),
+            Op::Senala(_, _, c) => ("o_dedo", format!("Señalar: {}", cut(&c.texto))),
         }
     }
 }
@@ -390,7 +393,7 @@ impl Manos {
         // Con otra petición puede haber empezado de cero: lo primero se le cuenta entero
         if p.turn != self.turn { if self.turn < PRIMERA.load(Relaxed) { self.known = 0 } self.turn = p.turn; self.last.clear() }
         // Un nombre se cambia por su número: si hay que preguntar, después se pulsará justo lo que se enseñó
-        if let Op::Pulsar(Some(En::S(n)), ..) | Op::Escribir(Some(En::S(n)), ..) = &p.op { let (n, field) = (n.clone(), matches!(p.op, Op::Escribir(..))); self.window(None)?; self.sure_of()?; let k = self.named(p, &n, field)?; if let Op::Pulsar(e, ..) | Op::Escribir(e, ..) = &mut p.op { *e = Some(En::N(k)) } }
+        if let Op::Pulsar(Some(En::S(n)), ..) | Op::Escribir(Some(En::S(n)), ..) | Op::Senala(Some(En::S(n)), ..) = &p.op { let (n, field) = (n.clone(), matches!(p.op, Op::Escribir(..))); self.window(None)?; self.sure_of()?; let k = self.named(p, &n, field)?; if let Op::Pulsar(e, ..) | Op::Escribir(e, ..) | Op::Senala(e, ..) = &mut p.op { *e = Some(En::N(k)) } }
         if let Op::Arrastrar(a, b) = &mut p.op {
             let v: Vec<Option<String>> = [&*a, &*b].map(|s| match s { Sitio::Cosa(En::S(n)) => Some(n.clone()), _ => None }).into();
             if v.iter().any(|v| v.is_some()) {
@@ -415,6 +418,7 @@ impl Manos {
             Op::Escribir(n, text, wipe, enter) => { let t = self.window(None)?; if n.is_none() { self.sure_of()? } self.write(p, t, match n { Some(En::N(n)) => Some(*n), _ => None }, text, *wipe, *enter) }
             Op::Tecla(k, name, times) => { let t = self.window(None)?; self.sure_of()?; self.key(p, t, k, name, *times) }
             Op::Arrastrar(a, b) => { let t = self.window(None)?; self.sure_of()?; self.drag(p, t, a, b) }
+            Op::Senala(n, at, c) => { self.window(None)?; self.senala(p, match n { Some(En::N(n)) => Some(*n), _ => None }, *at, c) }
             Op::Rueda(n, down, times) => { self.window(None)?; self.wheel(p, *n, *down, *times) }
         }
     }
@@ -708,6 +712,31 @@ impl Manos {
         self.click(at, how)?;
         self.foto = None;
         Ok(Fin::Bien(self.after(p, "Hecho", link)?))
+    } }
+    /// Hace brillar algo para que lo pulse la persona. Aquí no se pulsa nada, así que tampoco se pregunta.
+    fn senala(&mut self, p: &Pide, n: Option<u32>, at: Option<(i32, i32)>, c: &crate::guia::Cartel) -> std::result::Result<Fin, Fin> { unsafe {
+        let q = match (n, at) {
+            (Some(n), _) => {
+                let (el, name, _) = self.get(n)?;
+                self.say(p, format!("Señalar «{}»", long(&name, 40)));
+                self.front(p)?;
+                if el.CurrentIsOffscreen().is_ok_and(|b| b.as_bool()) { if let Ok(s) = el.GetCurrentPatternAs::<IUIAutomationScrollItemPattern>(UIA_ScrollItemPatternId) { let _ = s.ScrollIntoView(); nap(150) } }
+                el.CurrentBoundingRectangle().map(rect).map_err(|_| "Eso ya no está: mira la ventana otra vez")?
+            }
+            (None, Some(at)) => {
+                let f = self.foto.as_ref().filter(|f| f.w == self.w && f.at == shell::frame(self.w)).ok_or("Hace falta una imagen reciente de esta ventana: pídela con «mirar»")?;
+                let (x, y) = (f.at[0] + (at.0 as f64 * f.k) as i32, f.at[1] + (at.1 as f64 * f.k) as i32);
+                self.front(p)?;
+                [x - 22, y - 22, x + 22, y + 22]
+            }
+            _ => return Err("Falta el número, el nombre o el punto".into())
+        };
+        // Solo la parte que se ve
+        let f = shell::frame(self.w);
+        let q = [q[0].max(f[0]), q[1].max(f[1]), q[2].min(f[2]), q[3].min(f[3])];
+        if q[2] - q[0] < 3 || q[3] - q[1] < 3 { return Err("Eso no se ve ahora en la pantalla: baja o sube con «rueda» y mira otra vez".into()) }
+        post(Msg::Ia(Ev::Senal(p.turn, Box::new(crate::guia::Cartel { q: Some(q), w: self.w, ..c.clone() }))));
+        Ok(Fin::Bien("Ya lo ve señalado. Ahora le toca a él: no lo pulses tú. Cuando diga «siguiente», mira la ventana otra vez y señala el paso que toque".into()))
     } }
     /// Un clic de verdad. Solo si lo que hay en ese punto es de la ventana, y el puntero vuelve a donde estaba.
     fn click(&self, at: POINT, how: Clic) -> Res<()> { unsafe {

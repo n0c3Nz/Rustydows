@@ -164,6 +164,8 @@ impl Voc {
     }
     /// Entiende una frase entera, con una o varias órdenes.
     pub fn parse(&self, text: &str) -> Option<Vec<Orden>> {
+        // Con una guía a la vista, «siguiente» es el paso: lo enseña Claude
+        if crate::guia::sigue(&[text]) { return None }
         // Lo que apunta texto libre se queda con sus mayúsculas y sus «y»
         if let Some(o) = ordenes::parse(text, self.now, &self.raw, self.put) { return Some(vec![o]) }
         if self.manos { if let Some((q, e)) = crate::gesto::busca(text) { return Some(vec![Orden::Busca(q, e)]) } }

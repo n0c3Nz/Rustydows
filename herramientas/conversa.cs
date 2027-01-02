@@ -8,6 +8,8 @@ class Ventana : Form {
         Text = Path.GetFileNameWithoutExtension(Application.ExecutablePath);
         StartPosition = FormStartPosition.Manual; Bounds = donde;
         BackColor = Text[0] == 'P' ? Color.SteelBlue : Color.DarkOliveGreen;
+        // Algo que señalar y pulsar
+        if (Text[0] == 'C') { int x = 20; foreach (var t in new[] { "Nueva nota", "Guardar", "Ajustes" }) { Controls.Add(new Button { Text = t, Bounds = new Rectangle(x, 20, 130, 36), BackColor = Color.White }); x += 150; } }
     }
     protected override bool ShowWithoutActivation { get { return true; } }
     // Sin foco: que nunca se lo quite a quien esté usando el PC
@@ -46,6 +48,13 @@ static class Conversa {
         Directory.CreateDirectory(dir);
         foreach (var f in Directory.GetFiles(dir, "*.png")) File.Delete(f);
         var barra = IntPtr.Zero;
+        // Lo que señala la guía, que ocupa la pantalla entera: una foto de vez en cuando, solo de esa capa
+        var guia = new Thread(() => { try { for (int n = 0; !p.HasExited; n++) { EnumWindows((h, l) => {
+            uint q; GetWindowThreadProcessId(h, out q); Rect b;
+            if (q != p.Id || !IsWindowVisible(h) || !GetWindowRect(h, out b) || b.B - b.T < 1000) return true;
+            using (var m = new Bitmap(b.R - b.L, b.B - b.T)) { using (var g = Graphics.FromImage(m)) { var dc = g.GetHdc(); PrintWindow(h, dc, 2); g.ReleaseHdc(dc); } m.Save(Path.Combine(dir, "guia-" + n + "-" + h + ".png")); }
+            return true; }, IntPtr.Zero); Thread.Sleep(1500); } } catch { } });
+        guia.IsBackground = true; guia.Start();
         while (!p.HasExited) {
             Rect r;
             if (barra == IntPtr.Zero) {

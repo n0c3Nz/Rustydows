@@ -124,12 +124,14 @@ pub fn corrige(w: &[String]) -> bool {
 pub fn basta(w: &[String]) -> bool { all(w, &["para", "parate", "stop", "alto", "quieto", "cancela", "cancelalo", "dejalo", "basta", "olvidalo", "detente", "espera", "esperate"], &["ya", "no", "un", "momento", "segundo", "todo", "vale", "eso", "lo", "por", "favor", "porfa", "claude", "nono", "quieta", "asi", "nada", "y"]) }
 /// Se despide: ya no hace falta seguir escuchando.
 pub fn adios(w: &[String]) -> bool {
+    // En mitad de una guía, «ya está» es «ya lo he pulsado»
+    if crate::guia::sigue(w) { return false }
     let f = bare(w).join(" ");
     all(w, &["gracias", "adios"], &["muchas", "vale", "perfecto", "genial", "ya", "esta", "eso", "es", "todo", "nada", "mas", "claude", "muy", "bien", "ok", "listo", "pues", "hasta", "luego", "y", "no"])
     || ["eso es todo", "nada mas", "no nada mas", "ya esta", "vale ya esta", "hasta luego", "deja de escuchar", "deja de escucharme", "ya puedes cerrar", "cierra el micro"].contains(&f.as_str())
 }
 /// Un «vale» o un «genial»: no pide nada.
-pub fn vale(w: &[String]) -> bool { bare(w).iter().all(|w| fill(w) || matches!(w.as_str(), "perfecto" | "genial" | "ok" | "okay" | "bien" | "guay" | "muy" | "eso" | "es" | "asi" | "si" | "exacto" | "claro" | "ahi" | "mola" | "hala" | "jaja" | "claude" | "esta")) }
+pub fn vale(w: &[String]) -> bool { !crate::guia::sigue(w) && bare(w).iter().all(|w| fill(w) || matches!(w.as_str(), "perfecto" | "genial" | "ok" | "okay" | "bien" | "guay" | "muy" | "eso" | "es" | "asi" | "si" | "exacto" | "claro" | "ahi" | "mola" | "hala" | "jaja" | "claude" | "esta")) }
 pub fn manda(w: &str) -> bool { verb(w) || matches!(w, "haz" | "hazme" | "hazlo" | "crea" | "creame" | "ejecuta" | "lanza" | "conecta" | "conectate" | "conectalo" | "conectala" | "entra" | "ve" | "vete" | "pulsa" | "pulsale" | "dale" | "descarga" | "descargame" | "reproduce" | "cambia" | "cambiale" | "borra" | "borralo" | "guarda" | "guardalo" | "copia" | "copialo" | "pega" | "pegalo" | "selecciona" | "ensename" | "muestrame" | "cuentame" | "resume" | "resumeme" | "traduce" | "traducelo" | "lee" | "leeme" | "apaga" | "enciende" | "vuelve" | "arrastra" | "arrastralo" | "junta" | "juntalos" | "ordena" | "compara" | "mira" | "comprueba" | "instala" | "arranca" | "escucha" | "llama" | "rellena" | "marca" | "sigue" | "termina" | "agranda" | "deja" | "dejalo" | "trae" | "traeme" | "abrelo" | "abrela" | "abrelos" | "cierralo" | "cierrala" | "ponle" | "ponerlo" | "metelo" | "mete" | "saca" | "tradúceme") }
 /// Solo cuenta el motivo, sin pedir nada: «que no lo veo», «porque me llaman», «para verlo mejor».
 pub fn porque(w: &[&str]) -> bool {

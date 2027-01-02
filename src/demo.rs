@@ -235,6 +235,14 @@ let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap
             let mut s = state(); s.cfg.ia = true; s.cfg.ia_libre = true; s.cfg.ia_turbo = true; s.cfg.ia_modelo = "claude-sonnet-5-6".into(); s.cfg.voice = true; let mut bar = Bar::new(w, h); bar.panel = Some(P::AjClaude);
             for _ in 0..2 { let _ = g.shot(8, 8, dpi, &format!("{dir}/_.bmp"), || for _ in 0..120 { bar.draw(&g, &s, &a, 0.016); }); }
             g.shot((w * dpi / 96.0) as u32, (h * dpi / 96.0) as u32, dpi, &format!("{dir}/i_libre_ajuste.bmp"), || { wallpaper(&g, w, h); bar.draw(&g, &s, &a, 0.0); })?;
+            {
+                use crate::guia::Cartel;
+                let c = |t: &str, p: &str, q: Option<[i32; 4]>, zona: (f32, f32)| Cartel { texto: t.into(), para: p.into(), q, zona, ..Default::default() };
+                let bot = |g: &Gfx, q: [i32; 4], t: &str| { let q = r(q[0] as f32, q[1] as f32, (q[2] - q[0]) as f32, (q[3] - q[1]) as f32); g.rect(q, 6.0, Col::hex(0x3A3F4B)); g.text(t, q, 13.0, 500, WHITE, 1) };
+                let (q1, q2, q3) = ([300, 120, 420, 152], [60, 330, 180, 362], [760, 200, 880, 232]);
+                g.shot(1440, 810, dpi, &format!("{dir}/g_guia.bmp"), || { wallpaper(&g, 960.0, 540.0); g.rect(r(40.0, 40.0, 880.0, 420.0), 10.0, Col::hex(0x23262E)); bot(&g, q1, "Ajustes de voz"); crate::guia::muestra(&g, ACCENTS[0], 960.0, 540.0, &[c("Pulsa «Ajustes de voz»", "Ahí se elige el micro con el que te oyen los demás.", Some(q1), (0.0, 0.0))]) })?;
+                g.shot(1440, 810, dpi, &format!("{dir}/g_varias.bmp"), || { wallpaper(&g, 960.0, 540.0); g.rect(r(40.0, 40.0, 880.0, 420.0), 10.0, Col::hex(0x23262E)); bot(&g, q1, "Micrófono"); bot(&g, q2, "Volumen"); bot(&g, q3, "Guardar"); crate::guia::muestra(&g, ACCENTS[1], 960.0, 540.0, &[c("Elige tu micro", "", Some(q1), (0.0, 0.0)), c("Sube el volumen", "Solo si te oyen flojito.", Some(q2), (0.0, 0.0)), c("Guarda los cambios", "", Some(q3), (0.0, 0.0)), c("Saca la pizza a las nueve", "", None, (1.0, 0.0))]) })?;
+            }
             g.shot(900, 260, dpi, &format!("{dir}/i_dedo.bmp"), || { wallpaper(&g, 600.0, 174.0); for (k, t) in [0.2f32, 0.36, 0.5, 1.2].into_iter().enumerate() { let q = r(30.0 + 145.0 * k as f32, 60.0, 100.0, 34.0); g.rect(q, 6.0, WHITE.a(0.9)); crate::overlay::paint(&g, ACCENTS[0], (q.cx() - 60.0 * (1.0 - (t / 0.34).min(1.0)), q.cy()), q, t, 0.34, 1.0) } })?;
         }
         let mut s = state(); s.ctx = cx(&s, (760.0, 420.0), false); snap("k_lista", &s, Some(P::Launcher), (800.0, 470.0), None)?;

@@ -15,6 +15,8 @@ pub static PANELS: AtomicBool = AtomicBool::new(true);
 /// Win + J: hablarle a la barra mientras se mantiene.
 /// Claude está haciendo algo: Escape lo para (y sigue llegando a quien la espere).
 pub static ESC: AtomicBool = AtomicBool::new(false);
+/// Hay algo señalado en pantalla: Escape lo quita.
+pub static GUIA: AtomicBool = AtomicBool::new(false);
 pub static VOICE: AtomicBool = AtomicBool::new(true);
 /// Alt + Tab es nuestro, y si se está usando ahora.
 pub static ALTTAB: AtomicBool = AtomicBool::new(false);
@@ -91,7 +93,7 @@ unsafe extern "system" fn hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT { unsafe
             if down { KEYS.fetch_add(1, Relaxed); LAST.store(k.time, Relaxed) }
             let win = k.vkCode == VK_LWIN.0 as u32 || k.vkCode == VK_RWIN.0 as u32;
             if !down { HELD.store(0, Relaxed); if (win || k.vkCode == 0x4A) && TALK.swap(false, Relaxed) { post(Msg::Talk(false)) } }
-            if down && k.vkCode == VK_ESCAPE.0 as u32 && ESC.load(Relaxed) { post(Msg::IaStop) }
+            if down && k.vkCode == VK_ESCAPE.0 as u32 && (ESC.load(Relaxed) || GUIA.load(Relaxed)) { post(Msg::IaStop) }
             let vk = VIRTUAL_KEY(k.vkCode as u16);
             if VOL.load(Relaxed) { if let Some(d) = match vk { VK_VOLUME_UP => Some(1), VK_VOLUME_DOWN => Some(-1), VK_VOLUME_MUTE => Some(0), _ => None } { if down { let again = HELD.swap(k.vkCode, Relaxed) == k.vkCode; if d != 0 || !again { post(Msg::VolKey(d)) } } return LRESULT(1) } }
             // Alt sigue llegando a la ventana de debajo; el toque de 0xE8 evita que lo tome por «abre tu menú»

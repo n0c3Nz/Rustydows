@@ -184,7 +184,7 @@ fn leida(v: &[&str], now: &[&str]) -> bool { now.starts_with(v) && match now[v.l
 /// Acaba en algo que anuncia lo que decide: «un poquito más…», «en la…».
 fn abierta(t: &str) -> bool { let v: Vec<&str> = t.split(' ').collect(); motivo(&v).is_none() && v.last().is_some_and(|w| matches!(*w, "mas" | "menos" | "muy" | "bien" | "al" | "a" | "en" | "de" | "del" | "con" | "el" | "la" | "los" | "las" | "lo" | "otra" | "otro" | "esta" | "este" | "mitad" | "parte" | "lado" | "y")) }
 /// Merece la pena adelantarla: no es un texto que copiar ni una pregunta.
-pub fn merece(w: &[String]) -> bool {
+pub fn merece(w: &[String]) -> bool { if crate::guia::sigue(w) { return false }
     let f = crate::directo::flat(&w.join(" "));
     let v: Vec<&str> = f.split(' ').collect();
     v.len() >= 3 && !v.iter().take(4).any(|w| ["apunt", "anot", "escrib", "dile", "diles", "manda", "envia", "respond", "contest", "pregunt", "busca", "traduc", "resum", "explic", "cuent", "cuanto", "cuando", "quien", "dime", "comand", "encarg"].iter().any(|k| w.starts_with(k)))

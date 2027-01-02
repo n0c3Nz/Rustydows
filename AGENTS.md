@@ -103,6 +103,7 @@ La carpeta de ajustes es de la persona: no la borres sin preguntar.
 | `src/encargos.rs`, `src/navega.rs` | Encargos: un Claude aparte por cada uno, con un navegador sin ventana y sin sesiones manejado por una tubería (CDP). Solo páginas públicas (`public`) |
 | `src/burbuja.rs` | Los avisos en una esquina mientras un juego tapa la barra |
 | `src/manos.rs` | El modo libre: ver una ventana (UI Automation, texto o foto) y pulsar, escribir, desplazar y arrastrar. Los frenos (`deal`, botones delicados, contraseñas) viven aquí, no en las instrucciones a Claude |
+| `src/guia.rs` | Enseñar en la pantalla: lo que brilla, los cuadros, dónde caben y cuándo «siguiente» es el paso de la guía. No recibe clics |
 | `src/mando.rs` | Si una orden de terminal es inofensiva, corriente o seria |
 | `src/corre.rs` | Las órdenes sin ventana: en qué se ejecutan, el tiempo máximo y lo que sacan |
 | `src/vida.rs` | Lo que se mueve en la isla: la onda, las palabras según llegan y el visto que se traza |

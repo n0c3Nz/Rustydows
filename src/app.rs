@@ -49,6 +49,7 @@ const T_FULL: usize = 10;
 const T_ALT: usize = 11;
 const T_DIR: usize = 12;
 const T_ESPERA: usize = 13;
+const T_GUIA: usize = 14;
 const PREPARADO: &str = "\n\n[Preparado] Va a hablar. Contesta «Listo».";
 /// Lo que tarda la barra en irse sobre un juego.
 const LEAVE: f64 = 0.15;
@@ -170,7 +171,7 @@ pub struct App {
     /// Claude: número de la petición, a quién contestar cuando estén las ventanas (y su paso) y los marcos encendidos.
     /** Lo que se está diciendo en directo. */ dir: Option<Directo>,
     /** Lo que había hecho la barra al cerrarse la conversación con Claude aún a lo suyo: petición, órdenes y frase. */ antes: (u32, Vec<(ia::Haz, String, bool)>, String),
-    ia_n: u32, /** Escucha Claude, no el reconocedor de Windows. */ ear: bool, trust_asked: bool, /** Ya se le ha dicho que se oyen los altavoces. */ altos: bool, /** Está en marcha el reloj de la pantalla completa. */ guard: bool, ia_tx: Option<(ia::Reply, usize)>, halos: Vec<crate::overlay::Halo>, dedo: Option<crate::overlay::Dedo>,
+    ia_n: u32, /** Escucha Claude, no el reconocedor de Windows. */ ear: bool, trust_asked: bool, /** Ya se le ha dicho que se oyen los altavoces. */ altos: bool, /** Está en marcha el reloj de la pantalla completa. */ guard: bool, ia_tx: Option<(ia::Reply, usize)>, halos: Vec<crate::overlay::Halo>, dedo: Option<crate::overlay::Dedo>, /** Lo que la IA está enseñando, por pantalla. */ guias: Vec<crate::guia::Guia>,
     /// Ventanas que ocupan toda la pantalla: dónde están y qué tamaño tenían (en puntos), para devolvérselo al sacarlas.
     grown: HashMap<isize, (I4, [f32; 2])>,
     mv: Option<Moving>, ov: Option<Overlay>, before: shell::Before,
@@ -231,7 +232,7 @@ impl App {
         if let Some(a) = &audio { (st.vol, st.mute) = a.get(); st.out_name = a.name.clone() }
         // La sesión anterior solo cuenta si el PC se reinició entre medias
         let prev = load::<(u64, Vec<Placed>)>("sesion.json").filter(|s| s.0.abs_diff(boot_min()) > 3).map(|s| s.1).unwrap_or_default();
-        let mut app = App { main, inst, g, st, a: Assets::default(), bars: vec![], rx, audio, media: mt, sys: s1, notif: n1, icon: i1, asked: HashSet::new(), ids: HashMap::new(), press: None, prev_fg: 0, last_frame: Instant::now(), seen: HashSet::new(), first_notifs: true, dirty_cfg: dirty, dirty_note: false, prev_session: prev, ticks: 0, keep, toast_id: 0, lvl_on: false, quiet: false, frames: 0, queue: Default::default(), solo: 0, wait: None, voc: None, call_fast: false, typing: None, hushed: false, hung: false, dir: None, antes: Default::default(), ia_n: 0, ear: false, trust_asked: false, altos: false, guard: false, ia_tx: None, halos: vec![], dedo: None, shots: Shots::default(), fxs: vec![], spare: None, trail: None, mute: HashMap::new(), pace: 1, mid: None, gx_on: false, music: false, beat_at: Instant::now(), heard: None, burs: vec![], loud: None, banned: false, foto: None, by: None, enc_n: 0, go_note: None, alt: None, alt_on: false, alt_quick: None, first: false, recent: vec![], grown: HashMap::new(), melt: None, wall: None, gallery: None, shaders: vec![], compiling: false, mv: None, ov: None, was: None, before: vec![], tray_menu: false };
+        let mut app = App { main, inst, g, st, a: Assets::default(), bars: vec![], rx, audio, media: mt, sys: s1, notif: n1, icon: i1, asked: HashSet::new(), ids: HashMap::new(), press: None, prev_fg: 0, last_frame: Instant::now(), seen: HashSet::new(), first_notifs: true, dirty_cfg: dirty, dirty_note: false, prev_session: prev, ticks: 0, keep, toast_id: 0, lvl_on: false, quiet: false, frames: 0, queue: Default::default(), solo: 0, wait: None, voc: None, call_fast: false, typing: None, hushed: false, hung: false, dir: None, antes: Default::default(), ia_n: 0, ear: false, trust_asked: false, altos: false, guard: false, ia_tx: None, halos: vec![], dedo: None, guias: vec![], shots: Shots::default(), fxs: vec![], spare: None, trail: None, mute: HashMap::new(), pace: 1, mid: None, gx_on: false, music: false, beat_at: Instant::now(), heard: None, burs: vec![], loud: None, banned: false, foto: None, by: None, enc_n: 0, go_note: None, alt: None, alt_on: false, alt_quick: None, first: false, recent: vec![], grown: HashMap::new(), melt: None, wall: None, gallery: None, shaders: vec![], compiling: false, mv: None, ov: None, was: None, before: vec![], tray_menu: false };
         // Solo en compilaciones de desarrollo: un icono de bandeja de prueba, "hwnd,uid,mensaje"
         #[cfg(debug_assertions)]
         if let Ok(v) = std::env::var("RUSTY_BANDEJA") { let n: Vec<isize> = v.split(',').filter_map(|x| x.parse().ok()).collect(); if let [h, u, c] = n[..] { app.st.tray.push(TrayIcon { hwnd: h, uid: u as u32, cb: c as u32, tip: "Prueba".into(), icon: "campana".into(), ..Default::default() }) } }
@@ -301,7 +302,7 @@ impl App {
     /// ¿Reserva sitio en el escritorio? La copia de pruebas, solo si se le pide.
     fn books(&self) -> bool { !self.keep || (cfg!(debug_assertions) && std::env::var("RUSTY_RESERVA").is_ok()) }
     pub fn dirty(&mut self) { for b in &mut self.bars { b.need = true } for u in &mut self.burs { u.need = true } if let Some(c) = &mut self.mid { c.need = true } }
-    pub fn animating(&self) -> bool { self.burs.iter().any(|u| u.need) || self.bars.iter().any(|b| b.out != Out::Going && (b.need || b.tick)) || self.mid.as_ref().is_some_and(|c| c.need) || (self.alt_on && self.alt.as_ref().is_some_and(|c| c.need)) || self.ov.as_ref().is_some_and(|o| o.need) || !self.halos.is_empty() || self.dedo.as_ref().is_some_and(|d| d.busy()) || self.melt.is_some() || !self.fxs.is_empty() || self.trail.as_ref().is_some_and(|t| t.busy()) }
+    pub fn animating(&self) -> bool { self.burs.iter().any(|u| u.need) || self.bars.iter().any(|b| b.out != Out::Going && (b.need || b.tick)) || self.mid.as_ref().is_some_and(|c| c.need) || (self.alt_on && self.alt.as_ref().is_some_and(|c| c.need)) || self.ov.as_ref().is_some_and(|o| o.need) || !self.halos.is_empty() || self.guias.iter().any(|u| u.need) || self.dedo.as_ref().is_some_and(|d| d.busy()) || self.melt.is_some() || !self.fxs.is_empty() || self.trail.as_ref().is_some_and(|t| t.busy()) }
 
     /// Aviso por el que hay que esperar si la gráfica sigue con la imagen anterior; con tope, por si nunca contesta.
     /// En plena animación no: ahí conviene dejar ya encargada la imagen siguiente, que si no salen la mitad.
@@ -378,6 +379,7 @@ impl App {
         }
         { let (g, st, a) = (&self.g, &self.st, &self.a); self.burs.retain_mut(|u| !u.need || match u.draw(g, st, a) { None => false, Some(ok) => { lost |= !ok; true } }) }
         if !self.halos.is_empty() { let (g, c) = (&self.g, ACCENTS[self.st.cfg.accent as usize % 8]); self.halos.retain_mut(|h| match h.draw(g, c) { None => false, Some(ok) => { lost |= !ok; true } }) }
+        { let (g, c) = (&self.g, ACCENTS[self.st.cfg.accent as usize % 8]); for u in self.guias.iter_mut().filter(|u| u.need) { lost |= !u.draw(g, c) } }
         if self.dedo.as_ref().is_some_and(|d| d.busy()) { let (g, c) = (&self.g, ACCENTS[self.st.cfg.accent as usize % 8]); match self.dedo.as_mut().and_then(|d| d.draw(g, c)) { None => self.dedo = None, Some(ok) => lost |= !ok } }
         if let Some(o) = self.ov.as_mut().filter(|o| o.need) { lost |= !o.draw(&self.g, ACCENTS[self.st.cfg.accent as usize % 8]) }
         if let Some(c) = self.mid.as_mut().filter(|c| c.need) { { let t = Instant::now(); lost |= !c.render(&self.g, &self.st, &self.a); if cfg!(debug_assertions) && std::env::var("RUSTY_RITMO").is_ok() { eprintln!("centro {} us", t.elapsed().as_micros()) } } }
@@ -391,7 +393,7 @@ impl App {
         if let Some(t) = &mut self.trail { if t.busy() { let (on, ok) = t.draw(&self.g, acc); lost |= !ok; if !on { self.trail = None } } }
         let want: Vec<String> = self.a.want.borrow_mut().drain(..).collect();
         for k in want { if self.asked.insert(k.clone()) { if k.starts_with(discord::PIC) { discord::pic(k) } else { let _ = self.icon.send(k); } } }
-        if lost { self.alt = None; self.alt_on = false; self.mid = None; self.gallery = None; self.a.walls.clear(); self.ov = None; self.halos.clear(); self.burs.clear(); self.dedo = None; self.melt = None; self.fxs.clear(); self.spare = None; self.trail = None; self.shots = Shots::default(); for b in &mut self.bars { b.glass = None } if let Ok(g) = Gfx::new() { self.g = g; self.a = Assets::default(); self.asked.clear(); self.make_bars() } }
+        if lost { self.alt = None; self.alt_on = false; self.mid = None; self.gallery = None; self.a.walls.clear(); self.ov = None; self.halos.clear(); self.burs.clear(); self.dedo = None; self.guias.clear(); self.melt = None; self.fxs.clear(); self.spare = None; self.trail = None; self.shots = Shots::default(); for b in &mut self.bars { b.glass = None } if let Ok(g) = Gfx::new() { self.g = g; self.a = Assets::default(); self.asked.clear(); self.make_bars() } }
     }
 
     // ── Estado que viene de fuera ──
@@ -450,7 +452,7 @@ impl App {
                 Msg::Voz(e) => self.voz(e),
                 Msg::Ia(e) => self.ia(e),
                 Msg::Spoti(r) => match r { Ok(t) => self.toast(ToastKind::Info, "o_nota", "Spotify", &t, "", 4), Err(e) => self.toast(ToastKind::Info, "o_nota", "Spotify", "No he podido ponerlo", &e, 7) },
-                Msg::IaStop => if self.st.ia.as_ref().is_some_and(|c| c.end.is_none()) { self.ia_stop() },
+                Msg::IaStop => if !self.guias.is_empty() && self.st.ia.as_ref().is_none_or(|c| c.end.is_some()) { self.guia_fuera() } else if self.st.ia.as_ref().is_some_and(|c| c.end.is_none()) { self.ia_stop() },
                 Msg::Eco(e) => self.eco(e),
                 Msg::Discord(e) => self.discord(e),
                 Msg::Typed(ok) => self.typed(ok),
@@ -733,6 +735,7 @@ impl App {
             T_FULL => self.covered(),
             T_ALT => { let _ = KillTimer(Some(self.main), T_ALT); self.alt_show() }
             T_ESPERA => self.espera(),
+            T_GUIA => self.guia_mira(),
             T_DIR => if self.dir.is_some() { self.direct() } else { let _ = KillTimer(Some(self.main), T_DIR); }
             T_VOZ => { let _ = KillTimer(Some(self.main), T_VOZ); if self.st.voz.as_ref().and_then(|v| v.end).is_some_and(|e| Instant::now() >= e.1) { self.st.voz = None; self.dirty() } }
             T_OUT => { let _ = KillTimer(Some(self.main), T_OUT); for b in self.bars.iter_mut().filter(|b| b.out == Out::Going) { b.out = Out::Gone; b.bar.snap = true; b.need = true } }
@@ -2612,6 +2615,36 @@ impl App {
         self.sigue();
         self.dirty()
     }
+    /// Pone algo encima de la pantalla: señalando un sitio, o un cuadro suelto.
+    fn ensena(&mut self, c: crate::guia::Cartel) {
+        if c.texto.is_empty() { return self.guia_fuera() }
+        if !c.mas { for u in &mut self.guias { u.quita() } }
+        let ms: Vec<HMONITOR> = match c.q { Some(q) => vec![unsafe { MonitorFromRect(&RECT { left: q[0], top: q[1], right: q[2], bottom: q[3] }, MONITOR_DEFAULTTONEAREST) }], None => { let v = self.whither(c.pantalla); if v.is_empty() { vec![self.here()] } else { v } } };
+        for m in ms {
+            if !self.guias.iter().any(|u| u.mon == m.0 as isize) {
+                let Some(bar) = self.bars.iter().find(|b| unsafe { MonitorFromWindow(b.hwnd, MONITOR_DEFAULTTONEAREST) } == m).or(self.bars.first()).map(|b| b.hwnd) else { return };
+                let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+                if !unsafe { GetMonitorInfoW(m, &mut i) }.as_bool() { continue }
+                let (work, _, k) = shell::monitor(m);
+                match crate::guia::Guia::new(&self.g, self.inst, bar, m.0 as isize, shell::i4(i.rcMonitor), work, k) { Ok(u) => self.guias.push(u), Err(_) => continue }
+            }
+            if let Some(u) = self.guias.iter_mut().find(|u| u.mon == m.0 as isize) { u.pon(c.clone()) }
+        }
+        #[cfg(debug_assertions)] eprintln!("guía: {c:?}");
+        hook::GUIA.store(true, Relaxed);
+        // Lo de antes de señalarlo no cuenta como pulsado
+        unsafe { let _ = GetAsyncKeyState(VK_LBUTTON.0 as i32); SetTimer(Some(self.main), T_GUIA, 60, None); }
+        self.dirty()
+    }
+    /// La quita, y «siguiente» vuelve a ser la canción.
+    fn guia_fuera(&mut self) { for u in &mut self.guias { u.quita() } crate::guia::acaba(); self.dirty() }
+    fn guia_mira(&mut self) {
+        let clic = unsafe { let mut p = POINT::default(); (GetAsyncKeyState(VK_LBUTTON.0 as i32) != 0 && GetCursorPos(&mut p).is_ok()).then_some(p) };
+        for u in &mut self.guias { u.mira(clic) }
+        self.guias.retain(|u| !u.vacia());
+        if self.guias.is_empty() { hook::GUIA.store(false, Relaxed); unsafe { let _ = KillTimer(Some(self.main), T_GUIA); } }
+        if self.guias.iter().any(|u| u.need) { self.dirty() }
+    }
     /// Lleva el puntero de mentira a ese sitio de la pantalla.
     fn finger(&mut self, q: I4) {
         let m = unsafe { MonitorFromRect(&RECT { left: q[0], top: q[1], right: q[2], bottom: q[3] }, MONITOR_DEFAULTTONEAREST) };
@@ -2801,6 +2834,7 @@ impl App {
             if !d.did.is_empty() { s += &format!("[La barra ya ha hecho] {}\n", d.did.join("; ")) }
             s += &format!("{} {all}", if !d.left.is_empty() && !d.off { "[Corrige]" } else if first { "[Dice]" } else { "[Dice, en vez de lo anterior]" });
             if !d.left.is_empty() && !d.off { s += &format!("\n[Se había quedado a medias] {}", d.left.join("; ")) }
+            if let Some(r) = crate::guia::recuerda(&all) { s += &format!("\n{r}") }
             #[cfg(debug_assertions)] eprintln!("directo, a claude a los {quiet} ms: {s}");
             if let Some(c) = &mut self.st.ia { c.say.clear(); c.ask = up(&all) }
             ia::send(ia::Cmd::Dice(self.ia_n, model, s))
@@ -3000,7 +3034,7 @@ impl App {
         self.turn();
         hook::ESC.store(true, Relaxed);
         let model = self.live_model();
-        ia::send(ia::Cmd::Dice(self.ia_n, model, if t.starts_with('[') { t.into() } else { format!("[Dice] {t}") }));
+        ia::send(ia::Cmd::Dice(self.ia_n, model, if t.starts_with('[') { t.into() } else { format!("[Dice] {t}") } + &crate::guia::recuerda(t).map_or(String::new(), |r| format!("\n{r}"))));
         match &mut self.dir {
             Some(d) => { d.busy = true; d.closed = true; d.told = false; d.sent_at = Some(Instant::now()) }
             // Con el micro ya cerrado, lo que conteste es el final
@@ -3210,6 +3244,7 @@ impl App {
     fn ia_ask(&mut self, show: &str, said: &[String]) {
         if oreja::ready() && !self.st.ollama() { self.ia_open(show); self.by_claude(); ia::begin(self.ia_n); return oreja::send(oreja::Cmd::Type(said.join(" / "))) }
         let t = match said { [a] => format!("\n\n[Petición]\n{a}"), v => format!("\n\n[Petición por voz, oída de dos maneras]\n1: {}\n2: {}", v.first().map_or("", |s| s), v.get(1).map_or("", |s| s)) };
+        let t = match crate::guia::recuerda(said.first().map_or("", |s| s)) { Some(r) => format!("{t}\n{r}"), None => t };
         self.ia_open(show);
         self.by_claude();
         let (n, m) = (self.ia_n, self.st.modelo());
@@ -3332,6 +3367,7 @@ impl App {
             ia::Ev::Paso(n, k, t) if mine(self, n) => if let Some(p) = self.st.ia.as_mut().and_then(|c| c.pasos.get_mut(k)) { p.text = ia::line(&t) },
             ia::Ev::Sale(n, t) if mine(self, n) => if let Some(c) = &mut self.st.ia { c.at = Instant::now(); c.show(&t) },
             ia::Ev::Punto(n, q) if mine(self, n) => self.finger(q),
+            ia::Ev::Senal(n, c) if mine(self, n) => self.ensena(*c),
             // Hay que preguntarlo: el paso se apuntará cuando se haga
             ia::Ev::Duda(t, all, p) if mine(self, p.turn) => { if let Some(c) = &mut self.st.ia { c.pasos.truncate(p.k) } self.ia_q(t, if all { vec!["Sí".into(), ia::TODO.into(), "No".into()] } else { vec!["Sí".into(), "No".into()] }, p.tx, Some(ia::Haz::Mano(p.op, true))) }
             ia::Ev::End(n, ok, t) if mine(self, n) => {
@@ -3442,7 +3478,7 @@ impl App {
         if std::env::var("RUSTY_SECO").is_ok() && !{
             let fake = |n: &str| n == "Pizarra" || n == "Cuaderno";
             match &h {
-                Haz::Ventanas | Haz::Agenda | Haz::Archivos(..) | Haz::Notas(..) | Haz::Preguntar(..) => true,
+                Haz::Cartel(..) | Haz::Mano(crate::manos::Op::Senala(..), _) | Haz::Ventanas | Haz::Agenda | Haz::Archivos(..) | Haz::Notas(..) | Haz::Preguntar(..) => true,
                 Haz::Ventana(w, ..) => self.st.apps.iter().any(|a| fake(&a.name) && a.wins.iter().any(|x| x.0 == *w)),
                 Haz::Orden(Orden::Abrir(q, _) | Orden::Cerrar(q)) => q.iter().all(|q| fake(&q.name)),
                 Haz::Orden(Orden::Ven(Some(q), _)) => fake(&q.name),
@@ -3560,6 +3596,12 @@ impl App {
                 let k = step(self, "o_open", "Mirando las ventanas");
                 let v: Vec<String> = self.st.apps.iter().flat_map(|a| a.wins.iter().map(|w| { let m = shell::on_monitor(w.0).0 as isize; let s = self.st.screens.iter().find(|s| s.h == m).map_or("?", |s| &s.n); format!("{} | {} | {} | pantalla {s}{}{}", w.0, a.name, w.1.chars().take(90).collect::<String>(), if unsafe { IsIconic(shell::h(w.0)).as_bool() } { " | minimizada" } else { "" }, if w.0 == self.st.active { " | la que está usando" } else { "" }) })).collect();
                 (k, true, if v.is_empty() { "No hay ninguna abierta".into() } else { format!("id | app | título | pantalla\n{}", v.join("\n")) })
+            }
+            Haz::Cartel(c) => {
+                let k = step(self, "o_ojo", &if c.texto.is_empty() { "Quitar lo señalado".into() } else { format!("Enseñar: {}", c.texto) });
+                let t = if c.texto.is_empty() { "Quitado" } else if c.para.is_empty() || !crate::manos::on() { "Ya se ve" } else { "Ya se ve, pero suelto: no señala nada. Si le estás enseñando a hacer algo en una ventana, pide «mirar» ahora y vuelve a llamar a «indicar» con el número de lo que tiene que pulsar" };
+                self.ensena(c);
+                (k, true, t.into())
             }
             Haz::Agenda => {
                 let k = step(self, "campana", "Mirando tu agenda");

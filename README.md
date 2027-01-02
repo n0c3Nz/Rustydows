@@ -37,6 +37,7 @@ Rustydows ocupa el sitio de la barra de Windows mientras está abierta. Cada isl
 - **Pídeselo a Claude**, si quieres: con tu propio [Claude Code](https://code.claude.com/docs) entiende frases libres, como `prepárame la pantalla pequeña para estudiar`, y ves cada paso en la barra. Viene apagado.
 - **Encargos**: Claude investiga en segundo plano con su propio navegador y te lo deja en una nota. Varios a la vez, cada uno con su burbuja.
 - **Con otros modelos**, si los prefieres: pon tu clave de [Ollama](https://ollama.com) y el nombre del modelo, y la barra te dice cuánto tarda en contestar.
+- **Te enseña en la pantalla**: di «enséñame cómo…» y hace brillar el botón que toca, con un cuadro que dice qué pulsar y para qué. Dices «siguiente» y va al otro. También deja avisos donde le digas.
 - **Modo libre**, si también lo enciendes: Claude maneja el navegador y tus apps a la vista, y pregunta antes de enviar, comprar o borrar. Con el **modo turbo** solo pregunta lo importante, con el **modo YOLO** no pregunta nada, y puedes elegir el modelo.
 - **Conversación:** va haciendo las cosas mientras hablas y el micro sigue abierto, así que le corriges sobre la marcha: «no, por ahí no, mejor a la derecha». Muchas órdenes las hace antes de que acabes la frase.
 - **Spotify por su nombre**: `pon mi lista de correr`, `pon algo de Estopa`. Sin conectar nada.
